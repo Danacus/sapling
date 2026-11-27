@@ -248,11 +248,15 @@ jobs:
           restore-keys: cargo-android-${{ runner.os }}-
 
       # For Gradle, not for the app: the Android Gradle Plugin the generated
-      # project asks for needs a JDK 17 or newer.
+      # project asks for needs a JDK 17 or newer. `cache: gradle` keeps its
+      # dependencies, so a run does not fetch them from Maven Central, which
+      # answers runners with 429s.
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
+          cache: gradle
+          cache-dependency-path: crates/sapling-desktop/gen/android/**/*.gradle*
 
       # The one piece that cannot come from the flake (see the header). Only the
       # `aarch64` target is installed because only that ABI is built — see the
@@ -353,18 +357,21 @@ jobs:
       # inside the devShell rather than around it. The quotes are single on
       # purpose: `$PATH` must be the one nix has just set, not the one out here.
       #
-      # The `rm` first: `sherpa-onnx-sys` copies its two `.so` files into
-      # `gen/android/.../jniLibs` from its *build script*, which cargo only
-      # reruns when its inputs changed. On an exact cache hit the script is
-      # "fresh", the checkout's `jniLibs` is empty, and the APK ships without
-      # speech — which is how the first run after a cache save failed. Dropping
-      # the crate's fingerprint (and the script's output) from the restored
-      # `target` makes it rerun — the output alone does not, cargo trusts the
-      # fingerprint; the archive it needs stays cached in
-      # `sherpa-onnx-prebuilt/`, so it costs seconds and no download.
+      # The copy first: `sherpa-onnx-sys` copies its two `.so` files into
+      # `gen/android/.../jniLibs` from its *build script*, which a restored
+      # `target` leaves fresh — deleting its output or fingerprint did not make
+      # cargo rerun it — so the checkout's `jniLibs` stays empty and the APK
+      # ships without speech. The archive the script unpacked is cached in
+      # `sherpa-onnx-prebuilt/`; copy from there. On a cold cache nothing is
+      # there yet and the script runs, and copies, itself.
       - name: Build the release APK
         run: |
-          rm -rf crates/sapling-desktop/target/aarch64-linux-android/release/{build,.fingerprint}/sherpa-onnx-sys-*
+          jni=crates/sapling-desktop/gen/android/app/src/main/jniLibs/arm64-v8a
+          mkdir -p "$jni"
+          for so in libsherpa-onnx-c-api.so libonnxruntime.so; do
+            src=$(find crates/sapling-desktop/target/sherpa-onnx-prebuilt -path "*jniLibs/arm64-v8a/$so" -print -quit 2>/dev/null || true)
+            if [ -n "$src" ]; then cp -v "$src" "$jni/"; fi
+          done
           nix develop -c bash -c 'set -x; PATH="$RUSTUP_BIN:$PATH" pnpm desktop:android'
 
       # Speech's own gate, both directions — the voice and the recognizer run on
