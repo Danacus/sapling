@@ -22,6 +22,7 @@ pub mod learned;
 pub mod materialize;
 pub mod schema;
 pub mod sql;
+pub mod writing;
 
 pub use crate::core::{AnswerFiled, AnswerRecord, Clip, Core, ReviewOutcome};
 pub use crate::sql::{Error, Param, Result, Row, Sql, SqlValue};

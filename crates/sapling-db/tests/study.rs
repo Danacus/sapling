@@ -101,6 +101,7 @@ fn session(mode: StudyMode, hour: f64, at: f64, minutes: f64, answers: f64) -> S
         minutes,
         answers,
         words: 0.0,
+        characters: 0.0,
     }
 }
 
@@ -108,6 +109,22 @@ fn words(hour: f64, at: f64, count: f64) -> StudySession {
     StudySession {
         words: count,
         ..session(StudyMode::Words, hour, at, 0.0, 0.0)
+    }
+}
+
+fn practised(id: &str, at: f64, hinted: bool) -> Value {
+    event(
+        id,
+        "characterPracticed",
+        at,
+        json!({ "character": "学", "level": 0, "mistakes": 0, "hinted": hinted, "itemId": "w1", "word": "学生" }),
+    )
+}
+
+fn writing(hour: f64, at: f64, count: f64) -> StudySession {
+    StudySession {
+        characters: count,
+        ..session(StudyMode::Writing, hour, at, 0.0, 0.0)
     }
 }
 
@@ -334,6 +351,25 @@ fn words_added_are_counted_per_hour_with_no_minutes() {
         vec![
             words(H10, H10 + 3.0 * MIN, 2.0),
             words(H10 + HOUR, H10 + HOUR + MIN, 1.0),
+        ]
+    );
+}
+
+#[test]
+fn characters_practised_are_counted_per_hour_with_no_minutes() {
+    let core = open(Utc);
+    core.apply_remote(&[
+        practised("p1", H10 + 5.0 * MIN, false),
+        practised("p2", H10 + 20.0 * MIN, true),
+        practised("p3", H10 + HOUR + 2.0 * MIN, false),
+    ])
+    .expect("apply");
+    // A hinted practice counts like any other.
+    assert_eq!(
+        core.study_sessions(0.0).expect("read"),
+        vec![
+            writing(H10, H10 + 5.0 * MIN, 2.0),
+            writing(H10 + HOUR, H10 + HOUR + 2.0 * MIN, 1.0),
         ]
     );
 }

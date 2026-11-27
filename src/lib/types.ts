@@ -54,7 +54,10 @@ export type {
 	TextSource,
 	TypedTranslationChallenge,
 	Verdict,
-	WordOrderChallenge
+	WordOrderChallenge,
+	WritingCard,
+	WritingCharacter,
+	WritingPrompt
 } from './db/generated/index';
 import type {
 	Challenge,

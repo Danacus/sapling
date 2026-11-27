@@ -23,16 +23,17 @@ use crate::clips;
 use crate::materialize::{open_schema, raw_from_row, Materializer, LOG_ORDER};
 use crate::schema::{ACTIVE_PROFILE_KEY, DERIVED_TABLES, MISSING_OBJECTS, READABLE_TEXTS};
 use crate::sql::{Error, Param, Result, Row, Sql};
+use crate::writing::{self, WritingCard, WritingCharacter};
 use sapling_challenges::grade::GapVerdict;
 use sapling_challenges::local::CueCandidate;
 use sapling_challenges::ratings::StoredRating;
 use sapling_challenges::text::find_word;
 use sapling_domain::day::LocalDay;
 use sapling_domain::events::{
-    parse_envelope, ChallengeAdded, ChallengeReported, ChallengeServed, ConversationDeleted,
-    EventType, ItemAdded, ItemDeleted, ItemFields, ItemReviewed, ItemUpdated, Payload, RawEvent,
-    ResultOverturned, ReviewAmended, Studied, SyncEvent, TextAdded, TextDeleted, TextMediaSet,
-    WordLookedUp, WordMarked, PROFILE_ID,
+    parse_envelope, ChallengeAdded, ChallengeReported, ChallengeServed, CharacterPracticed,
+    ConversationDeleted, EventType, ItemAdded, ItemDeleted, ItemFields, ItemReviewed, ItemUpdated,
+    Payload, RawEvent, ResultOverturned, ReviewAmended, Studied, SyncEvent, TextAdded, TextDeleted,
+    TextMediaSet, WordLookedUp, WordMarked, PROFILE_ID,
 };
 use sapling_domain::objects::{object_refs, ContentObject, TextContent, MAX_OBJECT_BYTES};
 use sapling_domain::types::{
@@ -168,7 +169,7 @@ const HOUR_MS: f64 = 3_600_000.0;
 struct Bucket {
     at: Option<f64>,
     ms: f64,
-    /// Answers for practice, words added for words.
+    /// Answers for practice, words added for words, characters for writing.
     count: f64,
 }
 
@@ -1079,9 +1080,10 @@ impl Core {
     /// turns: a run of turns no more than five minutes apart counts from the
     /// first to the last plus a minute, split the same way. **Practice** is
     /// answers counted into the hour they were given, and **words** the words
-    /// added (`items.introducedAt`, as `get_daily_activity`'s `added`), both
-    /// with no minutes. Any other hour whose minutes round to nothing is left
-    /// out.
+    /// added (`items.introducedAt`, as `get_daily_activity`'s `added`), and
+    /// **writing** the characters practised (every `characterPractices` row,
+    /// hinted or not), all three with no minutes. Any other hour whose minutes
+    /// round to nothing is left out.
     pub fn study_sessions(&self, since: f64) -> Result<Vec<StudySession>> {
         let mut buckets: BTreeMap<(StudyMode, i64), Bucket> = BTreeMap::new();
 
@@ -1144,12 +1146,27 @@ impl Core {
             bucket.count += 1.0;
         }
 
+        for row in self
+            .sql
+            .query("SELECT at FROM characterPractices", &[])?
+            .iter()
+        {
+            let at = row.f64("at")?;
+            let hour = self.day.local_hour(at) as i64;
+            let bucket = buckets.entry((StudyMode::Writing, hour)).or_default();
+            bucket.touch(at);
+            bucket.count += 1.0;
+        }
+
         let mut sessions: Vec<StudySession> = buckets
             .into_iter()
             .filter(|((_, hour), _)| *hour as f64 >= since)
             .filter_map(|((mode, hour), bucket)| {
                 let minutes = minutes_of(bucket.ms);
-                let counted = matches!(mode, StudyMode::Practice | StudyMode::Words);
+                let counted = matches!(
+                    mode,
+                    StudyMode::Practice | StudyMode::Words | StudyMode::Writing
+                );
                 if !counted && minutes <= 0.0 {
                     return None;
                 }
@@ -1161,6 +1178,7 @@ impl Core {
                     minutes,
                     answers: count(StudyMode::Practice),
                     words: count(StudyMode::Words),
+                    characters: count(StudyMode::Writing),
                 })
             })
             .collect();
@@ -1489,6 +1507,36 @@ impl Core {
             item_id: item_id.map(str::to_owned),
             text_id: text_id.to_owned(),
         }))
+    }
+
+    /* ---- Character writing ------------------------------------------- */
+
+    /// Files one written character and answers its fold read back. Refuses
+    /// anything but one Han character on the ladder.
+    pub fn record_character_practice(
+        &self,
+        practice: &CharacterPracticed,
+    ) -> Result<WritingCharacter> {
+        if !practice.is_valid() {
+            return Err(Error(
+                "A practice names one Han character at a level from 0 to 3.".into(),
+            ));
+        }
+        self.commit(Payload::CharacterPracticed(practice.clone()))?;
+        writing::character(&*self.sql, &practice.character, (self.clock)())?
+            .ok_or_else(|| Error("The practice did not fold.".into()))
+    }
+
+    pub fn get_characters(&self) -> Result<Vec<WritingCharacter>> {
+        writing::characters(&*self.sql, (self.clock)())
+    }
+
+    pub fn writing_session(&self, new_limit: Option<usize>) -> Result<Vec<WritingCard>> {
+        writing::session(
+            &*self.sql,
+            (self.clock)(),
+            new_limit.unwrap_or(writing::NEW_PER_SESSION),
+        )
     }
 
     /* ---- Conversations ----------------------------------------------- */

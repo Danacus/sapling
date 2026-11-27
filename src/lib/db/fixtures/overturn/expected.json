@@ -452,7 +452,8 @@
 			"mode": "words",
 			"minutes": 0,
 			"answers": 0,
-			"words": 2
+			"words": 2,
+			"characters": 0
 		},
 		{
 			"id": "practice-1710061200000",
@@ -460,12 +461,15 @@
 			"mode": "practice",
 			"minutes": 0,
 			"answers": 3,
-			"words": 0
+			"words": 0,
+			"characters": 0
 		}
 	],
 	"getTexts": [],
 	"getText": {},
 	"missingObjects": [],
+	"getCharacters": [],
+	"writingSession": [],
 	"clipsFor": {
 		"beber": [],
 		"leer": []

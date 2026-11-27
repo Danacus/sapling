@@ -45,8 +45,11 @@ use ts_rs::TS;
 use sapling_challenges::local::CueCandidate;
 use sapling_challenges::ratings::StoredRating;
 use sapling_db::core::LanguageProfile;
+use sapling_db::writing::{WritingCard, WritingCharacter};
 use sapling_db::{AnswerFiled, AnswerRecord, Clip, Core, Error, Result, ReviewOutcome};
-use sapling_domain::events::{parse_payload, EventType, Payload, RawEvent, ResultOverturned};
+use sapling_domain::events::{
+    parse_payload, CharacterPracticed, EventType, Payload, RawEvent, ResultOverturned,
+};
 use sapling_domain::objects::ContentObject;
 use sapling_domain::types::{
     ChallengeResult, Conversation, ConversationDetail, ConversationExchange, ConversationSummary,
@@ -524,6 +527,28 @@ backend! {
         /// Answers an SRT file for `importSource`. Touches no table.
         mergeTranscript(input: TranscriptInput) -> MergedTranscript {
             Ok::<_, Error>(sapling_import::merged_transcript(&input))
+        }
+
+        /* ---- Character writing ------------------------------------------ */
+
+        /// Files one character written in the writing module and answers its
+        /// fold: its own card and the ladder level it is shown at next. Never
+        /// touches a word's card. Refuses anything but one Han character at a
+        /// level from 0 to 3.
+        recordCharacterPractice(practice: CharacterPracticed) -> WritingCharacter {
+            core.record_character_practice(&practice)
+        }
+        /// Every character practised so far, by character, each with its card
+        /// and `srs` as of now.
+        getCharacters() -> Vec<WritingCharacter> {
+            core.get_characters()
+        }
+        /// The characters to write now: every due one, soonest first, then up
+        /// to `newLimit` (five by default) never practised, from words at
+        /// least a week stable, strongest word first — each with the
+        /// learner's strongest word holding it as its prompt.
+        writingSession(; newLimit: usize) -> Vec<WritingCard> {
+            core.writing_session(newLimit)
         }
 
         /* ---- Conversations ---------------------------------------------- */

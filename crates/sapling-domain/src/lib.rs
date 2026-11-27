@@ -1,7 +1,8 @@
 //! Sapling's event log as a contract.
 //!
-//! The twenty event types and their payload schemas ([`events`]), the domain
-//! types those payloads and the `Backend` reads carry ([`types`]), the
+//! The event types and their payload schemas ([`events`]), the domain
+//! types those payloads and the `Backend` reads carry ([`types`]), what a
+//! character-writing fact may name ([`writing`]), the
 //! content objects events reference by hash and the ownership each event
 //! declares over them ([`objects`]), and the
 //! [`LocalDay`] seam through which a host says what calendar day a timestamp
@@ -15,5 +16,6 @@ pub mod day;
 pub mod events;
 pub mod objects;
 pub mod types;
+pub mod writing;
 
 pub use crate::day::{LocalDay, Utc};

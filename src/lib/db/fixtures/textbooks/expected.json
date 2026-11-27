@@ -14,6 +14,8 @@
 	"getTexts": [],
 	"getText": {},
 	"missingObjects": [],
+	"getCharacters": [],
+	"writingSession": [],
 	"clipsFor": {},
 	"getKnownTerms": [],
 	"getConversations": [],

@@ -215,12 +215,15 @@
 			"mode": "words",
 			"minutes": 0,
 			"answers": 0,
-			"words": 2
+			"words": 2,
+			"characters": 0
 		}
 	],
 	"getTexts": [],
 	"getText": {},
 	"missingObjects": [],
+	"getCharacters": [],
+	"writingSession": [],
 	"clipsFor": {
 		"ありがとう": [],
 		"こんにちは": []

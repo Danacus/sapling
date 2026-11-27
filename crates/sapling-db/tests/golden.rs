@@ -272,6 +272,8 @@ fn probe(core: &Core, events: &[Value]) -> Value {
         "getTexts": core.get_texts().expect("get_texts"),
         "getText": by_key(&ids.texts, |id| core.get_text(id).expect("get_text")),
         "missingObjects": core.missing_objects().expect("missing_objects"),
+        "getCharacters": core.get_characters().expect("get_characters"),
+        "writingSession": core.writing_session(None).expect("writing_session"),
         "clipsFor": by_key(&ids.terms, |term| Some(core.clips_for(&[term.to_owned()], None).expect("clips_for"))),
         "getKnownTerms": known,
         "getConversations": core.get_conversations().expect("get_conversations"),

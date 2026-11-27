@@ -183,6 +183,8 @@ async function probe(backend: Backend, events: RawEvent[]): Promise<Record<strin
 		getTexts: await backend.getTexts(),
 		getText: await byKey(ids.texts, (id) => backend.getText(id)),
 		missingObjects: await backend.missingObjects(),
+		getCharacters: await backend.getCharacters(),
+		writingSession: await backend.writingSession(),
 		clipsFor: await byKey(ids.terms, (term) => backend.clipsFor([term])),
 		getKnownTerms: [...(await backend.getKnownTerms())].sort(compare),
 		getConversations: await backend.getConversations(),

@@ -123,6 +123,17 @@ CREATE TABLE IF NOT EXISTS conversationTurns (
 
 CREATE TABLE IF NOT EXISTS conversationTombstones (conversationId TEXT PRIMARY KEY);
 
+-- Character writing (`writing.rs`), apart from every word table: one row per
+-- `characterPracticed`, and per character the fold of its practices in
+-- `(at, event id)` order — its own FSRS card and ladder level.
+CREATE TABLE IF NOT EXISTS characterPractices (
+  id TEXT PRIMARY KEY, character TEXT NOT NULL, at REAL NOT NULL, level INTEGER NOT NULL,
+  mistakes INTEGER NOT NULL, hinted INTEGER NOT NULL, itemId TEXT NOT NULL, word TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS characterPractices_character ON characterPractices(character, at, id);
+CREATE TABLE IF NOT EXISTS characters (
+  character TEXT PRIMARY KEY, fsrsCard TEXT NOT NULL, reviewCount INTEGER NOT NULL,
+  level INTEGER NOT NULL, lastPractisedAt REAL NOT NULL, lastEventId TEXT NOT NULL);
+
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 ";
 
@@ -231,7 +242,11 @@ pub fn review_key(item_id: &str, at: f64, device: &str) -> String {
 /// Bumped for 18 when a text could hold two recordings: `texts.media` is a
 /// list, `textMedia` arrived, and an older build logged and skipped every
 /// `textMediaSet` it was sent.
-pub const DERIVED_SCHEMA_VERSION: u32 = 18;
+///
+/// Bumped for 19 when character writing arrived (`characterPractices`,
+/// `characters`): an older build logged and skipped every
+/// `characterPracticed` it was sent.
+pub const DERIVED_SCHEMA_VERSION: u32 = 19;
 
 /// Every read table the materializer owns; `events`, `meta` and `objects`
 /// survive a rebuild.
@@ -241,7 +256,7 @@ pub const DERIVED_SCHEMA_VERSION: u32 = 18;
 /// made of reviews, lookups and added words as much as of answers. So were
 /// `textbooks` and `textbookTombstones`. A database from before still carries
 /// those tables; nothing reads or drops them.
-pub const DERIVED_TABLES: [&str; 19] = [
+pub const DERIVED_TABLES: [&str; 21] = [
     "items",
     "reviews",
     "challenges",
@@ -261,6 +276,8 @@ pub const DERIVED_TABLES: [&str; 19] = [
     "conversationTombstones",
     "difficultyParts",
     "difficultyFold",
+    "characterPractices",
+    "characters",
 ];
 
 #[cfg(test)]

@@ -4,8 +4,8 @@
 //! materialised twice — so no payload carries an id of its own. `at` is when
 //! the learner did the thing, and doubles as the last-write-wins input for the
 //! four overwrites (`profileUpdated`, `wordMarked`, `textRevised`,
-//! `textMediaSet`) and the
-//! per-field fold of `itemUpdated`; every other rule is order-independent by
+//! `textMediaSet`), the per-field fold of `itemUpdated` and the per-character
+//! fold of `characterPracticed`; every other rule is order-independent by
 //! construction.
 //!
 //! A text's body is content, not a fact: a new `textAdded` names it by hash
@@ -43,6 +43,7 @@ use crate::types::{
     absent_or, valid_media, ChallengeResult, Conversation, ConversationExchange, ItemKind, Profile,
     ReadingMedia, ReadingText, Segment, StudySource, TextSource, Verdict,
 };
+use crate::writing::{single_han, WRITING_LEVELS};
 
 /// Every kind of fact the log holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -71,10 +72,11 @@ pub enum EventType {
     TextbookAdded,
     TextbookDeleted,
     TextMediaSet,
+    CharacterPracticed,
 }
 
 impl EventType {
-    pub const ALL: [EventType; 23] = [
+    pub const ALL: [EventType; 24] = [
         EventType::ItemAdded,
         EventType::ItemReviewed,
         EventType::ReviewAmended,
@@ -98,6 +100,7 @@ impl EventType {
         EventType::TextbookAdded,
         EventType::TextbookDeleted,
         EventType::TextMediaSet,
+        EventType::CharacterPracticed,
     ];
 
     /// The wire name — the `type` column.
@@ -126,6 +129,7 @@ impl EventType {
             EventType::TextbookAdded => "textbookAdded",
             EventType::TextbookDeleted => "textbookDeleted",
             EventType::TextMediaSet => "textMediaSet",
+            EventType::CharacterPracticed => "characterPracticed",
         }
     }
 
@@ -545,6 +549,30 @@ pub struct Studied {
     pub ms: f64,
 }
 
+/// One character written in the writing module: the level it was shown at,
+/// the strokes missed, whether a hint (or the answer) was shown, and the word
+/// it was asked inside. The character's own card and level are folded from
+/// these in `(at, event id)` order; nothing about a word reads them. A
+/// `character` that is not one Han ideograph, or a level off the ladder, will
+/// not parse.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(rename = "CharacterPracticedPayload")]
+#[serde(rename_all = "camelCase")]
+pub struct CharacterPracticed {
+    pub character: String,
+    pub level: u8,
+    pub mistakes: u32,
+    pub hinted: bool,
+    pub item_id: String,
+    pub word: String,
+}
+
+impl CharacterPracticed {
+    pub fn is_valid(&self) -> bool {
+        single_han(&self.character).is_some() && self.level < WRITING_LEVELS
+    }
+}
+
 /// One parsed payload; the variant is the event type.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(untagged)]
@@ -572,6 +600,7 @@ pub enum Payload {
     TextbookAdded(TextbookAdded),
     TextbookDeleted(TextbookDeleted),
     TextMediaSet(TextMediaSet),
+    CharacterPracticed(CharacterPracticed),
 }
 
 impl Payload {
@@ -600,6 +629,7 @@ impl Payload {
             Payload::TextbookAdded(_) => EventType::TextbookAdded,
             Payload::TextbookDeleted(_) => EventType::TextbookDeleted,
             Payload::TextMediaSet(_) => EventType::TextMediaSet,
+            Payload::CharacterPracticed(_) => EventType::CharacterPracticed,
         }
     }
 
@@ -652,6 +682,10 @@ pub fn parse_payload(kind: EventType, raw: &Value) -> Option<Payload> {
             .ok()
             .filter(|p| valid_media(&p.media))
             .map(Payload::TextMediaSet),
+        EventType::CharacterPracticed => serde_json::from_value::<CharacterPracticed>(raw.clone())
+            .ok()
+            .filter(CharacterPracticed::is_valid)
+            .map(Payload::CharacterPracticed),
     }
 }
 
@@ -948,7 +982,26 @@ mod tests {
                     { "kind": "file", "name": "a.mp4", "type": "video/mp4" }
                 ] }),
             ),
+            (
+                EventType::CharacterPracticed,
+                json!({ "character": "学", "level": 2, "mistakes": 1, "hinted": false, "itemId": "i", "word": "学生" }),
+            ),
         ]
+    }
+
+    #[test]
+    fn a_practice_names_one_han_character_on_the_ladder() {
+        let practiced = |character: &str, level: u8| {
+            parse_event(&json!({
+                "id": "e", "type": "characterPracticed", "at": 1, "device": "d",
+                "payload": { "character": character, "level": level, "mistakes": 0, "hinted": false, "itemId": "i", "word": "学生" }
+            }))
+        };
+        assert!(practiced("学", 0).is_some());
+        assert!(practiced("学", 3).is_some());
+        assert!(practiced("学", 4).is_none(), "off the ladder");
+        assert!(practiced("学生", 0).is_none(), "two characters");
+        assert!(practiced("a", 0).is_none(), "not Han");
     }
 
     #[test]

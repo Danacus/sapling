@@ -117,7 +117,8 @@
 			"mode": "words",
 			"minutes": 0,
 			"answers": 0,
-			"words": 1
+			"words": 1,
+			"characters": 0
 		}
 	],
 	"getTexts": [
@@ -241,6 +242,8 @@
 		"text-never": null
 	},
 	"missingObjects": [],
+	"getCharacters": [],
+	"writingSession": [],
 	"clipsFor": {
 		"早餐": [
 			{

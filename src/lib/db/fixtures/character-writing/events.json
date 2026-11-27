@@ -1,0 +1,248 @@
+{
+ "meta": {
+  "deviceId": "fixture-device",
+  "now": 1711728000000,
+  "orderFree": true,
+  "note": "Character writing. Words: 学生 and 学习 reviewed Easy (past a week stable; 学习 twice, so strongest), 中文 Good (short of a week), 老师 deleted. 学 practised three times from two devices, the newest arriving first: its card folds in (at, event id) order and the newest, a clean pass at level 1, leaves it at 2. 生 hinted at level 0 stays at 0. 师 was practised before its only word was deleted: it keeps its fold but no session asks for it. A practice naming two characters is logged and folds nothing. The session asks the due characters first, each inside its strongest word, then 习 as the one new character (中 and 文 are not stable enough). No word's card or reviews move."
+ },
+ "events": [
+  {
+   "seq": 1,
+   "id": "ev-profile",
+   "type": "profileUpdated",
+   "at": 1710000000000,
+   "device": "dev-a",
+   "payload": {
+    "nativeLanguage": "English",
+    "targetLanguage": "Chinese",
+    "nativeLanguageTag": "en",
+    "targetLanguageTag": "zh-CN",
+    "level": "beginner",
+    "interests": [],
+    "model": "m",
+    "createdAt": 1710000000000
+   }
+  },
+  {
+   "seq": 2,
+   "id": "ev-add-w-xuesheng",
+   "type": "itemAdded",
+   "at": 1710000000000,
+   "device": "dev-a",
+   "payload": {
+    "id": "w-xuesheng",
+    "kind": "vocab",
+    "term": "学生",
+    "meaning": "student",
+    "introducedAt": 1710000000000
+   }
+  },
+  {
+   "seq": 3,
+   "id": "ev-rev-w-xuesheng",
+   "type": "itemReviewed",
+   "at": 1710000001000,
+   "device": "dev-a",
+   "payload": {
+    "device": "dev-a",
+    "at": 1710000001000,
+    "itemId": "w-xuesheng",
+    "grade": 4
+   }
+  },
+  {
+   "seq": 4,
+   "id": "ev-add-w-zhongwen",
+   "type": "itemAdded",
+   "at": 1710000000001,
+   "device": "dev-a",
+   "payload": {
+    "id": "w-zhongwen",
+    "kind": "vocab",
+    "term": "中文",
+    "meaning": "Chinese",
+    "introducedAt": 1710000000001
+   }
+  },
+  {
+   "seq": 5,
+   "id": "ev-rev-w-zhongwen",
+   "type": "itemReviewed",
+   "at": 1710000001001,
+   "device": "dev-a",
+   "payload": {
+    "device": "dev-a",
+    "at": 1710000001001,
+    "itemId": "w-zhongwen",
+    "grade": 3
+   }
+  },
+  {
+   "seq": 6,
+   "id": "ev-add-w-xuexi",
+   "type": "itemAdded",
+   "at": 1710000000002,
+   "device": "dev-a",
+   "payload": {
+    "id": "w-xuexi",
+    "kind": "vocab",
+    "term": "学习",
+    "meaning": "to study",
+    "introducedAt": 1710000000002
+   }
+  },
+  {
+   "seq": 7,
+   "id": "ev-rev-w-xuexi",
+   "type": "itemReviewed",
+   "at": 1710000001002,
+   "device": "dev-a",
+   "payload": {
+    "device": "dev-a",
+    "at": 1710000001002,
+    "itemId": "w-xuexi",
+    "grade": 4
+   }
+  },
+  {
+   "seq": 8,
+   "id": "ev-add-w-laoshi",
+   "type": "itemAdded",
+   "at": 1710000000003,
+   "device": "dev-a",
+   "payload": {
+    "id": "w-laoshi",
+    "kind": "vocab",
+    "term": "老师",
+    "meaning": "teacher",
+    "introducedAt": 1710000000003
+   }
+  },
+  {
+   "seq": 9,
+   "id": "ev-rev-w-laoshi",
+   "type": "itemReviewed",
+   "at": 1710000001003,
+   "device": "dev-a",
+   "payload": {
+    "device": "dev-a",
+    "at": 1710000001003,
+    "itemId": "w-laoshi",
+    "grade": 4
+   }
+  },
+  {
+   "seq": 10,
+   "id": "ev-rev-xuexi-2",
+   "type": "itemReviewed",
+   "at": 1711036800000,
+   "device": "dev-a",
+   "payload": {
+    "device": "dev-a",
+    "at": 1711036800000,
+    "itemId": "w-xuexi",
+    "grade": 4
+   }
+  },
+  {
+   "seq": 11,
+   "id": "ev-del-laoshi",
+   "type": "itemDeleted",
+   "at": 1710172800000,
+   "device": "dev-a",
+   "payload": {
+    "itemId": "w-laoshi"
+   }
+  },
+  {
+   "seq": 12,
+   "id": "ev-xue-3",
+   "type": "characterPracticed",
+   "at": 1710432000000,
+   "device": "dev-b",
+   "payload": {
+    "character": "学",
+    "level": 1,
+    "mistakes": 0,
+    "hinted": false,
+    "itemId": "w-xuesheng",
+    "word": "学生"
+   }
+  },
+  {
+   "seq": 13,
+   "id": "ev-xue-1",
+   "type": "characterPracticed",
+   "at": 1710172800000,
+   "device": "dev-a",
+   "payload": {
+    "character": "学",
+    "level": 0,
+    "mistakes": 0,
+    "hinted": false,
+    "itemId": "w-xuesheng",
+    "word": "学生"
+   }
+  },
+  {
+   "seq": 14,
+   "id": "ev-xue-2",
+   "type": "characterPracticed",
+   "at": 1710259200000,
+   "device": "dev-a",
+   "payload": {
+    "character": "学",
+    "level": 1,
+    "mistakes": 2,
+    "hinted": false,
+    "itemId": "w-xuesheng",
+    "word": "学生"
+   }
+  },
+  {
+   "seq": 15,
+   "id": "ev-sheng-1",
+   "type": "characterPracticed",
+   "at": 1710172801000,
+   "device": "dev-a",
+   "payload": {
+    "character": "生",
+    "level": 0,
+    "mistakes": 1,
+    "hinted": true,
+    "itemId": "w-xuesheng",
+    "word": "学生"
+   }
+  },
+  {
+   "seq": 16,
+   "id": "ev-shi-1",
+   "type": "characterPracticed",
+   "at": 1710086400000,
+   "device": "dev-a",
+   "payload": {
+    "character": "师",
+    "level": 0,
+    "mistakes": 0,
+    "hinted": false,
+    "itemId": "w-laoshi",
+    "word": "老师"
+   }
+  },
+  {
+   "seq": 17,
+   "id": "ev-bad",
+   "type": "characterPracticed",
+   "at": 1710172802000,
+   "device": "dev-a",
+   "payload": {
+    "character": "学生",
+    "level": 0,
+    "mistakes": 0,
+    "hinted": false,
+    "itemId": "w-xuesheng",
+    "word": "学生"
+   }
+  }
+ ]
+}

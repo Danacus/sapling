@@ -22,8 +22,17 @@ describe('study log', () => {
 		when: number,
 		minutes: number,
 		answers = 0,
-		words = 0
-	): StudySession => ({ id: `${mode}-${when}`, at: when, mode, minutes, answers, words });
+		words = 0,
+		characters = 0
+	): StudySession => ({
+		id: `${mode}-${when}`,
+		at: when,
+		mode,
+		minutes,
+		answers,
+		words,
+		characters
+	});
 
 	it("keeps one local day's sessions, oldest first", () => {
 		const late = session('input', at(13, 21, 10), 12.5);
@@ -32,13 +41,15 @@ describe('study log', () => {
 		expect(studyOn([late, other, early], '2024-03-13')).toEqual([early, late]);
 	});
 
-	it('reads practice as answers, words as words and the rest as minutes', () => {
+	it('reads practice as answers, words as words, writing as characters and the rest as minutes', () => {
 		expect(studyAmount(session('practice', at(13, 9), 0, 1))).toBe('1 answer');
 		expect(studyAmount(session('practice', at(13, 9), 0, 14))).toBe('14 answers');
 		expect(studyAmount(session('input', at(13, 9), 12.5))).toBe('12.5 min');
 		expect(studyAmount(session('textbook', at(13, 9), 4))).toBe('4 min');
 		expect(studyAmount(session('words', at(13, 9), 0, 0, 1))).toBe('1 word');
 		expect(studyAmount(session('words', at(13, 9), 0, 0, 6))).toBe('6 words');
+		expect(studyAmount(session('writing', at(13, 9), 0, 0, 0, 1))).toBe('1 character');
+		expect(studyAmount(session('writing', at(13, 9), 0, 0, 0, 5))).toBe('5 characters');
 	});
 
 	it('totals the minutes to a tenth', () => {

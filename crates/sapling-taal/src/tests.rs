@@ -26,6 +26,7 @@ fn session(mode: StudyMode, hour: f64, minutes: f64, answers: f64) -> StudySessi
         minutes,
         answers,
         words: 0.0,
+        characters: 0.0,
     }
 }
 
@@ -244,6 +245,15 @@ fn modes_map_to_taals_and_ids_carry_the_profile() {
         parts(&words),
         (0.0, 0.0, 5.0 * SECONDS_PER_WORD / 60.0, 0.0)
     );
+    let mut practised = session(StudyMode::Writing, hour, 0.0, 0.0);
+    practised.characters = 5.0;
+    let writing = to_taal("p1", &practised);
+    assert_eq!(writing.id, format!("p1-writing-{hour}"));
+    assert_eq!(
+        parts(&writing),
+        (0.0, 0.0, 1.0, 0.0),
+        "five characters, one minute"
+    );
     // `at` goes as whole milliseconds, an integer at Taal.
     let mut odd = session(StudyMode::Input, hour, 1.0, 0.0);
     odd.at = hour + 0.4;
@@ -265,6 +275,25 @@ fn words_added_reach_taal_as_study_minutes() {
         &json!({
             "at": { "integerValue": format!("{}", hour + 60_000.0) },
             "study": { "doubleValue": 2.5 },
+        })
+    );
+}
+
+#[test]
+fn characters_written_reach_taal_as_study_minutes() {
+    let hour = NOW - DAY;
+    let mut practised = session(StudyMode::Writing, hour, 0.0, 0.0);
+    practised.characters = 7.0;
+    let fake = Fake::new(&[200]);
+    let outcome = run(&fake, &Store::of(vec![practised]), &args(None));
+    assert_eq!(outcome.sent, 1);
+    let fields = &fake.bodies()[0]["writes"][1]["update"]["fields"]["sessions"]["mapValue"]
+        ["fields"][format!("p1-writing-{hour}")]["mapValue"]["fields"];
+    assert_eq!(
+        fields,
+        &json!({
+            "at": { "integerValue": format!("{}", hour + 60_000.0) },
+            "study": { "doubleValue": 1.4 },
         })
     );
 }

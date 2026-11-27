@@ -13,8 +13,14 @@ import type { TestBackend } from '$lib/db/backend.testing';
 
 const { setBackendForTesting } = await import('$lib/db/backend');
 const { makeTestBackend } = await import('$lib/db/backend.testing');
-const { createProfile, recordStudy, recordTextbookStudy, saveProfile, setActiveProfile } =
-	await import('$lib/db/repositories');
+const {
+	createProfile,
+	recordCharacterPractice,
+	recordStudy,
+	recordTextbookStudy,
+	saveProfile,
+	setActiveProfile
+} = await import('$lib/db/repositories');
 const { pushTaal } = await import('./run');
 const { clearTaalCode, getPushedThrough, getTaalCode, lastTaalOutcome, setTaalCode } =
 	await import('./config');
@@ -146,6 +152,34 @@ describe('pushTaal', () => {
 				mapValue: {
 					fields: {
 						[path.slice(10, -1)]: { mapValue: { fields: { study: { integerValue: '6' } } } }
+					}
+				}
+			}
+		});
+	});
+
+	it('sends characters written as Taal study, a minute per five', async () => {
+		setTaalCode(CODE);
+		for (const character of ['学', '生', '中', '文', '字']) {
+			await recordCharacterPractice({
+				character,
+				level: 0,
+				mistakes: 0,
+				hinted: false,
+				itemId: 'w1',
+				word: character
+			});
+		}
+		const { sent, fetchImpl } = fakeTaal(200);
+
+		expect(await pushTaal(fetchImpl)).toMatchObject({ status: 'ok', sent: 1 });
+		const [path] = sent[0].body.writes[1].updateMask.fieldPaths;
+		expect(path).toMatch(new RegExp(`^sessions\\.\`${await activeId()}-writing-\\d+\`$`));
+		expect(sent[0].body.writes[1].update.fields).toMatchObject({
+			sessions: {
+				mapValue: {
+					fields: {
+						[path.slice(10, -1)]: { mapValue: { fields: { study: { integerValue: '1' } } } }
 					}
 				}
 			}

@@ -62,6 +62,8 @@
 		"text-never": null
 	},
 	"missingObjects": [],
+	"getCharacters": [],
+	"writingSession": [],
 	"clipsFor": {},
 	"getKnownTerms": [],
 	"getConversations": [],

@@ -48,7 +48,8 @@ Reads are always taken under `TZ=UTC` (`getDailyActivity` buckets by local day,
   is `[]`.
 - `getChallengesByIds` is called once with every challenge id the log mentions.
 - `recentResults` uses limit 5; `pendingEvents` uses limit 100;
-  `studySessions` uses `since` 0.
+  `studySessions` uses `since` 0; `writingSession` takes its default new
+  limit, against `meta.now`.
 - `getRatings` is recorded as returned. It is learned from the stabilities
   the FSRS model computed, so it compares with the same tolerance as the
   model's floats.
@@ -61,7 +62,8 @@ Reads are always taken under `TZ=UTC` (`getDailyActivity` buckets by local day,
 ## Fixtures
 
 - `broad` — every event type once but `resultOverturned` (which `overturn`
-  covers) and `studied` (which `study-sessions` covers), one device. Six pool challenge types plus one of an unknown type
+  covers), `studied` (which `study-sessions` covers) and `characterPracticed`
+  (which `character-writing` covers), one device. Six pool challenge types plus one of an unknown type
   that must stay in the log and out of the pool; a re-graded review; a
   reported challenge; results either side of midnight UTC; texts with YouTube
   and file media; a word marked then unmarked; a deleted conversation. Its
@@ -122,6 +124,13 @@ Reads are always taken under `TZ=UTC` (`getDailyActivity` buckets by local day,
   spans, one crossing an hour and one of no length; answers in two hours; a
   conversation whose turns make a run across noon and a run of one; the text
   deleted afterwards, its minutes kept.
+- `character-writing` — `characterPracticed` folded per character in `(at,
+  event id)` order from two devices, the newest arriving first; a hinted
+  practice at the bottom of the ladder; a character whose only word was
+  deleted afterwards (kept in `getCharacters`, never in `writingSession`); a
+  practice naming two characters (logged, folds nothing). `writingSession`
+  asks the due characters inside their strongest words, then the one new
+  character a week-stable word offers. No word's card moves.
 - `version-skew` — rows this build cannot read: `wordShelved`, a kind only a
   newer build writes, and two `itemAdded` payloads carrying `notes: null`,
   which the schema rejects. All eight rows are in `exportData`, field for

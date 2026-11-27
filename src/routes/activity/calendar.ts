@@ -88,7 +88,8 @@ export const STUDY_MODES: Record<StudySession['mode'], string> = {
 	output: 'Conversation',
 	practice: 'Practice',
 	textbook: 'Textbook',
-	words: 'Words added'
+	words: 'Words added',
+	writing: 'Characters written'
 };
 
 /** The study log of one local day: its hourly sessions, oldest first. */
@@ -98,11 +99,13 @@ export function studyOn(sessions: StudySession[], day: string): StudySession[] {
 		.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
 }
 
-/** A session's amount: answers for practice, words for words, minutes for the rest. */
+/** A session's amount: answers for practice, words for words, characters for writing, minutes for the rest. */
 export function studyAmount(session: StudySession): string {
 	if (session.mode === 'practice')
 		return `${session.answers} answer${session.answers === 1 ? '' : 's'}`;
 	if (session.mode === 'words') return `${session.words} word${session.words === 1 ? '' : 's'}`;
+	if (session.mode === 'writing')
+		return `${session.characters} character${session.characters === 1 ? '' : 's'}`;
 	return `${session.minutes} min`;
 }
 

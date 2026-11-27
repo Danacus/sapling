@@ -810,7 +810,8 @@
 			"mode": "words",
 			"minutes": 0,
 			"answers": 0,
-			"words": 3
+			"words": 3,
+			"characters": 0
 		},
 		{
 			"id": "practice-1710061200000",
@@ -818,7 +819,8 @@
 			"mode": "practice",
 			"minutes": 0,
 			"answers": 3,
-			"words": 0
+			"words": 0,
+			"characters": 0
 		},
 		{
 			"id": "output-1710068400000",
@@ -826,7 +828,8 @@
 			"mode": "output",
 			"minutes": 3,
 			"answers": 0,
-			"words": 0
+			"words": 0,
+			"characters": 0
 		},
 		{
 			"id": "practice-1710198000000",
@@ -834,7 +837,8 @@
 			"mode": "practice",
 			"minutes": 0,
 			"answers": 1,
-			"words": 0
+			"words": 0,
+			"characters": 0
 		},
 		{
 			"id": "practice-1710201600000",
@@ -842,7 +846,8 @@
 			"mode": "practice",
 			"minutes": 0,
 			"answers": 1,
-			"words": 0
+			"words": 0,
+			"characters": 0
 		},
 		{
 			"id": "practice-1710230400000",
@@ -850,7 +855,8 @@
 			"mode": "practice",
 			"minutes": 0,
 			"answers": 1,
-			"words": 0
+			"words": 0,
+			"characters": 0
 		}
 	],
 	"getTexts": [
@@ -937,6 +943,8 @@
 		"text-3": null
 	},
 	"missingObjects": [],
+	"getCharacters": [],
+	"writingSession": [],
 	"clipsFor": {
 		"你好": [
 			{

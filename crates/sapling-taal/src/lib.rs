@@ -10,8 +10,8 @@
 //! field rather than re-deriving it. We do not use Taal's tracker: the core
 //! already folds study time per mode and local hour (`studySessions`), and
 //! what is sent here is that read, mapped — the read stays neutral, and every
-//! weight a leaderboard puts on it ([`CARDS_PER_ANSWER`], [`SECONDS_PER_WORD`])
-//! lives here.
+//! weight a leaderboard puts on it ([`CARDS_PER_ANSWER`], [`SECONDS_PER_WORD`],
+//! [`SECONDS_PER_CHARACTER`]) lives here.
 //!
 //! Host-agnostic like `sapling-sync`. The HTTP request is a [`Transport`] and
 //! the study-time read a [`TaalStore`], both injected; the code, the profile,
@@ -62,6 +62,10 @@ pub const CARDS_PER_ANSWER: f64 = 1.0;
 /// what it means is study the clock never saw. Tunable like
 /// [`CARDS_PER_ANSWER`], and a changed value reaches Taal the same way.
 pub const SECONDS_PER_WORD: f64 = 30.0;
+
+/// Taal `study` seconds per character practised in the writing module: at
+/// `12.0` five characters are a minute. Tunable like [`SECONDS_PER_WORD`].
+pub const SECONDS_PER_CHARACTER: f64 = 12.0;
 
 /// The text a code that does not look like one answers.
 pub const BAD_CODE: &str = "This is not a Taal code.";
@@ -129,7 +133,8 @@ pub struct TaalSession {
 
 /// Maps one of the core's sessions onto Taal's modes. Reading and following a
 /// recording are `input`, a conversation `output`, the textbook page viewer
-/// `study` minutes, words added `study` at [`SECONDS_PER_WORD`] each, and
+/// `study` minutes, words added `study` at [`SECONDS_PER_WORD`] each,
+/// characters written `study` at [`SECONDS_PER_CHARACTER`] each, and
 /// practice is cards — never `study` or `review` minutes, which would count it
 /// twice. The id is prefixed with `profile`: the core's ids are per profile,
 /// and two languages studied in the same hour must stay two sessions at Taal.
@@ -140,6 +145,7 @@ pub fn to_taal(profile: &str, session: &StudySession) -> TaalSession {
         StudyMode::Output => output = session.minutes,
         StudyMode::Textbook => study = session.minutes,
         StudyMode::Words => study = session.words * SECONDS_PER_WORD / 60.0,
+        StudyMode::Writing => study = session.characters * SECONDS_PER_CHARACTER / 60.0,
         StudyMode::Practice => cards = session.answers * CARDS_PER_ANSWER,
     }
     TaalSession {

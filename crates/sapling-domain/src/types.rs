@@ -412,8 +412,8 @@ impl StudySource {
 
 /// What kind of study a session was: taking the language in (reading a text,
 /// following its recording), putting it out (a conversation), practice
-/// (answering challenges), reading a textbook in the page viewer, or adding
-/// words to the vocabulary.
+/// (answering challenges), reading a textbook in the page viewer, adding
+/// words to the vocabulary, or writing characters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum StudyMode {
@@ -422,6 +422,7 @@ pub enum StudyMode {
     Practice,
     Textbook,
     Words,
+    Writing,
 }
 
 impl StudyMode {
@@ -432,6 +433,7 @@ impl StudyMode {
             StudyMode::Practice => "practice",
             StudyMode::Textbook => "textbook",
             StudyMode::Words => "words",
+            StudyMode::Writing => "writing",
         }
     }
 }
@@ -449,13 +451,15 @@ pub struct StudySession {
     /// The earliest activity inside the hour.
     pub at: f64,
     pub mode: StudyMode,
-    /// Active minutes in the hour, to 0.1 — `0` for practice and words, which
-    /// are counted instead.
+    /// Active minutes in the hour, to 0.1 — `0` for practice, words and
+    /// writing, which are counted instead.
     pub minutes: f64,
     /// Challenges answered in the hour — practice only, `0` otherwise.
     pub answers: f64,
     /// Words added in the hour — `words` mode only, `0` otherwise.
     pub words: f64,
+    /// Characters practised in the hour — `writing` mode only, `0` otherwise.
+    pub characters: f64,
 }
 
 /* -------------------------------------------------------------------------- */

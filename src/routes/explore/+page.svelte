@@ -1,4 +1,9 @@
 <script lang="ts">
+	import { browser } from '$app/environment';
+
+	import { getProfile } from '$lib/db';
+	import { primarySubtag, targetTagOf } from '$lib/text';
+
 	const DOORS = [
 		{
 			title: 'Check what you know',
@@ -25,12 +30,36 @@
 			kind: 'pages'
 		},
 		{
+			title: 'Write characters',
+			copy: 'Write the characters of words you know well, stroke by stroke.',
+			href: '/write',
+			kind: 'write'
+		},
+		{
 			title: 'Ask the assistant',
 			copy: 'Add, look up, edit, or organise words in plain language.',
 			href: '/chat',
 			kind: 'assistant'
 		}
 	] as const;
+
+	/** Character writing is Chinese only. */
+	let chinese = $state(false);
+
+	$effect(() => {
+		if (!browser) return;
+		let cancelled = false;
+		getProfile()
+			.then((profile) => {
+				if (!cancelled) chinese = primarySubtag(targetTagOf(profile)) === 'zh';
+			})
+			.catch(() => undefined);
+		return () => {
+			cancelled = true;
+		};
+	});
+
+	const doors = $derived(DOORS.filter((door) => door.kind !== 'write' || chinese));
 </script>
 
 <svelte:head>
@@ -48,7 +77,7 @@
 	</header>
 
 	<div class="doors">
-		{#each DOORS as door, index (door.href)}
+		{#each doors as door, index (door.href)}
 			<div class="door-wrap ll-rise" style={`animation-delay: ${100 + index * 60}ms`}>
 				<a class="card door" href={door.href}>
 					<span class="mark" aria-hidden="true">
@@ -81,6 +110,12 @@
 								><path d="M6.4 3.8h8l3.2 3.2v13.2H6.4Z" /><path d="M14.4 3.8V7h3.2" /><path
 									d="M9 11h6"
 								/><path d="M9 14.4h4" /><path d="M9 17.6h6" /></svg
+							>
+						{:else if door.kind === 'write'}
+							<svg viewBox="0 0 24 24"
+								><path d="M4.4 19.6 6 14.8 15.6 5.2a2.3 2.3 0 0 1 3.2 3.2L9.2 18Z" /><path
+									d="m13.8 7 3.2 3.2"
+								/><path d="M4.4 19.6H20" /></svg
 							>
 						{:else}
 							<svg viewBox="0 0 24 24"

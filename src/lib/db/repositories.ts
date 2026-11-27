@@ -95,6 +95,12 @@ export const importSource = forward('importSource');
 /** A recording's subtitles from speech and the screen, as SRT; {@link Backend.mergeTranscript}. */
 export const mergeTranscript = forward('mergeTranscript');
 
+/** Files one written character; {@link Backend.recordCharacterPractice}. Never a word's review. */
+export const recordCharacterPractice = forward('recordCharacterPractice');
+export const getCharacters = forward('getCharacters');
+/** The characters to write now; {@link Backend.writingSession}. */
+export const writingSession = forward('writingSession');
+
 export const addConversation = forward('addConversation');
 export const addExchange = forward('addExchange');
 export const getConversations = forward('getConversations');

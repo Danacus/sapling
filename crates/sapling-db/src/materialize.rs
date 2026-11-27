@@ -13,6 +13,7 @@ use crate::schema::{
     review_key, ACTIVE_PROFILE_KEY, DDL, DERIVED_SCHEMA_VERSION, DERIVED_TABLES, RECENT_GRADES_CAP,
 };
 use crate::sql::{Error, Param, Result, Row, Sql};
+use crate::writing;
 use sapling_domain::day::LocalDay;
 use sapling_domain::events::{
     typed_event, ChallengeAdded, ChallengeReported, ChallengeServed, ConversationDeleted,
@@ -771,6 +772,9 @@ impl<'a> Materializer<'a> {
             Payload::Studied(p) => self.studied(&event.id, event.at, p),
             Payload::TextRevised(p) => self.text_revised(event, p),
             Payload::TextMediaSet(p) => self.text_media_set(event, p),
+            Payload::CharacterPracticed(p) => {
+                writing::on_practice(self.sql, &event.id, event.at, p)
+            }
             // Logged and synced for the relay's object bookkeeping; nothing
             // reads a textbook.
             Payload::TextbookAdded(_) | Payload::TextbookDeleted(_) => Ok(()),
