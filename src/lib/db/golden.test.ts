@@ -176,6 +176,7 @@ async function probe(backend: Backend, events: RawEvent[]): Promise<Record<strin
 		recentResults: await backend.recentResults(RECENT_LIMIT),
 		getRatings: await backend.getRatings(),
 		getDailyActivity: await backend.getDailyActivity(),
+		dueBacklog: await backend.dueBacklog(),
 		studySessions: await backend.studySessions(0),
 		getTexts: await backend.getTexts(),
 		getText: await byKey(ids.texts, (id) => backend.getText(id)),

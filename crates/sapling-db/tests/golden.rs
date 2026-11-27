@@ -266,6 +266,7 @@ fn probe(core: &Core, events: &[Value]) -> Value {
         "recentResults": core.recent_results(RECENT_LIMIT).expect("recent_results"),
         "getRatings": core.get_ratings().expect("get_ratings"),
         "getDailyActivity": core.get_daily_activity().expect("get_daily_activity"),
+        "dueBacklog": core.due_backlog().expect("due_backlog"),
         "studySessions": core.study_sessions(0.0).expect("study_sessions"),
         "getTexts": core.get_texts().expect("get_texts"),
         "getText": by_key(&ids.texts, |id| core.get_text(id).expect("get_text")),

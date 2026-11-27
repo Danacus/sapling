@@ -203,7 +203,7 @@
                   fileset = lib.fileset.unions [ ./package.json ./pnpm-lock.yaml ./pnpm-workspace.yaml ];
                 };
                 fetcherVersion = 4;
-                hash = "sha256-qdqcR80o77QkHiLClGWWBz2sln2Vq4ZRISP7Z3X/uhs=";
+                hash = "sha256-0Jq3EPHJHWRJgdF1Bwklej8S2YBMc+9B+i/87hg5XcA=";
               };
 
               nativeBuildInputs = [

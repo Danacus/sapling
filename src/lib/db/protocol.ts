@@ -21,6 +21,7 @@ import { BACKEND_METHODS, type Backend } from './generated/backend';
 
 export { BACKEND_METHODS, EXPORT_VERSION, type Backend } from './generated/backend';
 export type {
+	BacklogDay,
 	ConversationSummary,
 	DailyActivity,
 	ExportEnvelope,

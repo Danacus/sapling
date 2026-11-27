@@ -1,9 +1,11 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
-	import { getDailyActivity, localDay, streakFrom, studySessions } from '$lib/db';
-	import type { DailyActivity, StudySession } from '$lib/db';
+	import { dueBacklog, getDailyActivity, localDay, streakFrom, studySessions } from '$lib/db';
+	import type { BacklogDay, DailyActivity, StudySession } from '$lib/db';
 	import BackLink from '$lib/ui/BackLink.svelte';
 	import Spinner from '$lib/ui/Spinner.svelte';
+	import BacklogChart from './BacklogChart.svelte';
+	import { backlogSeries } from './backlog';
 	import {
 		activityOf,
 		longestStreak,
@@ -21,6 +23,7 @@
 	let loadError = $state('');
 	let activity = $state<DailyActivity[]>([]);
 	let sessions = $state<StudySession[]>([]);
+	let backlog = $state<BacklogDay[]>([]);
 	const initialToday = localDay(Date.now());
 	let today = $state(initialToday);
 	let visibleMonth = $state(monthKey(initialToday));
@@ -31,11 +34,12 @@
 		let cancelled = false;
 		loading = true;
 		loadError = '';
-		Promise.all([getDailyActivity(), studySessions(0)])
-			.then(([days, study]) => {
+		Promise.all([getDailyActivity(), studySessions(0), dueBacklog()])
+			.then(([days, study, owed]) => {
 				if (cancelled) return;
 				activity = days;
 				sessions = study;
+				backlog = owed;
 				today = localDay(Date.now());
 				visibleMonth = monthKey(today);
 				selected = today;
@@ -70,6 +74,15 @@
 		added: monthEntries.reduce((sum, entry) => sum + entry.added, 0),
 		correct: monthEntries.reduce((sum, entry) => sum + entry.correct + entry.almost, 0)
 	}));
+
+	const backlogData = $derived(backlogSeries(backlog, today));
+	const backlogNow = $derived(backlogData[1].at(-1) ?? 0);
+	const backlogPeak = $derived(Math.max(0, ...backlogData[1]));
+	const backlogLabel = $derived.by(() => {
+		const first = backlog[0]?.day;
+		if (!first) return '';
+		return `Review backlog from ${longDate.format(dateOf(first))} to today: ${backlogNow} due now, at most ${backlogPeak}.`;
+	});
 
 	function dateOf(day: string): Date {
 		const [year, month, date] = day.split('-').map(Number);
@@ -316,6 +329,22 @@
 				</div>
 			</div>
 		</section>
+
+		{#if backlogData[0].length}
+			<section class="backlog card ll-rise" style="animation-delay: 210ms">
+				<header class="backlog-head">
+					<div>
+						<p class="eyebrow">Review backlog</p>
+						<h2>Cards due over time</h2>
+					</div>
+					<p class="backlog-now"><strong>{backlogNow}</strong><span>due now</span></p>
+				</header>
+				<BacklogChart data={backlogData} label={backlogLabel} />
+				<p class="study-note">
+					How many cards were waiting at the end of each day. Suspended cards are left out.
+				</p>
+			</section>
+		{/if}
 	{/if}
 </main>
 
@@ -793,6 +822,37 @@
 		font-size: 0.68rem;
 		font-weight: 800;
 		color: var(--text-muted);
+	}
+	.backlog {
+		display: grid;
+		gap: 0.75rem;
+		max-width: none;
+	}
+	.backlog-head {
+		display: flex;
+		align-items: flex-end;
+		justify-content: space-between;
+		gap: 1rem;
+	}
+	.backlog-head h2 {
+		margin: 0;
+	}
+	.backlog-now {
+		display: flex;
+		align-items: baseline;
+		gap: 0.35rem;
+		margin: 0;
+	}
+	.backlog-now strong {
+		font-family: var(--font-display);
+		font-size: 2.1rem;
+		line-height: 1;
+		color: var(--primary-strong);
+		font-variant-numeric: tabular-nums;
+	}
+	.backlog-now span {
+		color: var(--text-muted);
+		font-weight: 700;
 	}
 	.error {
 		margin: 0;

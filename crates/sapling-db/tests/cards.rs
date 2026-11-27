@@ -376,3 +376,93 @@ fn rev_ms(seq: u32, id: &str, card: &str, at: f64, ms: u32) -> Value {
         json!({ "card": card, "grade": 3, "durationMs": ms }),
     )
 }
+
+fn backlog(core: &Core) -> Vec<(String, f64)> {
+    core.due_backlog()
+        .unwrap()
+        .into_iter()
+        .map(|d| (d.day, d.due))
+        .collect()
+}
+
+fn day(at: f64) -> String {
+    sapling_domain::LocalDay::local_day(&Utc, at)
+}
+
+#[test]
+fn the_backlog_counts_a_card_from_its_due_until_its_next_review() {
+    // When an Easy first review makes the card due.
+    let probe = open(Rc::new(Cell::new(T0 + DAY)));
+    probe
+        .apply_remote(&[added(1, "w", "gato"), reviewed(2, "r1", "read:w", T0, 4)])
+        .unwrap();
+    let due = read_of(&probe, "w")["due"].as_f64().unwrap();
+    assert!(due > T0 + 2.0 * DAY);
+
+    let late = due + 3.0 * DAY;
+    let core = open(Rc::new(Cell::new(late + DAY)));
+    core.apply_remote(&[
+        added(1, "w", "gato"),
+        reviewed(2, "r1", "read:w", T0, 4),
+        reviewed(3, "r2", "read:w", late, 3),
+        // Suspended now: none of its days count.
+        added(4, "s", "perro"),
+        reviewed(5, "rs", "read:s", T0 + 1000.0, 1),
+        row(
+            6,
+            "st",
+            "cardStatusSet",
+            T0 + 2000.0,
+            "devA",
+            json!({ "card": "read:s", "status": "suspended" }),
+        ),
+        // Deleted: its reviews leave with it.
+        added(7, "d", "casa"),
+        reviewed(8, "rd", "read:d", T0 + 3000.0, 1),
+        row(
+            9,
+            "del",
+            "itemDeleted",
+            T0 + 4000.0,
+            "devA",
+            json!({ "itemId": "d" }),
+        ),
+    ])
+    .unwrap();
+    assert_eq!(
+        backlog(&core),
+        [
+            (day(T0), 0.0),
+            (day(due), 1.0),
+            (day(late), 0.0),
+            (day(late + DAY), 0.0),
+        ]
+    );
+    // Before the next review lands, the card is still owed today.
+    let open_ended = open(Rc::new(Cell::new(late)));
+    open_ended
+        .apply_remote(&[added(1, "w", "gato"), reviewed(2, "r1", "read:w", T0, 4)])
+        .unwrap();
+    assert_eq!(
+        backlog(&open_ended),
+        [(day(T0), 0.0), (day(due), 1.0), (day(late), 1.0)]
+    );
+}
+
+#[test]
+fn learning_steps_within_a_day_leave_no_backlog() {
+    let core = open(Rc::new(Cell::new(T0 + 2.0 * 3_600_000.0)));
+    core.apply_remote(&[
+        added(1, "w", "gato"),
+        reviewed(2, "l1", "read:w", T0, 1),
+        reviewed(3, "l2", "read:w", T0 + 300_000.0, 3),
+        reviewed(4, "l3", "read:w", T0 + 1_500_000.0, 4),
+    ])
+    .unwrap();
+    assert!(read_of(&core, "w")["due"].as_f64().unwrap() > T0 + DAY);
+    assert_eq!(backlog(&core), [(day(T0), 0.0)]);
+    assert!(open(Rc::new(Cell::new(T0)))
+        .due_backlog()
+        .unwrap()
+        .is_empty());
+}

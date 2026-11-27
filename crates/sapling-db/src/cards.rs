@@ -478,10 +478,9 @@ pub fn refold(sql: &dyn Sql, card: &CardId) -> Result<()> {
         return sql.exec("DELETE FROM cards WHERE id = ?", &[Param::text(card.id())]);
     };
     let retention = settings(sql)?.retention(card.template);
-    let mut state = new_card_state(first.at);
-    for r in &reviews {
-        state = fold_one(&state, r, retention)?;
-    }
+    let state = replay(&reviews, retention)?
+        .pop()
+        .expect("one state per review");
     write_card(
         sql,
         card,
@@ -491,6 +490,69 @@ pub fn refold(sql: &dyn Sql, card: &CardId) -> Result<()> {
         last,
         level_after(last),
     )
+}
+
+/// The state after each review, folding from a fresh card at the first.
+fn replay(reviews: &[Review], retention: f64) -> Result<Vec<FsrsCardState>> {
+    let Some(first) = reviews.first() else {
+        return Ok(vec![]);
+    };
+    let mut state = new_card_state(first.at);
+    let mut out = Vec::with_capacity(reviews.len());
+    for r in reviews {
+        state = fold_one(&state, r, retention)?;
+        out.push(state.clone());
+    }
+    Ok(out)
+}
+
+/// Each counted card's reviews as `(at, due after it)`, in `(at, id)` order and
+/// folded as [`refold`] does: word cards while their word is held, `write`
+/// cards always, a card currently suspended left out.
+pub fn due_histories(sql: &dyn Sql) -> Result<Vec<Vec<(f64, f64)>>> {
+    let rows = sql.query(
+        &format!(
+            "SELECT r.id AS id, r.card AS card, r.at AS at, r.grade AS grade,
+                    r.durationMs AS durationMs, r.legacy AS legacy, r.facts AS facts
+             FROM cardReviews r
+             WHERE (r.template NOT IN {WORD_TEMPLATES}
+                    OR EXISTS (SELECT 1 FROM items i WHERE i.id = r.subject))
+               AND NOT EXISTS (SELECT 1 FROM cardStatuses s
+                               WHERE s.card = r.card AND s.status = 'suspended')
+             ORDER BY r.card, r.at, r.id"
+        ),
+        &[],
+    )?;
+    let settings = settings(sql)?;
+    let mut out = Vec::new();
+    let mut flush = |card: Option<CardId>, reviews: &mut Vec<Review>| -> Result<()> {
+        if let Some(card) = card {
+            let states = replay(reviews, settings.retention(card.template))?;
+            out.push(
+                reviews
+                    .iter()
+                    .zip(states)
+                    .map(|(r, s)| (r.at, s.due))
+                    .collect(),
+            );
+        }
+        reviews.clear();
+        Ok(())
+    };
+    let mut current: Option<CardId> = None;
+    let mut reviews = Vec::new();
+    for row in &rows {
+        let Some(card) = CardId::parse(row.text("card")?) else {
+            continue;
+        };
+        if current.as_ref() != Some(&card) {
+            flush(current.take(), &mut reviews)?;
+            current = Some(card.clone());
+        }
+        reviews.push(review_from(row, &card)?);
+    }
+    flush(current, &mut reviews)?;
+    Ok(out)
 }
 
 /* ---- The memory view ------------------------------------------------------ */
