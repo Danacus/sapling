@@ -37,6 +37,11 @@
             # pinned in `crates/sapling-wasm/Cargo.toml`; the CLI rejects a
             # `.wasm` built by any other.
             pkgs.wasm-bindgen-cli
+            # Shadows a CI runner's own pkg-config, which would point
+            # `lzma-sys`/`bzip2-sys` (under `sherpa-onnx-sys`) at Ubuntu's
+            # shared libraries that nix's loader cannot find. This one sees
+            # no system paths, so they build their bundled copies.
+            pkgs.pkg-config
           ];
         };
 
