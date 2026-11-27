@@ -322,13 +322,18 @@
 
 <style>
 	/* Width and the side gutter are the global `.shell`'s; only the vertical
-	   rhythm is this route's. One card at a time is a focused screen: it
-	   declines the width. */
+	   rhythm is this route's. */
 	.shell {
 		display: flex;
 		flex-direction: column;
 		gap: var(--gap);
 		padding-block: 1.5rem 4rem;
+	}
+
+	/* Cards span the shell like the header above them; the prose inside keeps
+	   its own `--measure`. */
+	.card {
+		max-width: none;
 	}
 
 	.loading {
