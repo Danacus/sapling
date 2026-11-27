@@ -1,0 +1,378 @@
+//! Cards (`docs/cards.md`): each card folds its own reviews whatever the
+//! arrival order, an undo takes its review out before or after it lands,
+//! statuses and settings are last-writer-wins, legacy reviews fold as `read`,
+//! entry is derived at read time, and the Words deck's queue buries siblings
+//! and keeps to its daily new limit.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use sapling_db::cards::QueueKind;
+use sapling_db::Core;
+use sapling_domain::cards::{CardStatus, EntrySetting, ReviewSettings, Template, TemplateSettings};
+use sapling_domain::types::KnowledgeItem;
+use sapling_domain::Utc;
+use sapling_store::rusqlite_sql::RusqliteSql;
+use serde_json::{json, Value};
+
+const T0: f64 = 1_710_000_000_000.0;
+const DAY: f64 = 86_400_000.0;
+
+fn open(clock: Rc<Cell<f64>>) -> Core {
+    let next = Cell::new(0);
+    Core::open(
+        Box::new(RusqliteSql::in_memory().expect("in-memory sqlite")),
+        "devA",
+        move || clock.get(),
+        move || {
+            next.set(next.get() + 1);
+            format!("local-{:04}", next.get())
+        },
+        Utc,
+    )
+    .expect("schema applies")
+}
+
+fn row(seq: u32, id: &str, kind: &str, at: f64, device: &str, payload: Value) -> Value {
+    json!({ "seq": seq, "id": id, "type": kind, "at": at, "device": device, "payload": payload })
+}
+
+fn added(seq: u32, id: &str, term: &str) -> Value {
+    row(
+        seq,
+        &format!("add-{id}"),
+        "itemAdded",
+        T0,
+        "devA",
+        json!({ "id": id, "kind": "vocab", "term": term, "meaning": format!("m {term}"), "introducedAt": T0 + f64::from(seq) }),
+    )
+}
+
+fn reviewed(seq: u32, id: &str, card: &str, at: f64, grade: u8) -> Value {
+    row(
+        seq,
+        id,
+        "cardReviewed",
+        at,
+        "devB",
+        json!({ "card": card, "grade": grade, "durationMs": 4000 }),
+    )
+}
+
+fn item(core: &Core, id: &str) -> KnowledgeItem {
+    core.get_item(id).unwrap().expect("the word is there")
+}
+
+fn read_of(core: &Core, id: &str) -> Value {
+    serde_json::to_value(&item(core, id).cards.unwrap().read).unwrap()
+}
+
+#[test]
+fn a_card_folds_the_same_in_every_arrival_order_and_an_undo_lands_either_side() {
+    let log = vec![
+        added(1, "w", "gato"),
+        reviewed(2, "r1", "read:w", T0 + 1000.0, 3),
+        reviewed(3, "r2", "read:w", T0 + DAY, 1),
+        reviewed(4, "r3", "read:w", T0 + 3.0 * DAY, 3),
+        row(
+            5,
+            "u1",
+            "cardReviewUndone",
+            T0 + DAY + 5.0,
+            "devB",
+            json!({ "reviewId": "r2" }),
+        ),
+    ];
+    let clock = Rc::new(Cell::new(T0 + 4.0 * DAY));
+    let forward = open(clock.clone());
+    forward.apply_remote(&log).unwrap();
+    let backward = open(clock.clone());
+    let reversed: Vec<Value> = log.iter().rev().cloned().collect();
+    backward.apply_remote(&reversed).unwrap();
+    assert_eq!(read_of(&forward, "w"), read_of(&backward, "w"));
+    assert_eq!(read_of(&forward, "w")["reviews"], json!(2.0));
+
+    // Without the undone review at all, the card is the same.
+    let never = open(clock);
+    let without: Vec<Value> = log
+        .iter()
+        .filter(|e| e["id"] != "r2" && e["id"] != "u1")
+        .cloned()
+        .collect();
+    never.apply_remote(&without).unwrap();
+    assert_eq!(read_of(&never, "w"), read_of(&forward, "w"));
+}
+
+#[test]
+fn legacy_reviews_fold_as_read_and_an_amendment_replaces_the_one_it_names() {
+    let clock = Rc::new(Cell::new(T0 + 2.0 * DAY));
+    let legacy = open(clock.clone());
+    legacy
+        .apply_remote(&[
+            added(1, "w", "gato"),
+            row(
+                2,
+                "e2",
+                "itemReviewed",
+                T0 + 1000.0,
+                "devA",
+                json!({ "device": "devA", "at": T0 + 1000.0, "itemId": "w", "grade": 1 }),
+            ),
+            row(
+                3,
+                "e3",
+                "reviewAmended",
+                T0 + 2000.0,
+                "devA",
+                json!({ "device": "devA", "at": T0 + 1000.0, "itemId": "w", "grade": 3, "replaces": T0 + 1000.0 }),
+            ),
+        ])
+        .unwrap();
+    let new = open(clock);
+    new.apply_remote(&[
+        added(1, "w", "gato"),
+        reviewed(2, "r", "read:w", T0 + 1000.0, 3),
+    ])
+    .unwrap();
+    assert_eq!(read_of(&legacy, "w"), read_of(&new, "w"));
+    let flags: Vec<f64> = legacy
+        .query("SELECT legacy FROM cardReviews", &[])
+        .unwrap()
+        .iter()
+        .map(|r| r.f64("legacy").unwrap())
+        .collect();
+    assert_eq!(flags, [1.0], "parameter fitting skips it");
+}
+
+#[test]
+fn a_status_is_last_writer_wins_and_entry_is_derived() {
+    let clock = Rc::new(Cell::new(T0 + DAY));
+    let status = |seq: u32, id: &str, at: f64, value: &str| {
+        row(
+            seq,
+            id,
+            "cardStatusSet",
+            at,
+            "devA",
+            json!({ "card": "recall:w", "status": value }),
+        )
+    };
+    let log = vec![
+        added(1, "w", "gato"),
+        status(2, "s1", T0 + 10.0, "active"),
+        status(3, "s2", T0 + 20.0, "suspended"),
+    ];
+    for order in [log.clone(), log.iter().rev().cloned().collect()] {
+        let core = open(clock.clone());
+        core.apply_remote(&order).unwrap();
+        let cards = item(&core, "w").cards.unwrap();
+        let recall = cards.recall.unwrap();
+        assert_eq!(recall.status, CardStatus::Suspended);
+        assert!(!recall.entered);
+        assert!(cards.read.unwrap().entered, "read enters on adding");
+        assert!(
+            !cards.listen.unwrap().entered,
+            "listen waits for read stability"
+        );
+    }
+
+    // A Good first review leaves read short of three days; an Easy one lands
+    // it past a week, and both rules hold.
+    for (grade, entered) in [(3, false), (4, true)] {
+        let core = open(clock.clone());
+        core.apply_remote(&[added(1, "w", "gato"), reviewed(2, "r", "read:w", T0, grade)])
+            .unwrap();
+        let cards = item(&core, "w").cards.unwrap();
+        assert_eq!(cards.listen.unwrap().entered, entered);
+        assert_eq!(cards.recall.unwrap().entered, entered);
+    }
+}
+
+#[test]
+fn a_retention_change_refolds_and_entry_off_closes_a_template() {
+    let clock = Rc::new(Cell::new(T0 + 30.0 * DAY));
+    let core = open(clock.clone());
+    core.apply_remote(&[
+        added(1, "w", "gato"),
+        reviewed(2, "r1", "read:w", T0, 3),
+        reviewed(3, "r2", "read:w", T0 + 600_000.0, 3),
+        reviewed(4, "r3", "read:w", T0 + 5.0 * DAY, 3),
+    ])
+    .unwrap();
+    let before = read_of(&core, "w");
+    let mut settings = core.get_review_settings().unwrap();
+    settings.templates.read = Some(TemplateSettings {
+        entry: EntrySetting::Days(0.0),
+        retention: 0.8,
+    });
+    settings.templates.listen = Some(TemplateSettings {
+        entry: serde_json::from_value(json!("off")).unwrap(),
+        retention: 0.9,
+    });
+    core.set_review_settings(&settings).unwrap();
+    let after = read_of(&core, "w");
+    assert_eq!(before["stability"], after["stability"]);
+    assert!(after["due"].as_f64() > before["due"].as_f64());
+    let cards = item(&core, "w").cards.unwrap();
+    assert!(!cards.listen.unwrap().entered, "off enters nothing");
+    assert!(core
+        .set_review_settings(&ReviewSettings {
+            templates: serde_json::from_value(json!({ "read": { "entry": 0, "retention": 2 } }))
+                .unwrap(),
+            ..ReviewSettings::default()
+        })
+        .is_err());
+}
+
+#[test]
+fn a_deleted_word_takes_its_cards_and_a_write_card_survives_it() {
+    let clock = Rc::new(Cell::new(T0 + DAY));
+    let core = open(clock);
+    core.apply_remote(&[
+        added(1, "w", "学生"),
+        reviewed(2, "r1", "read:w", T0, 4),
+        row(
+            3,
+            "p1",
+            "characterPracticed",
+            T0 + 10.0,
+            "devA",
+            json!({ "character": "学", "level": 0, "mistakes": 0, "hinted": false, "itemId": "w", "word": "学生" }),
+        ),
+        row(
+            4,
+            "del",
+            "itemDeleted",
+            T0 + 20.0,
+            "devA",
+            json!({ "itemId": "w" }),
+        ),
+        reviewed(5, "r2", "read:w", T0 + 30.0, 3),
+    ])
+    .unwrap();
+    let left: Vec<String> = core
+        .query("SELECT card FROM cardReviews", &[])
+        .unwrap()
+        .iter()
+        .map(|r| r.text("card").unwrap().to_owned())
+        .collect();
+    assert_eq!(left, ["write:学"]);
+    assert_eq!(core.get_characters().unwrap().len(), 1);
+}
+
+#[test]
+fn the_words_deck_buries_siblings_and_keeps_its_new_limit() {
+    let clock = Rc::new(Cell::new(T0 + 10.0 * DAY));
+    let core = open(clock.clone());
+    let mut log: Vec<Value> = (0..25)
+        .map(|i| added(i + 1, &format!("w{i:02}"), &format!("t{i}")))
+        .collect();
+    // w00 is a week stable on read, so recall and listen have entered.
+    log.push(reviewed(40, "r1", "read:w00", T0, 4));
+    log.push(reviewed(41, "r2", "read:w00", T0 + 4.0 * DAY, 4));
+    core.apply_remote(&log).unwrap();
+
+    let queue = core.review_queue().unwrap();
+    assert_eq!(queue.new, 20.0, "the daily new limit");
+    assert_eq!(queue.cards[0].queue, QueueKind::New);
+    assert_eq!(queue.cards[0].template, Template::Read);
+    assert_eq!(queue.cards[0].intervals.len(), 4);
+
+    // Reviewing one of w00's cards today buries its others.
+    let filed = core.review_card("recall:w00", 3.0, 70_000.0).unwrap();
+    let queue = core.review_queue().unwrap();
+    assert!(queue
+        .cards
+        .iter()
+        .all(|c| c.card != "listen:w00" && c.card != "read:w00"));
+    assert_eq!(
+        queue.new, 19.0,
+        "a first review today counts against the limit"
+    );
+    let duration: f64 = core
+        .query(
+            "SELECT durationMs FROM cardReviews WHERE id = ?",
+            &[filed.review_id.as_str().into()],
+        )
+        .unwrap()[0]
+        .f64("durationMs")
+        .unwrap();
+    assert_eq!(duration, 60_000.0, "capped at a minute");
+
+    // Undone, the card is new again and the day's new count is back.
+    core.undo_card_review(&filed.review_id).unwrap();
+    let queue = core.review_queue().unwrap();
+    assert_eq!(queue.new, 20.0);
+    assert_eq!(
+        item(&core, "w00").cards.unwrap().recall.unwrap().reviews,
+        0.0
+    );
+
+    assert!(
+        core.review_card("write:学", 3.0, 0.0).is_err(),
+        "write is graded where it is written"
+    );
+    assert!(core.review_card("read:gone", 3.0, 0.0).is_err());
+    assert!(core.review_card("read:w01", 5.0, 0.0).is_err());
+}
+
+#[test]
+fn practice_and_a_word_card_review_count_as_study_time() {
+    let clock = Rc::new(Cell::new(T0));
+    let core = open(clock);
+    core.apply_remote(&[added(1, "w", "gato")]).unwrap();
+    core.review_card("read:w", 3.0, 30_000.0).unwrap();
+    core.review_card("read:w", 3.0, 30_000.0).unwrap();
+    let review: Vec<f64> = core
+        .study_sessions(0.0)
+        .unwrap()
+        .iter()
+        .filter(|s| s.mode.as_str() == "review")
+        .map(|s| s.minutes)
+        .collect();
+    assert_eq!(review, [1.0]);
+    let day = core.get_daily_activity().unwrap();
+    assert_eq!(day.last().unwrap().reviewed, 2.0);
+}
+
+#[test]
+fn review_minutes_outlive_a_deleted_word_in_either_arrival_order() {
+    let log = vec![
+        added(1, "w", "gato"),
+        rev_ms(2, "r1", "read:w", T0 + 1000.0, 30_000),
+        rev_ms(3, "r2", "recall:w", T0 + 2000.0, 30_000),
+        row(
+            4,
+            "del",
+            "itemDeleted",
+            T0 + 3000.0,
+            "devA",
+            json!({ "itemId": "w" }),
+        ),
+        rev_ms(5, "r3", "read:w", T0 + 4000.0, 30_000),
+    ];
+    for order in [log.clone(), log.iter().rev().cloned().collect()] {
+        let core = open(Rc::new(Cell::new(T0 + DAY)));
+        core.apply_remote(&order).unwrap();
+        assert!(core.get_item("w").unwrap().is_none());
+        let review: Vec<f64> = core
+            .study_sessions(0.0)
+            .unwrap()
+            .iter()
+            .filter(|s| s.mode.as_str() == "review")
+            .map(|s| s.minutes)
+            .collect();
+        assert_eq!(review, [1.5], "the deleted word's minutes are kept");
+    }
+}
+
+fn rev_ms(seq: u32, id: &str, card: &str, at: f64, ms: u32) -> Value {
+    row(
+        seq,
+        id,
+        "cardReviewed",
+        at,
+        "devB",
+        json!({ "card": card, "grade": 3, "durationMs": ms }),
+    )
+}

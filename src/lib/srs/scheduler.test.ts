@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { KnowledgeItem } from '$lib/types';
+import { card } from './memory.testing';
 import { dueAt, isDue, retrievabilityOf, selectSessionItems, strengthOf } from './scheduler';
 
 /** Fixed instant: 2026-01-01T00:00:00.000Z. Every test computes off this. */
@@ -17,16 +18,14 @@ function item(overrides: Partial<KnowledgeItem> = {}): KnowledgeItem {
 		kind: 'vocab',
 		term: 'term',
 		meaning: 'meaning',
-		fsrsCard: null,
 		introducedAt: NOW,
-		history: [],
 		...overrides
 	};
 }
 
 /** An item due at `due`, as read back. */
 function dueItem(id: string, due: number): KnowledgeItem {
-	return item({ id, srs: { due, retrievability: 1, strength: 0.5 } });
+	return item({ id, cards: { read: card({ due }) } });
 }
 
 describe('reading the derived schedule', () => {
@@ -44,18 +43,17 @@ describe('reading the derived schedule', () => {
 		expect(isDue(word, NOW + 2 * DAY)).toBe(true);
 	});
 
-	it('treats an item with no derived schedule as owed now', () => {
-		// A word the assistant just minted, or one restored from an import: it was
-		// introduced and never scheduled, which is the bottom of the queue.
+	it('treats a word never reviewed as owed now but not due', () => {
+		// Not due: a card with no review is new, learnt in Review, not owed.
 		const fresh = item({ id: 'fresh' });
 		expect(dueAt(fresh, NOW)).toBe(NOW);
-		expect(isDue(fresh, NOW)).toBe(true);
+		expect(isDue(fresh, NOW)).toBe(false);
 		expect(strengthOf(fresh)).toBe(0);
 		expect(retrievabilityOf(fresh)).toBe(0);
 	});
 
 	it('reads strength and retrievability straight off the item', () => {
-		const word = item({ srs: { due: NOW, retrievability: 0.82, strength: 0.41 } });
+		const word = item({ cards: { read: card({ retrievability: 0.82, strength: 0.41 }) } });
 		expect(strengthOf(word)).toBe(0.41);
 		expect(retrievabilityOf(word)).toBe(0.82);
 	});

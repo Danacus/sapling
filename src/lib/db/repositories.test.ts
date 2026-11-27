@@ -56,11 +56,7 @@ function item(id: string, term: string, introducedAt: number): KnowledgeItem {
 		kind: 'vocab',
 		term,
 		meaning: 'book',
-		introducedAt,
-		// Ignored on the way in: the core folds the card from `introducedAt` and
-		// the review log. Nothing on this side of the boundary can compute one.
-		fsrsCard: null,
-		history: []
+		introducedAt
 	};
 }
 
@@ -163,27 +159,15 @@ describe('poolSize', () => {
 });
 
 describe('getAllItems', () => {
-	it('omits recentGrades by default', async () => {
+	it("attaches each word's cards, a legacy review folded as `read`", async () => {
 		await upsertItems([item('i1', '书', 1000)]);
 		await store.commit('itemReviewed', { device: 'dev', at: 2000, itemId: 'i1', grade: 3 });
 
 		const [loaded] = await getAllItems();
-		expect(loaded.recentGrades).toBeUndefined();
-		// The aggregates that are single columns still come along.
-		expect(loaded.reviewCount).toBe(1);
-		expect(loaded.correctCount).toBe(1);
-		expect(loaded.history).toEqual([]);
-	});
-
-	it('carries recentGrades when asked for it, matching getItem', async () => {
-		await upsertItems([item('i1', '书', 1000)]);
-		await store.commit('itemReviewed', { device: 'dev', at: 2000, itemId: 'i1', grade: 3 });
-
-		const [loaded] = await getAllItems({ withRecentGrades: true });
 		const alone = await getItem('i1');
-
-		expect(loaded.recentGrades).toEqual([{ at: 2000, grade: 3 }]);
-		expect(loaded.recentGrades).toEqual(alone?.recentGrades);
+		expect(loaded.cards?.read).toMatchObject({ reviews: 1, state: 'learning', entered: true });
+		expect(loaded.cards?.recall).toMatchObject({ reviews: 0, state: 'new', entered: false });
+		expect(loaded.cards).toEqual(alone?.cards);
 	});
 });
 

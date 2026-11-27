@@ -1,6 +1,6 @@
 # Reading mode — design
 
-Status: **implemented** — the reader, reading as review, subtitle import, the
+Status: **implemented** — the reader, subtitle import, the
 follow view, YouTube beside a local file, and an import that stores the source's
 own segments with no model call. The vision is larger than what is built; §7
 lists what is deliberately left out.
@@ -21,7 +21,7 @@ words the learner owns and, when asked, what any other one means.
 
 It is the LanguageReactor idea on top of Sapling's own knowledge model: a word's
 status is not a colour the learner paints on but a fact the app already holds —
-in the garden with an FSRS strength, marked as known, or not yet met.
+in the garden with a `read` card's strength, marked as known, or not yet met.
 
 ## 2. Shape of the feature
 
@@ -39,8 +39,8 @@ in the garden with an FSRS strength, marked as known, or not yet met.
    yet.
 3. **Keeping a word.** From the word card the learner can *add* a word to the
    garden (through `add_words`, verbatim) — the one way to keep one, a word they
-   already know included: it becomes an ordinary fresh card and FSRS learns how
-   well it is known from real answers. New *known* marks are no longer made; a
+   already know included: it gets ordinary fresh cards, and Review learns how
+   well it is known from real grades. New *known* marks are no longer made; a
    word marked known before that (an old `wordMarked`) still reads as known and
    can be unmarked. Both are events and sync.
 
@@ -75,12 +75,12 @@ glossed nor drilled. Three acts, kept distinct:
   gloss and records a `wordLookedUp` fact. It does **not** add the word to the
   garden (LingQ does; here adding stays an explicit tap, because the garden is
   what gets scheduled and must not fill up by accident) and it is not a
-  review — but a lookup on a *tracked* word is FSRS evidence, so the fact is
-  kept now for the slice that interprets it (§7).
+  review: the reader grades nothing (`docs/cards.md`). The fact is kept for a
+  later slice that might interpret it (§7).
 - **"Add to my words"** — `add_words`, verbatim: the word becomes tracked. It
   is the only way to keep a word, one the learner already knows included: a
-  known word is a fresh card like any other, and FSRS sorts out how well it is
-  known from the answers it gets rather than from a declaration.
+  known word gets fresh cards like any other, and Review sorts out how well it
+  is known from the grades it gets rather than from a declaration.
 - **Legacy marks — a status declaration, no longer made.** The card used to
   offer "I know this" (LingQ's ✓, `wordMarked`, not a review). It is gone, but
   the marks already in the log stay as they are: those words still read as
@@ -452,50 +452,14 @@ under the same condition.
 - Home's shared card skin was renamed `.talk-*` → **`.door-*`**: two cards wear
   it now, and only one of them is a conversation.
 
-### Reading as review (slice 2, built)
+### The reader grades nothing
 
-A reading session grades the garden words in it, through the same
-`updateItemAfterReview` the drill uses, so every grade is an ordinary
-`itemReviewed` in the ledger. **The unit is the page**, and the guard against
-grading the same word twice is not a set the reader keeps but the grade the word
-**last got today**, folded out of the item's own `recentGrades`
-(`getAllItems({ withRecentGrades: true })`, last entry, `localDay(entry.at) ===
-localDay(now)`). Deriving it rather than holding it is what makes reading and
-drilling one ledger: it survives a reload, and a word lost in this morning's
-drill arrives in the text already counted as forgotten.
-
-- **A lookup on a tracked word is `Again`** — recall failed in context, with the
-  reading often showing, the easiest conditions there are. Once per word per
-  *day*, not per text open: re-tapping a word already lost this morning is not a
-  second failure; needing it again tomorrow is. The card's status line then says
-  "Counted as forgotten" and the word's underline goes *dotted* in its bed
-  colour — a change of texture, not of hue, because the page already carries
-  three colours and a fourth would read as an alarm. Both are keyed on the
-  derived grade, so they are still there after a reload.
-- **Not looking up is `Good`, at one explicit moment per page:** the primary
-  button at the end of it (**Next page**, or **Finished reading** on the last).
-  It confirms in the panel, and the confirm card says what it will do. Every
-  tracked word *on that page* gets one `Good` unless the learner tapped it **on
-  that page**, or it already has a `Good` today. Those are two different guards
-  doing two different jobs: the per-page tapped set is what lets a word looked up
-  on page one and read fine on page three count as remembered — the `Again` put
-  its card into relearning and the later `Good` is what graduates it, which is
-  the whole value of a re-encounter — while "not already `Good` today" is what
-  stops a word that appears on every page collecting a `Good` per page.
-  Nothing else is marked: a `plain` word nobody has said anything about is as
-  likely to be a segmenter's slip as a word, and a word becoming known because
-  the learner did not happen to tap it is LingQ's most-resented mechanic. The
-  confirm step speaks for the page, one short
-  line per fact there is to state ("3 words read without a lookup count as
-  remembered", the looked-up count under it only when there is one, or
-  "Nothing new to count on this page"); the one-line receipt on the last
-  page totals every page confirmed in this open ("12 garden words read fine ·
-  1 forgotten"), because it appears once, under
-  "Finished", and a last page whose words were all graded on page one would
-  otherwise read as a failure.
-- `known` words, the streak and the daily count are untouched: the count is
-  keyed on challenge results, and whether reading should extend a streak is a
-  separate decision.
+Memory is graded in Review and nowhere else (`docs/cards.md`). The reader reads
+each word's `read` card for its colours, statuses and reading fade, records a
+`wordLookedUp` for a tap, and writes nothing about memory: no lapse on a tap,
+no grade on a page turn, no confirmation and no receipt. **Next page** and
+**Previous page** only turn the page. `known` words, the streak and the daily
+count are untouched by reading beyond its lookups.
 
 ### The follow view (slice 4, built)
 
@@ -547,13 +511,9 @@ With both, YouTube plays — it needs nothing from the learner on any device —
 unless this device's *Play from file* switch, kept per text in `localStorage`,
 says otherwise; a file already picked this session is used without asking.
 
-**The clock turns no grades.** Page grading is the learner saying "I have read
-this"; a video that keeps playing while they look out of the window says nothing
-at all. So the finish row, the `Good`s and the receipt are the paged view's
-alone. A *tap* is unchanged in both, because a tap is real:
-`recordLookup` fires, a lookup on a garden word is still `Again` once per day —
-and it also pauses the recording, which is what the learner would do themselves
-one beat later, having lost a line.
+**A tap is the same in both views:** `recordLookup` fires — and it also pauses
+the recording, which is what the learner would do themselves one beat later,
+having lost a line. The page row is the paged view's alone.
 
 Layout is the usual ladder. The phone is the base case and is untouched by all of
 it: video sticky at the top, the current line under it in the same tappable
@@ -709,5 +669,6 @@ instead of `youtubePlayer`, and is as host-blind as it was already player-blind.
 - Per-word timing (karaoke); audio-first presentation.
 - **Anything else about the embedded player**: the keyboard once the iframe has
   focus, a playlist rather than a video, a start offset from a `t=` parameter.
+- Interpreting lookups: a tap on a tracked word is recorded, never graded.
 - Editing a text. Meanings for more than the one word the learner asks about,
   and looking up a multi-word span the learner selects.

@@ -1,8 +1,5 @@
 {
-	"getAllItems": {
-		"lean": [],
-		"withRecentGrades": []
-	},
+	"getAllItems": [],
 	"getItem": {},
 	"getPool": [],
 	"poolSize": 0,
@@ -103,6 +100,51 @@
 	"missingObjects": [],
 	"getCharacters": [],
 	"writingSession": [],
+	"getReviewSettings": {
+		"templates": {
+			"read": {
+				"entry": 0,
+				"retention": 0.9
+			},
+			"recall": {
+				"entry": 7,
+				"retention": 0.9
+			},
+			"listen": {
+				"entry": 3,
+				"retention": 0.9
+			},
+			"write": {
+				"entry": 7,
+				"retention": 0.9
+			}
+		},
+		"decks": {
+			"words": {
+				"newPerDay": 20
+			},
+			"writing": {
+				"newPerDay": 5
+			}
+		}
+	},
+	"reviewQueue": {
+		"due": 0,
+		"new": 0,
+		"cards": []
+	},
+	"reviewDecks": [
+		{
+			"deck": "words",
+			"due": 0,
+			"new": 0
+		},
+		{
+			"deck": "writing",
+			"due": 0,
+			"new": 0
+		}
+	],
 	"clipsFor": {},
 	"getKnownTerms": [],
 	"getConversations": [

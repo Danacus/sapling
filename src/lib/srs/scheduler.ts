@@ -1,36 +1,22 @@
 /**
- * Spaced repetition, as the frontend sees it.
+ * Card memory, as the frontend sees it (`docs/cards.md`).
  *
  * **There is no FSRS here.** The one implementation lives in
- * `crates/sapling-srs`, which the core runs the `fsrs` crate through beside SQLite:
- * it folds the review log into the stored card, and it derives the numbers a
- * screen reads — `due`, `retrievability`, `strength` — attaching them to every
- * item a `Backend` read returns as {@link KnowledgeItem.srs}. What is left on
- * this side is the vocabulary a caller needs to *speak* to it (grades, for the
- * re-grades a caller files itself), the accessors that read those derived
- * numbers off an item, and one selection over them. An answer is filed as its
- * verdict (`recordAnswer`), and the verdict → grade mapping — wrong → Again,
- * almost → Hard, correct → Good, never Easy — is the core's (`crates/sapling-db`'s
- * `grade_of`).
+ * `crates/sapling-srs`, which the core runs beside SQLite: it folds each
+ * card's reviews into its state and derives what a screen reads — `due`,
+ * `retrievability`, `stability`, `strength` — attaching every word's cards to
+ * it as {@link KnowledgeItem.cards}. Only the Review tab and the writing screen
+ * grade a card (`reviewCard`, `recordWriting`); everything else reads. "The
+ * word's card" anywhere outside Review is its `read` card.
  *
- * That is the whole point of the split: a review is filed as `{at, grade}` and
- * the card comes back from the store. Nothing here predicts one, so nothing here
- * can disagree with what was written.
- *
- * Every function is pure and deterministic. Where a comparison needs the clock,
- * callers pass `now` (epoch ms) explicitly — that stays true for {@link isDue},
- * which is a date comparison and nothing more. The numbers it compares against
- * were computed when the row was fetched, so a view held open across a due date
- * needs a refetch to notice, not a re-render.
+ * Every function is pure. Where a comparison needs the clock, callers pass
+ * `now` explicitly — {@link isDue} is a date comparison and nothing more, over
+ * numbers computed when the row was fetched.
  */
 
-import type { KnowledgeItem } from '$lib/types';
+import type { CardMemory, KnowledgeItem, Template } from '$lib/types';
 
-export type { ItemSrs } from '$lib/types';
-
-/**
- * FSRS `Rating` values (minus `Manual`) — the grades a review is filed under.
- */
+/** The grades a review is filed under, Again to Easy. */
 export const Grade = {
 	Again: 1,
 	Hard: 2,
@@ -40,93 +26,48 @@ export const Grade = {
 
 export type Grade = (typeof Grade)[keyof typeof Grade];
 
-/**
- * FSRS `State` values. Read only by the words ledger, which shows a word's
- * state as a tag and filters on it.
- */
-export const CardState = {
-	New: 0,
-	Learning: 1,
-	Review: 2,
-	Relearning: 3
-} as const;
+/** One of a word's cards, or `undefined` for a word with none. */
+export function cardOf(
+	item: KnowledgeItem,
+	template: Exclude<Template, 'write'> = 'read'
+): CardMemory | undefined {
+	return item.cards?.[template];
+}
 
-export type CardState = (typeof CardState)[keyof typeof CardState];
-
-/**
- * The stored card's shape — **owned by the core** (`crates/sapling-srs`) and
- * generated from it, re-exported here only so the words ledger can name the
- * fields it puts in columns. Nothing in the app computes one, and nothing but
- * that ledger should read one: the derived numbers every other screen wants are
- * on {@link KnowledgeItem.srs}. Its `state` is a {@link CardState}.
- */
-export type { FsrsCardState } from '$lib/types';
-
-/**
- * When the schedule next owes this word.
- *
- * An item with no derived schedule was built by hand rather than read back —
- * the assistant's freshly minted word, an import — and it is owed *now*: it was
- * introduced and never scheduled, which is exactly what the bottom of the queue
- * means. Hence `now` as the fallback rather than an epoch.
- */
+/** When the `read` card is next owed; a card never reviewed is owed `now`. */
 export function dueAt(item: KnowledgeItem, now: number): number {
-	return item.srs?.due ?? now;
+	return cardOf(item)?.due ?? now;
 }
 
-/**
- * True when the card is due at (or before) `now`.
- *
- * A date comparison, not a scheduling decision — which is why it stayed on this
- * side when everything else went into the core: the session's `now` is explicit
- * and this has to answer against *that* instant, not against whatever the clock
- * said when the row was fetched.
- */
+/** True when the card is due at (or before) `now`. */
+export function isCardDue(card: CardMemory | undefined, now: number): boolean {
+	return card?.due !== undefined && card.due <= now;
+}
+
+/** True when the word's `read` card has a review and is due at `now`. */
 export function isDue(item: KnowledgeItem, now: number): boolean {
-	return dueAt(item, now) <= now;
+	return isCardDue(cardOf(item), now);
 }
 
-/**
- * How well a word is known, 0..1 — the number behind the strength bars. Display
- * only: what a challenge asks of a word is the difficulty model's skill.
- *
- * Zero for a word with nothing derived, for the same reason {@link dueAt} answers
- * `now`: never scheduled is the bottom of the range.
- */
+/** The `read` card's strength bar, 0..1. Display only. */
 export function strengthOf(item: KnowledgeItem): number {
-	return item.srs?.strength ?? 0;
+	return cardOf(item)?.strength ?? 0;
 }
 
-/** Probability of recall (0..1), as of the read. Zero for a word never scheduled. */
+/** The `read` card's probability of recall, as of the read. Zero before its first review. */
 export function retrievabilityOf(item: KnowledgeItem): number {
-	return item.srs?.retrievability ?? 0;
+	return cardOf(item)?.retrievability ?? 0;
+}
+
+/** Reviews of the `read` card so far. */
+export function reviewsOf(item: KnowledgeItem): number {
+	return cardOf(item)?.reviews ?? 0;
 }
 
 /**
- * A short list of the words most worth putting in front of the learner: what
- * the schedule owes now, topped up with what it will owe soonest.
- *
- * The reading composer is what wants this — a generated text is only a genuine
- * review if the words it leans on are the ones the schedule owes, and the
- * prompt can only carry a handful of them, which is what `maxItems` is for.
- * Stopping at the due items would mean a learner who is caught up hands the
- * model nothing to build around, so there are two tiers: due items first, most
- * overdue first, capped at `maxItems` (default 12); then, while there is room
- * left, the soonest-due items that are not due yet.
- *
- * That is the same degradation the practice stream performs on the play side
- * (`nextPick`) — it runs out of due work and continues into review-ahead
- * rather than into nothing. Early review is native to FSRS: a review is graded whenever it
- * happens, it simply banks a smaller stability gain.
- *
- * **The challenge top-up does not use this**, and used to: a window this size
- * over a collection of thirty due words meant every press wrote another row
- * about the same twelve. `planTopUp` (`crates/sapling-challenges`' `topup.rs`) walks the whole
- * collection in this same order instead, and skips the words it has already
- * covered.
- *
- * Pure selection over `srs.due` and `now`: no model, no weights, no clock of
- * its own.
+ * A short list of the words most worth putting in front of the learner: the
+ * `read` cards owed now, most overdue first, topped up with the soonest owed.
+ * The reading composer's focus words; capped at `maxItems` (default 12).
  */
 export function selectSessionItems(
 	items: KnowledgeItem[],
@@ -135,15 +76,7 @@ export function selectSessionItems(
 	const maxItems = opts.maxItems ?? 12;
 	const byDue = (a: KnowledgeItem, b: KnowledgeItem) => dueAt(a, opts.now) - dueAt(b, opts.now);
 	const dueNow = (item: KnowledgeItem) => isDue(item, opts.now);
-
 	const owed = items.filter(dueNow).sort(byDue);
 	const ahead = items.filter((item) => !dueNow(item)).sort(byDue);
-
-	// The two tiers spelled out rather than folded into one sort over everything
-	// (which would give the same list): the boundary between them is the thing
-	// worth being able to see, and the second tier only ever fills what the first
-	// left over.
-	const reviewItems = [...owed, ...ahead].slice(0, maxItems);
-
-	return { reviewItems };
+	return { reviewItems: [...owed, ...ahead].slice(0, maxItems) };
 }

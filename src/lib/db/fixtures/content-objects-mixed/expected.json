@@ -1,67 +1,48 @@
 {
-	"getAllItems": {
-		"lean": [
-			{
-				"id": "item-cat",
-				"kind": "vocab",
-				"term": "猫",
-				"meaning": "cat",
-				"introducedAt": 1710061200000,
-				"fsrsCard": {
-					"due": 1710061200000,
-					"stability": 0,
-					"difficulty": 0,
-					"elapsed_days": 0,
-					"scheduled_days": 0,
-					"learning_steps": 0,
-					"reps": 0,
-					"lapses": 0,
-					"state": 0,
-					"last_review": null
-				},
-				"srs": {
-					"due": 1710061200000,
+	"getAllItems": [
+		{
+			"id": "item-cat",
+			"kind": "vocab",
+			"term": "猫",
+			"meaning": "cat",
+			"introducedAt": 1710061200000,
+			"cards": {
+				"read": {
+					"state": "new",
 					"retrievability": 0,
-					"strength": 0,
-					"stability": 0
-				},
-				"reviewCount": 0,
-				"correctCount": 0,
-				"history": []
-			}
-		],
-		"withRecentGrades": [
-			{
-				"id": "item-cat",
-				"kind": "vocab",
-				"term": "猫",
-				"meaning": "cat",
-				"introducedAt": 1710061200000,
-				"fsrsCard": {
-					"due": 1710061200000,
 					"stability": 0,
-					"difficulty": 0,
-					"elapsed_days": 0,
-					"scheduled_days": 0,
-					"learning_steps": 0,
-					"reps": 0,
-					"lapses": 0,
-					"state": 0,
-					"last_review": null
-				},
-				"srs": {
-					"due": 1710061200000,
-					"retrievability": 0,
 					"strength": 0,
-					"stability": 0
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
 				},
-				"reviewCount": 0,
-				"correctCount": 0,
-				"recentGrades": [],
-				"history": []
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				},
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				}
 			}
-		]
-	},
+		}
+	],
 	"getItem": {
 		"item-cat": {
 			"id": "item-cat",
@@ -69,28 +50,41 @@
 			"term": "猫",
 			"meaning": "cat",
 			"introducedAt": 1710061200000,
-			"fsrsCard": {
-				"due": 1710061200000,
-				"stability": 0,
-				"difficulty": 0,
-				"elapsed_days": 0,
-				"scheduled_days": 0,
-				"learning_steps": 0,
-				"reps": 0,
-				"lapses": 0,
-				"state": 0,
-				"last_review": null
-			},
-			"srs": {
-				"due": 1710061200000,
-				"retrievability": 0,
-				"strength": 0,
-				"stability": 0
-			},
-			"reviewCount": 0,
-			"correctCount": 0,
-			"recentGrades": [],
-			"history": []
+			"cards": {
+				"read": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				},
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				},
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				}
+			}
 		}
 	},
 	"getPool": [],
@@ -238,6 +232,114 @@
 	"missingObjects": [],
 	"getCharacters": [],
 	"writingSession": [],
+	"getReviewSettings": {
+		"templates": {
+			"read": {
+				"entry": 0,
+				"retention": 0.9
+			},
+			"recall": {
+				"entry": 7,
+				"retention": 0.9
+			},
+			"listen": {
+				"entry": 3,
+				"retention": 0.9
+			},
+			"write": {
+				"entry": 7,
+				"retention": 0.9
+			}
+		},
+		"decks": {
+			"words": {
+				"newPerDay": 20
+			},
+			"writing": {
+				"newPerDay": 5
+			}
+		}
+	},
+	"reviewQueue": {
+		"due": 0,
+		"new": 1,
+		"cards": [
+			{
+				"card": "read:item-cat",
+				"template": "read",
+				"queue": "new",
+				"item": {
+					"id": "item-cat",
+					"kind": "vocab",
+					"term": "猫",
+					"meaning": "cat",
+					"introducedAt": 1710061200000,
+					"cards": {
+						"read": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						},
+						"recall": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						},
+						"listen": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						}
+					}
+				},
+				"front": [
+					"term"
+				],
+				"back": [
+					"reading",
+					"meaning",
+					"notes",
+					"audio"
+				],
+				"intervals": [
+					1710244860000,
+					1710245160000,
+					1710245400000,
+					1710936000000
+				]
+			}
+		]
+	},
+	"reviewDecks": [
+		{
+			"deck": "words",
+			"due": 0,
+			"new": 1
+		},
+		{
+			"deck": "writing",
+			"due": 0,
+			"new": 0
+		}
+	],
 	"clipsFor": {
 		"猫": [
 			{

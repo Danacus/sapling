@@ -22,11 +22,12 @@ use ts_rs::{Config, TypeVisitor, TS};
 
 use sapling_challenges::stream::MATCH_PAIRS_EVERY;
 use sapling_db::core::{ExportEnvelope, EXPORT_VERSION};
+use sapling_domain::cards::ReviewSettings;
 use sapling_domain::events::{
-    ChallengeAdded, ChallengeReported, ChallengeServed, CharacterPracticed, ConversationDeleted,
-    EventType, ItemAdded, ItemDeleted, ItemReviewed, ItemUpdated, ResultOverturned, ReviewAmended,
-    Studied, TextAdded, TextDeleted, TextMediaSet, TextRevised, TextbookAdded, TextbookDeleted,
-    WordLookedUp, WordMarked,
+    CardReviewUndone, CardReviewed, CardStatusSet, ChallengeAdded, ChallengeReported,
+    ChallengeServed, CharacterPracticed, ConversationDeleted, EventType, ItemAdded, ItemDeleted,
+    ItemReviewed, ItemUpdated, ResultOverturned, ReviewAmended, Studied, TextAdded, TextDeleted,
+    TextMediaSet, TextRevised, TextbookAdded, TextbookDeleted, WordLookedUp, WordMarked,
 };
 use sapling_domain::types::{ChallengeResult, Conversation, ConversationExchange, Profile};
 use sapling_llm::gloss::MAX_GLOSS_WORDS;
@@ -103,6 +104,10 @@ fn payloads(cfg: &Config) -> String {
             EventType::TextbookDeleted => payload::<TextbookDeleted>(cfg),
             EventType::TextMediaSet => payload::<TextMediaSet>(cfg),
             EventType::CharacterPracticed => payload::<CharacterPracticed>(cfg),
+            EventType::CardReviewed => payload::<CardReviewed>(cfg),
+            EventType::CardReviewUndone => payload::<CardReviewUndone>(cfg),
+            EventType::CardStatusSet => payload::<CardStatusSet>(cfg),
+            EventType::ReviewSettingsSet => payload::<ReviewSettings>(cfg),
         };
         let module = path.with_extension("");
         let _ = writeln!(

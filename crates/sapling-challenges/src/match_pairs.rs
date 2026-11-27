@@ -80,7 +80,7 @@ mod tests {
             term: term.into(),
             meaning: meaning.into(),
             romanization: None,
-            srs: None,
+            cards: None,
         }
     }
 

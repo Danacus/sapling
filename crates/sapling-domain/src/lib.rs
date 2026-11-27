@@ -1,7 +1,8 @@
 //! Sapling's event log as a contract.
 //!
 //! The event types and their payload schemas ([`events`]), the domain
-//! types those payloads and the `Backend` reads carry ([`types`]), what a
+//! types those payloads and the `Backend` reads carry ([`types`]), the card
+//! templates and the memory view a read attaches ([`cards`]), what a
 //! character-writing fact may name ([`writing`]), the
 //! content objects events reference by hash and the ownership each event
 //! declares over them ([`objects`]), and the
@@ -12,6 +13,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod cards;
 pub mod day;
 pub mod events;
 pub mod objects;

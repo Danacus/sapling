@@ -1,142 +1,94 @@
 {
-	"getAllItems": {
-		"lean": [
-			{
-				"id": "item-beber",
-				"kind": "vocab",
-				"term": "beber",
-				"meaning": "to drink",
-				"introducedAt": 1710061260000,
-				"fsrsCard": {
-					"due": 1710235800000,
-					"stability": 2.3065,
-					"difficulty": 2.1112142,
-					"elapsed_days": 0,
-					"scheduled_days": 2,
-					"learning_steps": 0,
-					"reps": 2,
-					"lapses": 0,
-					"state": 2,
-					"last_review": 1710063000000
-				},
-				"srs": {
+	"getAllItems": [
+		{
+			"id": "item-beber",
+			"kind": "vocab",
+			"term": "beber",
+			"meaning": "to drink",
+			"introducedAt": 1710061260000,
+			"cards": {
+				"read": {
+					"state": "review",
 					"due": 1710235800000,
 					"retrievability": 0.9094932079315186,
+					"stability": 2.30649995803833,
 					"strength": 0.3167321144806818,
-					"stability": 2.30649995803833
-				},
-				"reviewCount": 2,
-				"correctCount": 2,
-				"history": []
-			},
-			{
-				"id": "item-leer",
-				"kind": "vocab",
-				"term": "leer",
-				"meaning": "to read",
-				"introducedAt": 1710061200000,
-				"fsrsCard": {
-					"due": 1710062280000,
-					"stability": 2.3065,
-					"difficulty": 4.752858,
-					"elapsed_days": 0,
-					"scheduled_days": 0,
-					"learning_steps": 1,
-					"reps": 2,
+					"reviews": 2,
 					"lapses": 0,
-					"state": 1,
-					"last_review": 1710061920000
+					"status": "auto",
+					"entered": true,
+					"leech": false,
+					"lastReview": 1710063000000
 				},
-				"srs": {
-					"due": 1710062280000,
-					"retrievability": 0.9094932079315186,
-					"strength": 0.3167321144806818,
-					"stability": 2.30649995803833
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
 				},
-				"reviewCount": 2,
-				"correctCount": 1,
-				"history": []
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				}
 			}
-		],
-		"withRecentGrades": [
-			{
-				"id": "item-beber",
-				"kind": "vocab",
-				"term": "beber",
-				"meaning": "to drink",
-				"introducedAt": 1710061260000,
-				"fsrsCard": {
-					"due": 1710235800000,
-					"stability": 2.3065,
-					"difficulty": 2.1112142,
-					"elapsed_days": 0,
-					"scheduled_days": 2,
-					"learning_steps": 0,
-					"reps": 2,
-					"lapses": 0,
-					"state": 2,
-					"last_review": 1710063000000
-				},
-				"srs": {
-					"due": 1710235800000,
-					"retrievability": 0.9094932079315186,
-					"strength": 0.3167321144806818,
-					"stability": 2.30649995803833
-				},
-				"reviewCount": 2,
-				"correctCount": 2,
-				"recentGrades": [
-					{
-						"at": 1710061920000,
-						"grade": 3
-					},
-					{
-						"at": 1710063000000,
-						"grade": 3
-					}
-				],
-				"history": []
-			},
-			{
-				"id": "item-leer",
-				"kind": "vocab",
-				"term": "leer",
-				"meaning": "to read",
-				"introducedAt": 1710061200000,
-				"fsrsCard": {
-					"due": 1710062280000,
-					"stability": 2.3065,
-					"difficulty": 4.752858,
-					"elapsed_days": 0,
-					"scheduled_days": 0,
-					"learning_steps": 1,
-					"reps": 2,
-					"lapses": 0,
-					"state": 1,
-					"last_review": 1710061920000
-				},
-				"srs": {
+		},
+		{
+			"id": "item-leer",
+			"kind": "vocab",
+			"term": "leer",
+			"meaning": "to read",
+			"introducedAt": 1710061200000,
+			"cards": {
+				"read": {
+					"state": "learning",
 					"due": 1710062280000,
 					"retrievability": 0.9094932079315186,
+					"stability": 2.30649995803833,
 					"strength": 0.3167321144806818,
-					"stability": 2.30649995803833
+					"reviews": 2,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false,
+					"lastReview": 1710061920000
 				},
-				"reviewCount": 2,
-				"correctCount": 1,
-				"recentGrades": [
-					{
-						"at": 1710061800000,
-						"grade": 3
-					},
-					{
-						"at": 1710061920000,
-						"grade": 2
-					}
-				],
-				"history": []
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				},
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				}
 			}
-		]
-	},
+		}
+	],
 	"getItem": {
 		"item-beber": {
 			"id": "item-beber",
@@ -144,48 +96,43 @@
 			"term": "beber",
 			"meaning": "to drink",
 			"introducedAt": 1710061260000,
-			"fsrsCard": {
-				"due": 1710235800000,
-				"stability": 2.3065,
-				"difficulty": 2.1112142,
-				"elapsed_days": 0,
-				"scheduled_days": 2,
-				"learning_steps": 0,
-				"reps": 2,
-				"lapses": 0,
-				"state": 2,
-				"last_review": 1710063000000
-			},
-			"srs": {
-				"due": 1710235800000,
-				"retrievability": 0.9094932079315186,
-				"strength": 0.3167321144806818,
-				"stability": 2.30649995803833
-			},
-			"reviewCount": 2,
-			"correctCount": 2,
-			"recentGrades": [
-				{
-					"at": 1710061920000,
-					"grade": 3
+			"cards": {
+				"read": {
+					"state": "review",
+					"due": 1710235800000,
+					"retrievability": 0.9094932079315186,
+					"stability": 2.30649995803833,
+					"strength": 0.3167321144806818,
+					"reviews": 2,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false,
+					"lastReview": 1710063000000
 				},
-				{
-					"at": 1710063000000,
-					"grade": 3
-				}
-			],
-			"history": [
-				{
-					"at": 1710061920000,
-					"grade": 3,
-					"device": "dev-a"
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
 				},
-				{
-					"at": 1710063000000,
-					"grade": 3,
-					"device": "dev-a"
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
 				}
-			]
+			}
 		},
 		"item-leer": {
 			"id": "item-leer",
@@ -193,48 +140,43 @@
 			"term": "leer",
 			"meaning": "to read",
 			"introducedAt": 1710061200000,
-			"fsrsCard": {
-				"due": 1710062280000,
-				"stability": 2.3065,
-				"difficulty": 4.752858,
-				"elapsed_days": 0,
-				"scheduled_days": 0,
-				"learning_steps": 1,
-				"reps": 2,
-				"lapses": 0,
-				"state": 1,
-				"last_review": 1710061920000
-			},
-			"srs": {
-				"due": 1710062280000,
-				"retrievability": 0.9094932079315186,
-				"strength": 0.3167321144806818,
-				"stability": 2.30649995803833
-			},
-			"reviewCount": 2,
-			"correctCount": 1,
-			"recentGrades": [
-				{
-					"at": 1710061800000,
-					"grade": 3
+			"cards": {
+				"read": {
+					"state": "learning",
+					"due": 1710062280000,
+					"retrievability": 0.9094932079315186,
+					"stability": 2.30649995803833,
+					"strength": 0.3167321144806818,
+					"reviews": 2,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false,
+					"lastReview": 1710061920000
 				},
-				{
-					"at": 1710061920000,
-					"grade": 2
-				}
-			],
-			"history": [
-				{
-					"at": 1710061800000,
-					"grade": 3,
-					"device": "dev-a"
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
 				},
-				{
-					"at": 1710061920000,
-					"grade": 2,
-					"device": "dev-a"
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
 				}
-			]
+			}
 		}
 	},
 	"getPool": [
@@ -440,7 +382,7 @@
 			"correct": 1,
 			"almost": 0,
 			"wrong": 2,
-			"reviewed": 2,
+			"reviewed": 4,
 			"lookups": 0,
 			"added": 2
 		}
@@ -470,6 +412,180 @@
 	"missingObjects": [],
 	"getCharacters": [],
 	"writingSession": [],
+	"getReviewSettings": {
+		"templates": {
+			"read": {
+				"entry": 0,
+				"retention": 0.9
+			},
+			"recall": {
+				"entry": 7,
+				"retention": 0.9
+			},
+			"listen": {
+				"entry": 3,
+				"retention": 0.9
+			},
+			"write": {
+				"entry": 7,
+				"retention": 0.9
+			}
+		},
+		"decks": {
+			"words": {
+				"newPerDay": 20
+			},
+			"writing": {
+				"newPerDay": 5
+			}
+		}
+	},
+	"reviewQueue": {
+		"due": 2,
+		"new": 0,
+		"cards": [
+			{
+				"card": "read:item-leer",
+				"template": "read",
+				"queue": "learning",
+				"item": {
+					"id": "item-leer",
+					"kind": "vocab",
+					"term": "leer",
+					"meaning": "to read",
+					"introducedAt": 1710061200000,
+					"cards": {
+						"read": {
+							"state": "learning",
+							"due": 1710062280000,
+							"retrievability": 0.9094932079315186,
+							"stability": 2.30649995803833,
+							"strength": 0.3167321144806818,
+							"reviews": 2,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false,
+							"lastReview": 1710061920000
+						},
+						"recall": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						},
+						"listen": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						}
+					}
+				},
+				"front": [
+					"term"
+				],
+				"back": [
+					"reading",
+					"meaning",
+					"notes",
+					"audio"
+				],
+				"intervals": [
+					1710244860000,
+					1710245160000,
+					1710936000000,
+					1711454400000
+				]
+			},
+			{
+				"card": "read:item-beber",
+				"template": "read",
+				"queue": "review",
+				"item": {
+					"id": "item-beber",
+					"kind": "vocab",
+					"term": "beber",
+					"meaning": "to drink",
+					"introducedAt": 1710061260000,
+					"cards": {
+						"read": {
+							"state": "review",
+							"due": 1710235800000,
+							"retrievability": 0.9094932079315186,
+							"stability": 2.30649995803833,
+							"strength": 0.3167321144806818,
+							"reviews": 2,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false,
+							"lastReview": 1710063000000
+						},
+						"recall": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						},
+						"listen": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						}
+					}
+				},
+				"front": [
+					"term"
+				],
+				"back": [
+					"reading",
+					"meaning",
+					"notes",
+					"audio"
+				],
+				"intervals": [
+					1710245400000,
+					1710936000000,
+					1711195200000,
+					1711886400000
+				]
+			}
+		]
+	},
+	"reviewDecks": [
+		{
+			"deck": "words",
+			"due": 2,
+			"new": 0
+		},
+		{
+			"deck": "writing",
+			"due": 0,
+			"new": 0
+		}
+	],
 	"clipsFor": {
 		"beber": [],
 		"leer": []

@@ -11,203 +11,141 @@
 		"model": "openai/gpt-4o-mini",
 		"createdAt": 1710061140000
 	},
-	"getAllItems": {
-		"lean": [
-			{
-				"id": "item-gram",
-				"kind": "grammar",
-				"term": "是…的",
-				"meaning": "emphasis construction",
-				"introducedAt": 1710061262000,
-				"fsrsCard": {
-					"due": 1710061262000,
-					"stability": 0,
-					"difficulty": 0,
-					"elapsed_days": 0,
-					"scheduled_days": 0,
-					"learning_steps": 0,
-					"reps": 0,
-					"lapses": 0,
-					"state": 0,
-					"last_review": null
-				},
-				"srs": {
-					"due": 1710061262000,
+	"getAllItems": [
+		{
+			"id": "item-gram",
+			"kind": "grammar",
+			"term": "是…的",
+			"meaning": "emphasis construction",
+			"introducedAt": 1710061262000,
+			"cards": {
+				"read": {
+					"state": "new",
 					"retrievability": 0,
-					"strength": 0,
-					"stability": 0
-				},
-				"reviewCount": 0,
-				"correctCount": 0,
-				"history": []
-			},
-			{
-				"id": "item-ni",
-				"kind": "vocab",
-				"term": "你好",
-				"meaning": "hello",
-				"romanization": "nǐ hǎo",
-				"introducedAt": 1710061260000,
-				"fsrsCard": {
-					"due": 1710062250000,
-					"stability": 2.3065,
-					"difficulty": 4.752858,
-					"elapsed_days": 0,
-					"scheduled_days": 0,
-					"learning_steps": 1,
-					"reps": 2,
-					"lapses": 0,
-					"state": 1,
-					"last_review": 1710061890000
-				},
-				"srs": {
-					"due": 1710062250000,
-					"retrievability": 0.9094932079315186,
-					"strength": 0.3167321144806818,
-					"stability": 2.30649995803833
-				},
-				"reviewCount": 2,
-				"correctCount": 1,
-				"history": []
-			},
-			{
-				"id": "item-xie",
-				"kind": "vocab",
-				"term": "谢谢",
-				"meaning": "thanks",
-				"romanization": "xièxie",
-				"notes": "very polite",
-				"introducedAt": 1710061261000,
-				"fsrsCard": {
-					"due": 1710062520000,
-					"stability": 2.3065,
-					"difficulty": 2.118104,
-					"elapsed_days": 0,
-					"scheduled_days": 0,
-					"learning_steps": 1,
-					"reps": 1,
-					"lapses": 0,
-					"state": 1,
-					"last_review": 1710061920000
-				},
-				"srs": {
-					"due": 1710062520000,
-					"retrievability": 0.9094932079315186,
-					"strength": 0.3167321144806818,
-					"stability": 2.30649995803833
-				},
-				"reviewCount": 1,
-				"correctCount": 1,
-				"history": []
-			}
-		],
-		"withRecentGrades": [
-			{
-				"id": "item-gram",
-				"kind": "grammar",
-				"term": "是…的",
-				"meaning": "emphasis construction",
-				"introducedAt": 1710061262000,
-				"fsrsCard": {
-					"due": 1710061262000,
 					"stability": 0,
-					"difficulty": 0,
-					"elapsed_days": 0,
-					"scheduled_days": 0,
-					"learning_steps": 0,
-					"reps": 0,
-					"lapses": 0,
-					"state": 0,
-					"last_review": null
-				},
-				"srs": {
-					"due": 1710061262000,
-					"retrievability": 0,
 					"strength": 0,
-					"stability": 0
-				},
-				"reviewCount": 0,
-				"correctCount": 0,
-				"recentGrades": [],
-				"history": []
-			},
-			{
-				"id": "item-ni",
-				"kind": "vocab",
-				"term": "你好",
-				"meaning": "hello",
-				"romanization": "nǐ hǎo",
-				"introducedAt": 1710061260000,
-				"fsrsCard": {
-					"due": 1710062250000,
-					"stability": 2.3065,
-					"difficulty": 4.752858,
-					"elapsed_days": 0,
-					"scheduled_days": 0,
-					"learning_steps": 1,
-					"reps": 2,
+					"reviews": 0,
 					"lapses": 0,
-					"state": 1,
-					"last_review": 1710061890000
+					"status": "auto",
+					"entered": true,
+					"leech": false
 				},
-				"srs": {
-					"due": 1710062250000,
-					"retrievability": 0.9094932079315186,
-					"strength": 0.3167321144806818,
-					"stability": 2.30649995803833
-				},
-				"reviewCount": 2,
-				"correctCount": 1,
-				"recentGrades": [
-					{
-						"at": 1710061800000,
-						"grade": 3
-					},
-					{
-						"at": 1710061890000,
-						"grade": 2
-					}
-				],
-				"history": []
-			},
-			{
-				"id": "item-xie",
-				"kind": "vocab",
-				"term": "谢谢",
-				"meaning": "thanks",
-				"romanization": "xièxie",
-				"notes": "very polite",
-				"introducedAt": 1710061261000,
-				"fsrsCard": {
-					"due": 1710062520000,
-					"stability": 2.3065,
-					"difficulty": 2.118104,
-					"elapsed_days": 0,
-					"scheduled_days": 0,
-					"learning_steps": 1,
-					"reps": 1,
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
 					"lapses": 0,
-					"state": 1,
-					"last_review": 1710061920000
+					"status": "auto",
+					"entered": false,
+					"leech": false
 				},
-				"srs": {
-					"due": 1710062520000,
-					"retrievability": 0.9094932079315186,
-					"strength": 0.3167321144806818,
-					"stability": 2.30649995803833
-				},
-				"reviewCount": 1,
-				"correctCount": 1,
-				"recentGrades": [
-					{
-						"at": 1710061920000,
-						"grade": 3
-					}
-				],
-				"history": []
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				}
 			}
-		]
-	},
+		},
+		{
+			"id": "item-ni",
+			"kind": "vocab",
+			"term": "你好",
+			"meaning": "hello",
+			"romanization": "nǐ hǎo",
+			"introducedAt": 1710061260000,
+			"cards": {
+				"read": {
+					"state": "learning",
+					"due": 1710062250000,
+					"retrievability": 0.9094932079315186,
+					"stability": 2.30649995803833,
+					"strength": 0.3167321144806818,
+					"reviews": 2,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false,
+					"lastReview": 1710061890000
+				},
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				},
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				}
+			}
+		},
+		{
+			"id": "item-xie",
+			"kind": "vocab",
+			"term": "谢谢",
+			"meaning": "thanks",
+			"romanization": "xièxie",
+			"notes": "very polite",
+			"introducedAt": 1710061261000,
+			"cards": {
+				"read": {
+					"state": "learning",
+					"due": 1710062520000,
+					"retrievability": 0.9094932079315186,
+					"stability": 2.30649995803833,
+					"strength": 0.3167321144806818,
+					"reviews": 1,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false,
+					"lastReview": 1710061920000
+				},
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				},
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				}
+			}
+		}
+	],
 	"getItem": {
 		"item-gone": null,
 		"item-gram": {
@@ -216,28 +154,41 @@
 			"term": "是…的",
 			"meaning": "emphasis construction",
 			"introducedAt": 1710061262000,
-			"fsrsCard": {
-				"due": 1710061262000,
-				"stability": 0,
-				"difficulty": 0,
-				"elapsed_days": 0,
-				"scheduled_days": 0,
-				"learning_steps": 0,
-				"reps": 0,
-				"lapses": 0,
-				"state": 0,
-				"last_review": null
-			},
-			"srs": {
-				"due": 1710061262000,
-				"retrievability": 0,
-				"strength": 0,
-				"stability": 0
-			},
-			"reviewCount": 0,
-			"correctCount": 0,
-			"recentGrades": [],
-			"history": []
+			"cards": {
+				"read": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				},
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				},
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				}
+			}
 		},
 		"item-ni": {
 			"id": "item-ni",
@@ -246,48 +197,43 @@
 			"meaning": "hello",
 			"romanization": "nǐ hǎo",
 			"introducedAt": 1710061260000,
-			"fsrsCard": {
-				"due": 1710062250000,
-				"stability": 2.3065,
-				"difficulty": 4.752858,
-				"elapsed_days": 0,
-				"scheduled_days": 0,
-				"learning_steps": 1,
-				"reps": 2,
-				"lapses": 0,
-				"state": 1,
-				"last_review": 1710061890000
-			},
-			"srs": {
-				"due": 1710062250000,
-				"retrievability": 0.9094932079315186,
-				"strength": 0.3167321144806818,
-				"stability": 2.30649995803833
-			},
-			"reviewCount": 2,
-			"correctCount": 1,
-			"recentGrades": [
-				{
-					"at": 1710061800000,
-					"grade": 3
+			"cards": {
+				"read": {
+					"state": "learning",
+					"due": 1710062250000,
+					"retrievability": 0.9094932079315186,
+					"stability": 2.30649995803833,
+					"strength": 0.3167321144806818,
+					"reviews": 2,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false,
+					"lastReview": 1710061890000
 				},
-				{
-					"at": 1710061890000,
-					"grade": 2
-				}
-			],
-			"history": [
-				{
-					"at": 1710061800000,
-					"grade": 3,
-					"device": "dev-a"
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
 				},
-				{
-					"at": 1710061890000,
-					"grade": 2,
-					"device": "dev-a"
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
 				}
-			]
+			}
 		},
 		"item-xie": {
 			"id": "item-xie",
@@ -297,39 +243,43 @@
 			"romanization": "xièxie",
 			"notes": "very polite",
 			"introducedAt": 1710061261000,
-			"fsrsCard": {
-				"due": 1710062520000,
-				"stability": 2.3065,
-				"difficulty": 2.118104,
-				"elapsed_days": 0,
-				"scheduled_days": 0,
-				"learning_steps": 1,
-				"reps": 1,
-				"lapses": 0,
-				"state": 1,
-				"last_review": 1710061920000
-			},
-			"srs": {
-				"due": 1710062520000,
-				"retrievability": 0.9094932079315186,
-				"strength": 0.3167321144806818,
-				"stability": 2.30649995803833
-			},
-			"reviewCount": 1,
-			"correctCount": 1,
-			"recentGrades": [
-				{
-					"at": 1710061920000,
-					"grade": 3
+			"cards": {
+				"read": {
+					"state": "learning",
+					"due": 1710062520000,
+					"retrievability": 0.9094932079315186,
+					"stability": 2.30649995803833,
+					"strength": 0.3167321144806818,
+					"reviews": 1,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false,
+					"lastReview": 1710061920000
+				},
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				},
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
 				}
-			],
-			"history": [
-				{
-					"at": 1710061920000,
-					"grade": 3,
-					"device": "dev-a"
-				}
-			]
+			}
 		}
 	},
 	"getPool": [
@@ -778,7 +728,7 @@
 			"correct": 2,
 			"almost": 0,
 			"wrong": 1,
-			"reviewed": 2,
+			"reviewed": 3,
 			"lookups": 2,
 			"added": 3
 		},
@@ -945,6 +895,245 @@
 	"missingObjects": [],
 	"getCharacters": [],
 	"writingSession": [],
+	"getReviewSettings": {
+		"templates": {
+			"read": {
+				"entry": 0,
+				"retention": 0.9
+			},
+			"recall": {
+				"entry": 7,
+				"retention": 0.9
+			},
+			"listen": {
+				"entry": 3,
+				"retention": 0.9
+			},
+			"write": {
+				"entry": 7,
+				"retention": 0.9
+			}
+		},
+		"decks": {
+			"words": {
+				"newPerDay": 20
+			},
+			"writing": {
+				"newPerDay": 5
+			}
+		}
+	},
+	"reviewQueue": {
+		"due": 2,
+		"new": 1,
+		"cards": [
+			{
+				"card": "read:item-ni",
+				"template": "read",
+				"queue": "learning",
+				"item": {
+					"id": "item-ni",
+					"kind": "vocab",
+					"term": "你好",
+					"meaning": "hello",
+					"romanization": "nǐ hǎo",
+					"introducedAt": 1710061260000,
+					"cards": {
+						"read": {
+							"state": "learning",
+							"due": 1710062250000,
+							"retrievability": 0.9094932079315186,
+							"stability": 2.30649995803833,
+							"strength": 0.3167321144806818,
+							"reviews": 2,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false,
+							"lastReview": 1710061890000
+						},
+						"recall": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						},
+						"listen": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						}
+					}
+				},
+				"front": [
+					"term"
+				],
+				"back": [
+					"reading",
+					"meaning",
+					"notes",
+					"audio"
+				],
+				"intervals": [
+					1710244860000,
+					1710245160000,
+					1710936000000,
+					1711454400000
+				]
+			},
+			{
+				"card": "read:item-xie",
+				"template": "read",
+				"queue": "learning",
+				"item": {
+					"id": "item-xie",
+					"kind": "vocab",
+					"term": "谢谢",
+					"meaning": "thanks",
+					"romanization": "xièxie",
+					"notes": "very polite",
+					"introducedAt": 1710061261000,
+					"cards": {
+						"read": {
+							"state": "learning",
+							"due": 1710062520000,
+							"retrievability": 0.9094932079315186,
+							"stability": 2.30649995803833,
+							"strength": 0.3167321144806818,
+							"reviews": 1,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false,
+							"lastReview": 1710061920000
+						},
+						"recall": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						},
+						"listen": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						}
+					}
+				},
+				"front": [
+					"term"
+				],
+				"back": [
+					"reading",
+					"meaning",
+					"notes",
+					"audio"
+				],
+				"intervals": [
+					1710244860000,
+					1710245160000,
+					1711195200000,
+					1711886400000
+				]
+			},
+			{
+				"card": "read:item-gram",
+				"template": "read",
+				"queue": "new",
+				"item": {
+					"id": "item-gram",
+					"kind": "grammar",
+					"term": "是…的",
+					"meaning": "emphasis construction",
+					"introducedAt": 1710061262000,
+					"cards": {
+						"read": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						},
+						"recall": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						},
+						"listen": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						}
+					}
+				},
+				"front": [
+					"term"
+				],
+				"back": [
+					"reading",
+					"meaning",
+					"notes",
+					"audio"
+				],
+				"intervals": [
+					1710244860000,
+					1710245160000,
+					1710245400000,
+					1710936000000
+				]
+			}
+		]
+	},
+	"reviewDecks": [
+		{
+			"deck": "words",
+			"due": 2,
+			"new": 1
+		},
+		{
+			"deck": "writing",
+			"due": 0,
+			"new": 0
+		}
+	],
 	"clipsFor": {
 		"你好": [
 			{

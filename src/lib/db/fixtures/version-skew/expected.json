@@ -1,130 +1,93 @@
 {
-	"getAllItems": {
-		"lean": [
-			{
-				"id": "item-known",
-				"kind": "vocab",
-				"term": "本",
-				"meaning": "book",
-				"romanization": "hon",
-				"introducedAt": 1710061200000,
-				"fsrsCard": {
-					"due": 1710061200000,
-					"stability": 0,
-					"difficulty": 0,
-					"elapsed_days": 0,
-					"scheduled_days": 0,
-					"learning_steps": 0,
-					"reps": 0,
-					"lapses": 0,
-					"state": 0,
-					"last_review": null
-				},
-				"srs": {
-					"due": 1710061200000,
+	"getAllItems": [
+		{
+			"id": "item-known",
+			"kind": "vocab",
+			"term": "本",
+			"meaning": "book",
+			"romanization": "hon",
+			"introducedAt": 1710061200000,
+			"cards": {
+				"read": {
+					"state": "new",
 					"retrievability": 0,
-					"strength": 0,
-					"stability": 0
-				},
-				"reviewCount": 0,
-				"correctCount": 0,
-				"history": []
-			},
-			{
-				"id": "item-shared",
-				"kind": "vocab",
-				"term": "山",
-				"meaning": "mountain (b)",
-				"romanization": "yama",
-				"notes": "from b",
-				"introducedAt": 1710061500000,
-				"fsrsCard": {
-					"due": 1710061500000,
 					"stability": 0,
-					"difficulty": 0,
-					"elapsed_days": 0,
-					"scheduled_days": 0,
-					"learning_steps": 0,
-					"reps": 0,
-					"lapses": 0,
-					"state": 0,
-					"last_review": null
-				},
-				"srs": {
-					"due": 1710061500000,
-					"retrievability": 0,
 					"strength": 0,
-					"stability": 0
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
 				},
-				"reviewCount": 0,
-				"correctCount": 0,
-				"history": []
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				},
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				}
 			}
-		],
-		"withRecentGrades": [
-			{
-				"id": "item-known",
-				"kind": "vocab",
-				"term": "本",
-				"meaning": "book",
-				"romanization": "hon",
-				"introducedAt": 1710061200000,
-				"fsrsCard": {
-					"due": 1710061200000,
-					"stability": 0,
-					"difficulty": 0,
-					"elapsed_days": 0,
-					"scheduled_days": 0,
-					"learning_steps": 0,
-					"reps": 0,
-					"lapses": 0,
-					"state": 0,
-					"last_review": null
-				},
-				"srs": {
-					"due": 1710061200000,
+		},
+		{
+			"id": "item-shared",
+			"kind": "vocab",
+			"term": "山",
+			"meaning": "mountain (b)",
+			"romanization": "yama",
+			"notes": "from b",
+			"introducedAt": 1710061500000,
+			"cards": {
+				"read": {
+					"state": "new",
 					"retrievability": 0,
-					"strength": 0,
-					"stability": 0
-				},
-				"reviewCount": 0,
-				"correctCount": 0,
-				"recentGrades": [],
-				"history": []
-			},
-			{
-				"id": "item-shared",
-				"kind": "vocab",
-				"term": "山",
-				"meaning": "mountain (b)",
-				"romanization": "yama",
-				"notes": "from b",
-				"introducedAt": 1710061500000,
-				"fsrsCard": {
-					"due": 1710061500000,
 					"stability": 0,
-					"difficulty": 0,
-					"elapsed_days": 0,
-					"scheduled_days": 0,
-					"learning_steps": 0,
-					"reps": 0,
-					"lapses": 0,
-					"state": 0,
-					"last_review": null
-				},
-				"srs": {
-					"due": 1710061500000,
-					"retrievability": 0,
 					"strength": 0,
-					"stability": 0
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
 				},
-				"reviewCount": 0,
-				"correctCount": 0,
-				"recentGrades": [],
-				"history": []
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				},
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				}
 			}
-		]
-	},
+		}
+	],
 	"getItem": {
 		"item-known": {
 			"id": "item-known",
@@ -133,28 +96,41 @@
 			"meaning": "book",
 			"romanization": "hon",
 			"introducedAt": 1710061200000,
-			"fsrsCard": {
-				"due": 1710061200000,
-				"stability": 0,
-				"difficulty": 0,
-				"elapsed_days": 0,
-				"scheduled_days": 0,
-				"learning_steps": 0,
-				"reps": 0,
-				"lapses": 0,
-				"state": 0,
-				"last_review": null
-			},
-			"srs": {
-				"due": 1710061200000,
-				"retrievability": 0,
-				"strength": 0,
-				"stability": 0
-			},
-			"reviewCount": 0,
-			"correctCount": 0,
-			"recentGrades": [],
-			"history": []
+			"cards": {
+				"read": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				},
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				},
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				}
+			}
 		},
 		"item-shared": {
 			"id": "item-shared",
@@ -164,28 +140,41 @@
 			"romanization": "yama",
 			"notes": "from b",
 			"introducedAt": 1710061500000,
-			"fsrsCard": {
-				"due": 1710061500000,
-				"stability": 0,
-				"difficulty": 0,
-				"elapsed_days": 0,
-				"scheduled_days": 0,
-				"learning_steps": 0,
-				"reps": 0,
-				"lapses": 0,
-				"state": 0,
-				"last_review": null
-			},
-			"srs": {
-				"due": 1710061500000,
-				"retrievability": 0,
-				"strength": 0,
-				"stability": 0
-			},
-			"reviewCount": 0,
-			"correctCount": 0,
-			"recentGrades": [],
-			"history": []
+			"cards": {
+				"read": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				},
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				},
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				}
+			}
 		},
 		"item-skewed": null
 	},
@@ -222,6 +211,179 @@
 	"missingObjects": [],
 	"getCharacters": [],
 	"writingSession": [],
+	"getReviewSettings": {
+		"templates": {
+			"read": {
+				"entry": 0,
+				"retention": 0.9
+			},
+			"recall": {
+				"entry": 7,
+				"retention": 0.9
+			},
+			"listen": {
+				"entry": 3,
+				"retention": 0.9
+			},
+			"write": {
+				"entry": 7,
+				"retention": 0.9
+			}
+		},
+		"decks": {
+			"words": {
+				"newPerDay": 20
+			},
+			"writing": {
+				"newPerDay": 5
+			}
+		}
+	},
+	"reviewQueue": {
+		"due": 0,
+		"new": 2,
+		"cards": [
+			{
+				"card": "read:item-known",
+				"template": "read",
+				"queue": "new",
+				"item": {
+					"id": "item-known",
+					"kind": "vocab",
+					"term": "本",
+					"meaning": "book",
+					"romanization": "hon",
+					"introducedAt": 1710061200000,
+					"cards": {
+						"read": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						},
+						"recall": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						},
+						"listen": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						}
+					}
+				},
+				"front": [
+					"term"
+				],
+				"back": [
+					"reading",
+					"meaning",
+					"notes",
+					"audio"
+				],
+				"intervals": [
+					1710244860000,
+					1710245160000,
+					1710245400000,
+					1710936000000
+				]
+			},
+			{
+				"card": "read:item-shared",
+				"template": "read",
+				"queue": "new",
+				"item": {
+					"id": "item-shared",
+					"kind": "vocab",
+					"term": "山",
+					"meaning": "mountain (b)",
+					"romanization": "yama",
+					"notes": "from b",
+					"introducedAt": 1710061500000,
+					"cards": {
+						"read": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						},
+						"recall": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						},
+						"listen": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						}
+					}
+				},
+				"front": [
+					"term"
+				],
+				"back": [
+					"reading",
+					"meaning",
+					"notes",
+					"audio"
+				],
+				"intervals": [
+					1710244860000,
+					1710245160000,
+					1710245400000,
+					1710936000000
+				]
+			}
+		]
+	},
+	"reviewDecks": [
+		{
+			"deck": "words",
+			"due": 0,
+			"new": 2
+		},
+		{
+			"deck": "writing",
+			"due": 0,
+			"new": 0
+		}
+	],
 	"clipsFor": {
 		"山": [],
 		"本": [],
@@ -335,6 +497,57 @@
 					"fields": {
 						"meaning": "mountain (a)"
 					}
+				}
+			},
+			{
+				"id": "ev-card-speak",
+				"type": "cardReviewed",
+				"at": 1710061800000,
+				"device": "dev-b",
+				"payload": {
+					"card": "speak:item-known",
+					"grade": 3,
+					"durationMs": 4000
+				}
+			},
+			{
+				"id": "ev-card-paused",
+				"type": "cardStatusSet",
+				"at": 1710061860000,
+				"device": "dev-b",
+				"payload": {
+					"card": "read:item-known",
+					"status": "paused"
+				}
+			},
+			{
+				"id": "ev-settings-bad",
+				"type": "reviewSettingsSet",
+				"at": 1710061920000,
+				"device": "dev-b",
+				"payload": {
+					"templates": {
+						"read": {
+							"entry": 0,
+							"retention": 2
+						}
+					}
+				}
+			},
+			{
+				"id": "ev-write-two",
+				"type": "cardReviewed",
+				"at": 1710061980000,
+				"device": "dev-b",
+				"payload": {
+					"card": "write:学生",
+					"grade": 3,
+					"durationMs": 0,
+					"level": 0,
+					"mistakes": 0,
+					"hinted": false,
+					"itemId": "item-known",
+					"word": "学生"
 				}
 			}
 		],

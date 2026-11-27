@@ -330,8 +330,12 @@ mod tests {
             "options": ["a", "b", "c", "d"], "correctIndex": 0, "itemIds": ["w"],
             "generatedAt": 0, "timesServed": 0, "lastServedAt": null, "reported": false });
         let alien = json!({ "id": "x", "type": "dictation", "itemIds": ["w"] });
+        // Learnt in Review: practice serves no other word.
+        let learnt = json!({ "read": { "state": "review", "due": 0, "retrievability": 0.9,
+            "stability": 3, "strength": 0.3, "reviews": 1, "lapses": 0, "status": "auto",
+            "entered": true, "leech": false } });
         let words =
-            json!([{ "id": "w", "term": "t", "meaning": "m", "kind": "vocab", "fsrsCard": null }]);
+            json!([{ "id": "w", "term": "t", "meaning": "m", "kind": "vocab", "cards": learnt }]);
         let head = call(
             "streamHead",
             json!({ "pool": [alien, row.clone()], "words": words, "now": 1 }),
@@ -350,7 +354,7 @@ mod tests {
         let mut other = row;
         other["id"] = json!("d");
         other["itemIds"] = json!(["x"]);
-        let two = json!([words[0], { "id": "x", "term": "u", "meaning": "n" }]);
+        let two = json!([words[0], { "id": "x", "term": "u", "meaning": "n", "cards": learnt }]);
         let passed = call(
             "streamHead",
             json!({ "pool": [other], "words": two, "now": 1, "pass": true }),

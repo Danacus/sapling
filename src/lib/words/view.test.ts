@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ItemSrs, KnowledgeItem } from '$lib/types';
-import { CardState, Grade, type FsrsCardState } from '$lib/srs';
+import type { CardMemory, CardState, KnowledgeItem } from '$lib/types';
+import { card } from '$lib/srs/memory.testing';
 import {
 	STATE_LABELS,
 	formatDays,
@@ -16,45 +16,10 @@ const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/**
- * A stored card as the core writes one. Built by hand rather than scheduled:
- * this page is the one place that opens the card, and what it opens is a plain
- * record of fields — nothing here computes an FSRS anything.
- */
-function newCard(due = NOW): FsrsCardState {
-	return {
-		due,
-		stability: 0,
-		difficulty: 0,
-		elapsed_days: 0,
-		scheduled_days: 0,
-		learning_steps: 0,
-		reps: 0,
-		lapses: 0,
-		state: CardState.New,
-		last_review: null
-	};
-}
-
-/** A mature, reviewed card at a given stability. */
-function mature(stability: number, reviewedAt: number): FsrsCardState {
-	return {
-		...newCard(reviewedAt + stability * DAY),
-		stability,
-		difficulty: 5,
-		scheduled_days: stability,
-		state: CardState.Review,
-		reps: 4,
-		last_review: reviewedAt
-	};
-}
-
-/**
- * One word as a read returns it. `srs` defaults to the card's own `due` with
- * nothing recalled, so a test that cares about strength or the curve says so.
- */
+/** One word as a read returns it, its `read` card at `read` (new and unreviewed unless said). */
 function item(
-	overrides: Partial<KnowledgeItem> & { fsrsCard: FsrsCardState; srs?: ItemSrs }
+	overrides: Partial<KnowledgeItem> = {},
+	read: Partial<CardMemory> = { state: 'new', reviews: 0, strength: 0, retrievability: 0 }
 ): KnowledgeItem {
 	return {
 		id: 'id',
@@ -62,8 +27,10 @@ function item(
 		term: 'term',
 		meaning: 'meaning',
 		introducedAt: NOW,
-		history: [],
-		srs: { due: overrides.fsrsCard.due, retrievability: 0, strength: 0 },
+		cards: {
+			read: card({ due: undefined, ...read }),
+			recall: card({ state: 'new', reviews: 0, entered: false, due: undefined })
+		},
 		...overrides
 	};
 }
@@ -71,61 +38,39 @@ function item(
 const baseQuery: WordQuery = { search: '', sort: 'alpha', dir: 'asc', filter: 'all' };
 
 describe('toWordRow', () => {
-	it('takes state and lastReviewAt off the card, strength and the curve off srs', () => {
-		const card = mature(30, NOW - DAY);
-		const row = toWordRow(
-			item({ fsrsCard: card, srs: { due: card.due, retrievability: 0.94, strength: 0.87 } }),
-			NOW
-		);
-		expect(row.card).toBe(card);
-		expect(row.state).toBe(CardState.Review);
-		expect(row.due).toBe(card.due <= NOW);
-		expect(row.strength).toBe(0.87);
-		expect(row.retrievability).toBe(0.94);
-		expect(row.lastReviewAt).toBe(card.last_review);
+	it('reads the chosen card, `read` by default', () => {
+		const word = item({}, { state: 'review', due: NOW - DAY, strength: 0.87 });
+		const read = toWordRow(word, NOW);
+		expect(read.card.strength).toBe(0.87);
+		expect(read.due).toBe(true);
+		const recall = toWordRow(word, NOW, 'recall');
+		expect(recall.card.state).toBe('new');
+		expect(recall.due).toBe(false);
 	});
 
-	it('reports accuracy as null when history is empty', () => {
-		const row = toWordRow(item({ fsrsCard: newCard(), history: [] }), NOW);
-		expect(row.accuracy).toBeNull();
+	it('reads a card a word does not have as new and not entered', () => {
+		const row = toWordRow(item(), NOW, 'listen');
+		expect(row.card).toMatchObject({ state: 'new', reviews: 0, entered: false });
+		expect(row.due).toBe(false);
 	});
 
-	it('computes accuracy as the fraction of Good-or-better entries', () => {
-		const row = toWordRow(
-			item({
-				fsrsCard: newCard(),
-				history: [
-					{ at: NOW - DAY, grade: Grade.Good },
-					{ at: NOW - DAY, grade: Grade.Easy },
-					{ at: NOW - DAY, grade: Grade.Again },
-					{ at: NOW - DAY, grade: Grade.Hard }
-				]
-			}),
-			NOW
-		);
-		expect(row.accuracy).toBeCloseTo(0.5);
-	});
-
-	it('is due exactly when isDue would say so', () => {
-		const dueRow = toWordRow(item({ fsrsCard: newCard(NOW - MINUTE) }), NOW);
-		const notDueRow = toWordRow(item({ fsrsCard: newCard(NOW + MINUTE) }), NOW);
-		expect(dueRow.due).toBe(true);
-		expect(notDueRow.due).toBe(false);
+	it('is due exactly at its due date and never before its first review', () => {
+		expect(toWordRow(item({}, { due: NOW - MINUTE }), NOW).due).toBe(true);
+		expect(toWordRow(item({}, { due: NOW + MINUTE }), NOW).due).toBe(false);
+		expect(toWordRow(item(), NOW).due).toBe(false);
 	});
 });
 
 describe('queryWords: filter', () => {
-	function stateItem(id: string, state: CardState, due: number): KnowledgeItem {
-		const fsrsCard: FsrsCardState =
-			state === CardState.New ? newCard(due) : { ...mature(1, NOW - DAY), state, due };
-		return item({ id, term: id, fsrsCard });
+	function stateItem(id: string, state: CardState, due: number, leech = false): KnowledgeItem {
+		return item({ id, term: id }, { state, due, leech });
 	}
 
 	const items = [
-		stateItem('new', CardState.New, NOW - DAY),
-		stateItem('learning', CardState.Learning, NOW + DAY),
-		stateItem('review', CardState.Review, NOW - DAY),
-		stateItem('relearning', CardState.Relearning, NOW + DAY)
+		stateItem('new', 'new', NOW + DAY),
+		stateItem('learning', 'learning', NOW + DAY),
+		stateItem('review', 'review', NOW - DAY, true),
+		stateItem('relearning', 'relearning', NOW + DAY)
 	];
 
 	it("'all' keeps everything", () => {
@@ -135,80 +80,48 @@ describe('queryWords: filter', () => {
 
 	it("'due' keeps only rows currently due", () => {
 		const rows = queryWords(items, { ...baseQuery, filter: 'due' }, NOW);
-		expect(rows.map((r) => r.item.id).sort()).toEqual(['new', 'review']);
+		expect(rows.map((r) => r.item.id)).toEqual(['review']);
 	});
 
-	it('a CardState keeps only rows in that state', () => {
-		const rows = queryWords(items, { ...baseQuery, filter: CardState.Learning }, NOW);
+	it("'leech' keeps only flagged cards", () => {
+		const rows = queryWords(items, { ...baseQuery, filter: 'leech' }, NOW);
+		expect(rows.map((r) => r.item.id)).toEqual(['review']);
+	});
+
+	it('a card state keeps only rows in that state', () => {
+		const rows = queryWords(items, { ...baseQuery, filter: 'learning' }, NOW);
 		expect(rows.map((r) => r.item.id)).toEqual(['learning']);
 	});
 });
 
 describe('queryWords: search', () => {
 	const items = [
-		item({
-			id: 'a',
-			term: 'Katze',
-			meaning: 'cat',
-			romanization: undefined,
-			fsrsCard: newCard()
-		}),
-		item({
-			id: 'b',
-			term: '猫',
-			meaning: 'cat (jp)',
-			romanization: 'neko',
-			fsrsCard: newCard()
-		}),
-		item({ id: 'c', term: 'Hund', meaning: 'dog', fsrsCard: newCard() })
+		item({ id: 'a', term: 'Katze', meaning: 'cat', romanization: undefined }),
+		item({ id: 'b', term: '猫', meaning: 'cat (jp)', romanization: 'neko' }),
+		item({ id: 'c', term: 'Hund', meaning: 'dog' })
 	];
 
 	it('empty search matches everything', () => {
-		const rows = queryWords(items, { ...baseQuery, search: '' }, NOW);
-		expect(rows).toHaveLength(3);
+		expect(queryWords(items, { ...baseQuery, search: '' }, NOW)).toHaveLength(3);
 	});
 
-	it('matches against term', () => {
-		const rows = queryWords(items, { ...baseQuery, search: 'Katze' }, NOW);
-		expect(rows.map((r) => r.item.id)).toEqual(['a']);
-	});
-
-	it('matches against meaning', () => {
-		const rows = queryWords(items, { ...baseQuery, search: 'dog' }, NOW);
-		expect(rows.map((r) => r.item.id)).toEqual(['c']);
-	});
-
-	it('matches against romanization', () => {
-		const rows = queryWords(items, { ...baseQuery, search: 'neko' }, NOW);
-		expect(rows.map((r) => r.item.id)).toEqual(['b']);
-	});
-
-	it('is case-insensitive', () => {
-		const rows = queryWords(items, { ...baseQuery, search: 'KATZE' }, NOW);
-		expect(rows.map((r) => r.item.id)).toEqual(['a']);
-	});
-
-	it('is trimmed', () => {
-		const rows = queryWords(items, { ...baseQuery, search: '  katze  ' }, NOW);
-		expect(rows.map((r) => r.item.id)).toEqual(['a']);
-	});
-
-	it('treats a missing romanization as empty rather than matching', () => {
-		const rows = queryWords(items, { ...baseQuery, search: 'undefined' }, NOW);
-		expect(rows).toHaveLength(0);
+	it('matches against term, meaning and romanization, case-insensitively and trimmed', () => {
+		const ids = (search: string) =>
+			queryWords(items, { ...baseQuery, search }, NOW).map((r) => r.item.id);
+		expect(ids('Katze')).toEqual(['a']);
+		expect(ids('dog')).toEqual(['c']);
+		expect(ids('neko')).toEqual(['b']);
+		expect(ids('KATZE')).toEqual(['a']);
+		expect(ids('  katze  ')).toEqual(['a']);
+		expect(ids('undefined')).toEqual([]);
 	});
 });
 
 describe('queryWords: sort', () => {
 	it('sorts by strength, flipping with dir', () => {
 		const items = [
-			item({ id: 'weak', term: 'weak', fsrsCard: newCard() }),
-			item({
-				id: 'strong',
-				term: 'strong',
-				fsrsCard: mature(30, NOW),
-				srs: { due: NOW + 30 * DAY, retrievability: 1, strength: 1 }
-			})
+			item({ id: 'weak', term: 'weak' }),
+			item({ id: 'strong', term: 'strong' }, { strength: 1, due: NOW + 30 * DAY })
 		];
 		const asc = queryWords(items, { ...baseQuery, sort: 'strength', dir: 'asc' }, NOW);
 		expect(asc.map((r) => r.item.id)).toEqual(['weak', 'strong']);
@@ -216,44 +129,32 @@ describe('queryWords: sort', () => {
 		expect(desc.map((r) => r.item.id)).toEqual(['strong', 'weak']);
 	});
 
-	it('sorts by due timestamp', () => {
+	it('sorts by due, a card never reviewed last in either direction', () => {
 		const items = [
-			item({ id: 'later', term: 'later', fsrsCard: newCard(NOW + DAY) }),
-			item({ id: 'sooner', term: 'sooner', fsrsCard: newCard(NOW - DAY) })
+			item({ id: 'later', term: 'later' }, { due: NOW + DAY }),
+			item({ id: 'sooner', term: 'sooner' }, { due: NOW - DAY }),
+			item({ id: 'never', term: 'never' })
 		];
 		const asc = queryWords(items, { ...baseQuery, sort: 'due', dir: 'asc' }, NOW);
-		expect(asc.map((r) => r.item.id)).toEqual(['sooner', 'later']);
+		expect(asc.map((r) => r.item.id)).toEqual(['sooner', 'later', 'never']);
 		const desc = queryWords(items, { ...baseQuery, sort: 'due', dir: 'desc' }, NOW);
-		expect(desc.map((r) => r.item.id)).toEqual(['later', 'sooner']);
+		expect(desc.map((r) => r.item.id)).toEqual(['later', 'sooner', 'never']);
 	});
 
-	it('sorts accuracy with null (never reviewed) always last, in either direction', () => {
+	it('sorts by the chosen template', () => {
 		const items = [
-			item({ id: 'never', term: 'never', fsrsCard: newCard(), history: [] }),
-			item({
-				id: 'high',
-				term: 'high',
-				fsrsCard: newCard(),
-				history: [{ at: NOW - DAY, grade: Grade.Good }]
-			}),
-			item({
-				id: 'low',
-				term: 'low',
-				fsrsCard: newCard(),
-				history: [{ at: NOW - DAY, grade: Grade.Again }]
-			})
+			item({ id: 'a', term: 'a', cards: { recall: card({ stability: 9 }) } }),
+			item({ id: 'b', term: 'b', cards: { recall: card({ stability: 2 }) } })
 		];
-		const asc = queryWords(items, { ...baseQuery, sort: 'accuracy', dir: 'asc' }, NOW);
-		expect(asc.map((r) => r.item.id)).toEqual(['low', 'high', 'never']);
-		const desc = queryWords(items, { ...baseQuery, sort: 'accuracy', dir: 'desc' }, NOW);
-		expect(desc.map((r) => r.item.id)).toEqual(['high', 'low', 'never']);
+		const rows = queryWords(items, { ...baseQuery, sort: 'stability', dir: 'asc' }, NOW, 'recall');
+		expect(rows.map((r) => r.item.id)).toEqual(['b', 'a']);
 	});
 
 	it('sorts alpha by term via localeCompare, flipping with dir', () => {
 		const items = [
-			item({ id: 'z', term: 'zebra', fsrsCard: newCard() }),
-			item({ id: 'a', term: 'apple', fsrsCard: newCard() }),
-			item({ id: 'm', term: 'mango', fsrsCard: newCard() })
+			item({ id: 'z', term: 'zebra' }),
+			item({ id: 'a', term: 'apple' }),
+			item({ id: 'm', term: 'mango' })
 		];
 		const asc = queryWords(items, { ...baseQuery, sort: 'alpha', dir: 'asc' }, NOW);
 		expect(asc.map((r) => r.item.id)).toEqual(['a', 'm', 'z']);
@@ -262,10 +163,7 @@ describe('queryWords: sort', () => {
 	});
 
 	it('breaks ties deterministically by term then id, regardless of dir', () => {
-		const items = [
-			item({ id: 'b', term: 'same', fsrsCard: newCard() }),
-			item({ id: 'a', term: 'same', fsrsCard: newCard() })
-		];
+		const items = [item({ id: 'b', term: 'same' }), item({ id: 'a', term: 'same' })];
 		const asc = queryWords(items, { ...baseQuery, sort: 'strength', dir: 'asc' }, NOW);
 		expect(asc.map((r) => r.item.id)).toEqual(['a', 'b']);
 		const desc = queryWords(items, { ...baseQuery, sort: 'strength', dir: 'desc' }, NOW);
@@ -275,10 +173,10 @@ describe('queryWords: sort', () => {
 
 describe('STATE_LABELS', () => {
 	it('names all four states', () => {
-		expect(STATE_LABELS[CardState.New]).toBe('New');
-		expect(STATE_LABELS[CardState.Learning]).toBe('Learning');
-		expect(STATE_LABELS[CardState.Review]).toBe('Review');
-		expect(STATE_LABELS[CardState.Relearning]).toBe('Relearning');
+		expect(STATE_LABELS.new).toBe('New');
+		expect(STATE_LABELS.learning).toBe('Learning');
+		expect(STATE_LABELS.review).toBe('Review');
+		expect(STATE_LABELS.relearning).toBe('Relearning');
 	});
 });
 

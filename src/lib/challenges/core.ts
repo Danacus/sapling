@@ -21,11 +21,11 @@ export function callChallenges<M extends keyof Challenges>(
 
 /** The part of each item the decisions read, so a large vocabulary crosses light. */
 export function asWords(items: readonly KnowledgeItem[]): Word[] {
-	return items.map(({ id, term, meaning, romanization, srs }) => ({
+	return items.map(({ id, term, meaning, romanization, cards }) => ({
 		id,
 		term,
 		meaning,
 		...(romanization === undefined ? {} : { romanization }),
-		...(srs === undefined ? {} : { srs })
+		...(cards === undefined ? {} : { cards })
 	}));
 }

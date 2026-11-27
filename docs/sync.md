@@ -23,10 +23,13 @@ since widened — survives a round trip through an older device untouched.
 | type | payload is |
 |---|---|
 | `itemAdded` | a vocab/grammar item entering the library |
-| `itemReviewed` | one graded review, identity `(itemId, at, device)` |
-| `reviewAmended` | a re-grade, optionally naming the `at` it replaces |
 | `itemUpdated` | a patch of an item's mutable fields |
-| `itemDeleted` | a tombstone — the item and its reviews go for good |
+| `itemDeleted` | a tombstone — the item, its word cards and their reviews go for good |
+| `cardReviewed` | one graded review of one card (`docs/cards.md`): `card`, `grade`, `durationMs`, `legacy?`, and a `write` card's facts |
+| `cardReviewUndone` | `{ reviewId }`: that review leaves its card's fold |
+| `cardStatusSet` | `{ card, status }`: `auto`, `active` or `suspended` |
+| `reviewSettingsSet` | the review settings, whole: per template entry and retention, per deck the daily new limit |
+| `itemReviewed`, `reviewAmended`, `characterPracticed` | legacy: no device writes them; they fold as card reviews |
 | `challengeAdded` | one generated challenge entering the pool |
 | `challengeReported` | permanent exclusion of a challenge |
 | `challengeServed` | one serve (`timesServed` counts these) |
@@ -48,15 +51,20 @@ Applied once per event id, in arrival order (`seq`, else insertion order).
 
 | event | effect |
 |---|---|
-| `itemAdded` | skip if tombstoned or present; insert with a fresh FSRS card; fold in any reviews that arrived first |
-| `itemReviewed` | insert the review row (dedup by id); if `at` is the newest for the item, fold it onto the stored card, else refold the item from all its rows; missing item: row kept, inert |
-| `reviewAmended` | delete the replaced row if named; insert the new one; refold the item |
+| `itemAdded` | skip if tombstoned or present; insert the content (a word holds no memory) |
+| `cardReviewed` | skip if undone, already folded, or a word card of a tombstoned word; insert the review row (keyed by event id); if it is the card's newest by `(at, id)`, fold it onto the stored card, else refold the card from all its rows; a word not added yet: folds, shown once it lands |
+| `cardReviewUndone` | record the undo; delete the review if it is here and refold its card; one arriving first keeps the review out |
+| `cardStatusSet` | keep it if it beats the held one by `(at, device, event id)`; inert on a tombstoned word |
+| `reviewSettingsSet` | keep it if it beats the held one by `(at, device, event id)`; refold the cards of every template whose retention moved |
+| `itemReviewed` | a legacy `read` review keyed `(itemId, at, device)`, folded as `cardReviewed` is |
+| `reviewAmended` | delete the replaced legacy review if named; insert the new one; refold the `read` card |
+| `characterPracticed` | a `write` review, graded from its facts, keyed by event id |
 | `itemUpdated` | fold per field over the `itemAdded` fields in `(at, device)` order, read from the log; missing item: waits until `itemAdded` lands |
-| `itemDeleted` | tombstone the id; delete the item and its reviews |
+| `itemDeleted` | tombstone the id; delete the item, its word cards, their reviews and statuses |
 | `challengeAdded` | skip if present or an unknown challenge type; insert with zeroed counters |
 | `challengeServed` | `timesServed += 1`, `lastServedAt = max(lastServedAt, at)`; missing: no-op |
 | `challengeReported` | `reported = true`; missing: no-op |
-| `resultLogged` | insert the result row; bump that day's count |
+| `resultLogged` | insert the result row |
 | `profileUpdated` | replace the singleton if `at >= profile.updatedAt` |
 | `textAdded` | skip if tombstoned or present; record the body as it came, inline segments or a hash — whether the object is here is a read's question |
 | `textRevised` | skip if tombstoned; keep the revision if it beats the held one by `(at, device, event id)`; a text not added yet: kept, waits; the newest revision is the text's body |
@@ -77,7 +85,7 @@ operations (`pendingEvents`, `markPushed`, `applyRemote`, the pull cursor,
 export/import — is implemented by the Rust core (`crates/sapling-db`,
 compiled to wasm and lent the Worker's database through `host.ts`) and
 forwarded by `client.ts`, one `postMessage` per call. `events` is the facts
-log; `items`, `reviews`, `challenges`, `results`, `tombstones`,
+log; `items`, `cards`, `cardReviews`, `challenges`, `results`, `tombstones`,
 `profile`, `texts`, `textRevisions` and the rest are aggregates the
 materializer maintains — UI reads never touch `events`. `objects` sits beside
 the log, not under it: hash-verified bytes derived from nothing, so a rebuild

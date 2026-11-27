@@ -128,10 +128,10 @@ fn deleting_a_word_forgets_its_answers() {
 
 /// Every word's card, keyed by id.
 fn cards(core: &Core) -> BTreeMap<String, Value> {
-    core.get_all_items(false)
+    core.get_all_items()
         .unwrap()
         .into_iter()
-        .map(|item| (item.id, item.fsrs_card))
+        .map(|item| (item.id, serde_json::to_value(item.cards).unwrap()))
         .collect()
 }
 

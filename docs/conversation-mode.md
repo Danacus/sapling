@@ -194,7 +194,7 @@ cacheable prefix stays stable across turns.
 
 **Out.** The teacher gets exactly one tool: `add_words`, reused verbatim from
 the assistant's tools (`crates/sapling-llm/src/tools.rs`) — so it dedupes by card (spelling plus reading, see
-`assistant.md`), initializes the FSRS card and
+`assistant.md`), leaves the word's cards to the core (its `read` card waits in Review) and
 captures a sync event, identically to the generation path. It is called when the
 learner *produced* a word that is not in their list and used it correctly; never
 for words the teacher itself introduced. That is the point of the feature: the

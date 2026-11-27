@@ -7,15 +7,17 @@
 		getConversations,
 		getApiKey,
 		getDailyActivity,
+		reviewDecks,
 		getProfile,
 		getTexts,
 		localDay,
 		previousDay,
 		streakFrom
 	} from '$lib/db';
-	import type { ConversationSummary } from '$lib/db';
+	import type { ConversationSummary, DailyActivity } from '$lib/db';
 	import { isMockForced } from '$lib/llm';
-	import { isDue } from '$lib/srs';
+	import { reviewsOf } from '$lib/srs';
+	import { primarySubtag, targetTagOf } from '$lib/text';
 	import type { KnowledgeItem, Profile, ReadingText } from '$lib/types';
 	import Spinner from '$lib/ui/Spinner.svelte';
 
@@ -25,7 +27,7 @@
 	let loadError = $state('');
 	let profile = $state<Profile | undefined>(undefined);
 	let items = $state<KnowledgeItem[]>([]);
-	let activity = $state<{ day: string; count: number }[]>([]);
+	let activity = $state<DailyActivity[]>([]);
 	let conversations = $state<ConversationSummary[]>([]);
 	let texts = $state<ReadingText[]>([]);
 	let streakDays = $state(0);
@@ -34,6 +36,8 @@
 	// so rather than sending the learner to a check that cannot fetch a grid;
 	// the forced mock counts as a model, so development walks the keyed path.
 	let canGenerate = $state(false);
+	/** Due and new cards across the decks this learner has. */
+	let toReview = $state(0);
 
 	$effect(() => {
 		if (!browser) return;
@@ -41,10 +45,22 @@
 		loading = true;
 		loadError = '';
 
-		Promise.all([getProfile(), getAllItems(), getDailyActivity(), getConversations(), getTexts()])
-			.then(([loadedProfile, loadedItems, days, loadedConversations, loadedTexts]) => {
+		Promise.all([
+			getProfile(),
+			getAllItems(),
+			getDailyActivity(),
+			getConversations(),
+			getTexts(),
+			reviewDecks()
+		])
+			.then(([loadedProfile, loadedItems, days, loadedConversations, loadedTexts, decks]) => {
 				if (cancelled) return;
 				profile = loadedProfile;
+				// The Writing deck counts only where the writing screen exists.
+				const chinese = primarySubtag(targetTagOf(loadedProfile)) === 'zh';
+				toReview = decks
+					.filter((deck) => deck.deck === 'words' || chinese)
+					.reduce((sum, deck) => sum + deck.due + deck.new, 0);
 				items = loadedItems;
 				activity = days;
 				conversations = loadedConversations;
@@ -66,9 +82,9 @@
 	});
 
 	const targetLanguage = $derived(profile?.targetLanguage?.trim() || 'your new language');
-	const dueCount = $derived(items.filter((item) => isDue(item, now)).length);
+	const learnt = $derived(items.filter((item) => reviewsOf(item) > 0).length);
 	const today = $derived(localDay(now));
-	const reviewsToday = $derived(activity.find((entry) => entry.day === today)?.count ?? 0);
+	const reviewsToday = $derived(activity.find((entry) => entry.day === today)?.reviewed ?? 0);
 
 	const recommendation = $derived.by(() => {
 		if (items.length === 0 && !canGenerate) {
@@ -90,16 +106,29 @@
 				href: '/explore/check'
 			};
 		}
-		if (dueCount > 0) {
+		if (toReview > 0) {
 			return {
 				kicker: 'Ready to tend',
-				title: `${dueCount} word${dueCount === 1 ? '' : 's'} ready`,
+				title: `${toReview} to review`,
 				copy:
 					reviewsToday > 0
-						? `You have already completed ${reviewsToday} review${reviewsToday === 1 ? '' : 's'} today. These words are ready for another look.`
-						: 'A short practice session will focus on the words most likely to fade next.',
-				label: 'Practice now',
-				href: '/learn'
+						? `You have already reviewed ${reviewsToday} card${reviewsToday === 1 ? '' : 's'} today. These are ready for another look.`
+						: 'A few flashcards keep your words from fading, and bring in new ones.',
+				label: 'Review now',
+				href: '/review'
+			};
+		}
+		if (learnt > 0) {
+			return {
+				kicker: 'All reviewed',
+				title: 'Put your words to use',
+				copy:
+					reviewsToday > 0
+						? `${reviewsToday} card${reviewsToday === 1 ? '' : 's'} reviewed today. Practice uses them in sentences.`
+						: 'Nothing to review right now. Practice uses the words you have learnt in sentences.',
+				label: 'Practise',
+				href: '/learn',
+				secondary: { label: 'or explore something new', href: '/explore' }
 			};
 		}
 		return {
@@ -107,7 +136,7 @@
 			title: 'Your garden is caught up',
 			copy:
 				reviewsToday > 0
-					? `${reviewsToday} review${reviewsToday === 1 ? '' : 's'} completed today. Nothing else needs attention right now.`
+					? `${reviewsToday} card${reviewsToday === 1 ? '' : 's'} reviewed today. Nothing else needs attention right now.`
 					: 'Nothing needs review right now. This is a good moment to encounter something new.',
 			label: 'Explore something new',
 			href: '/explore'

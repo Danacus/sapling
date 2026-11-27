@@ -134,16 +134,16 @@ pub struct TaalSession {
 /// Maps one of the core's sessions onto Taal's modes. Reading and following a
 /// recording are `input`, a conversation `output`, the textbook page viewer
 /// `study` minutes, words added `study` at [`SECONDS_PER_WORD`] each,
-/// characters written `study` at [`SECONDS_PER_CHARACTER`] each, and
-/// practice is cards — never `study` or `review` minutes, which would count it
-/// twice. The id is prefixed with `profile`: the core's ids are per profile,
+/// characters written `study` at [`SECONDS_PER_CHARACTER`] each, card
+/// reviews `study` minutes, and practice is cards — never `study` or Taal's
+/// `review` minutes, which would count it twice. The id is prefixed with `profile`: the core's ids are per profile,
 /// and two languages studied in the same hour must stay two sessions at Taal.
 pub fn to_taal(profile: &str, session: &StudySession) -> TaalSession {
     let (mut input, mut output, mut study, mut cards) = (0.0, 0.0, 0.0, 0.0);
     match session.mode {
         StudyMode::Input => input = session.minutes,
         StudyMode::Output => output = session.minutes,
-        StudyMode::Textbook => study = session.minutes,
+        StudyMode::Textbook | StudyMode::Review => study = session.minutes,
         StudyMode::Words => study = session.words * SECONDS_PER_WORD / 60.0,
         StudyMode::Writing => study = session.characters * SECONDS_PER_CHARACTER / 60.0,
         StudyMode::Practice => cards = session.answers * CARDS_PER_ANSWER,

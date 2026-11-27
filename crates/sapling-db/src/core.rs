@@ -19,30 +19,33 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
 
+use crate::cards::{
+    self, DeckSummary, ReviewFiled, ReviewQueue, WordView, MAX_DURATION_MS, WORD_TEMPLATES,
+};
 use crate::clips;
 use crate::materialize::{open_schema, raw_from_row, Materializer, LOG_ORDER};
 use crate::schema::{ACTIVE_PROFILE_KEY, DERIVED_TABLES, MISSING_OBJECTS, READABLE_TEXTS};
 use crate::sql::{Error, Param, Result, Row, Sql};
-use crate::writing::{self, WritingCard, WritingCharacter};
-use sapling_challenges::grade::GapVerdict;
+use crate::writing::{self, WritingCard, WritingCharacter, WritingPractice};
 use sapling_challenges::local::CueCandidate;
 use sapling_challenges::ratings::StoredRating;
 use sapling_challenges::text::find_word;
+use sapling_domain::cards::write::{self, Written};
+use sapling_domain::cards::{CardId, CardStatus, Deck, GradedBy, ReviewSettings, Template};
 use sapling_domain::day::LocalDay;
 use sapling_domain::events::{
-    parse_envelope, ChallengeAdded, ChallengeReported, ChallengeServed, CharacterPracticed,
-    ConversationDeleted, EventType, ItemAdded, ItemDeleted, ItemFields, ItemReviewed, ItemUpdated,
-    Payload, RawEvent, ResultOverturned, ReviewAmended, Studied, SyncEvent, TextAdded, TextDeleted,
-    TextMediaSet, WordLookedUp, WordMarked, PROFILE_ID,
+    parse_envelope, CardReviewUndone, CardReviewed, CardStatusSet, ChallengeAdded,
+    ChallengeReported, ChallengeServed, ConversationDeleted, EventType, ItemAdded, ItemDeleted,
+    ItemFields, ItemUpdated, Payload, RawEvent, ResultOverturned, Studied, SyncEvent, TextAdded,
+    TextDeleted, TextMediaSet, WordLookedUp, WordMarked, PROFILE_ID,
 };
 use sapling_domain::objects::{object_refs, ContentObject, TextContent, MAX_OBJECT_BYTES};
 use sapling_domain::types::{
     valid_media, ChallengeResult, Conversation, ConversationDetail, ConversationExchange,
     ConversationLearnerTurn, ConversationSummary, ConversationTeacherTurn, DailyActivity,
-    GradeEntry, HistoryEntry, KnowledgeItem, Profile, ReadingMedia, ReadingText, StudyMode,
-    StudySession, StudySource, Verdict,
+    HistoryEntry, KnowledgeItem, Profile, ReadingMedia, ReadingText, StudyMode, StudySession,
+    StudySource, Verdict,
 };
-use sapling_srs::{item_srs, FsrsCardState, Grade};
 
 /// Envelope version `export_data` writes: v4 is v3's log plus the content
 /// objects its events reference (`docs/content-objects.md` §6).
@@ -61,60 +64,8 @@ const PULL_CURSOR_KEY: &str = "pullCursor";
 /// events' `seq` stamps are positions in.
 const SYNC_ROOM_KEY: &str = "syncRoom";
 
-/// Columns `get_all_items` reads by default — everything but `recentGrades`.
-const ITEM_COLUMNS_LEAN: &str =
-    "id, kind, term, meaning, romanization, notes, introducedAt, fsrsCard, reviewCount, correctCount";
-
-/// `reviewItem`'s answer: whether the item was there, the card as it stood, and
-/// the card this review folded to.
-///
-/// `card` is read back after the commit rather than predicted, because
-/// predicting it is exactly what the frontend cannot: there is one FSRS and it
-/// lives in `sapling-srs`. Both cards are opaque, and both are `null` for an
-/// item that is not there.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
-pub struct ReviewOutcome {
-    pub existed: bool,
-    #[ts(type = "unknown")]
-    pub prior: Value,
-    #[ts(type = "unknown")]
-    pub card: Value,
-}
-
-/// One answered challenge, as `recordAnswer` files it.
-#[derive(Debug, Clone, PartialEq, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct AnswerRecord {
-    /// The result row, exactly as it is logged; its `at` is the instant every
-    /// review and the serve stamp share.
-    pub result: ChallengeResult,
-    /// The words the answer reviews — the challenge's `itemIds`, or none for a
-    /// type that touches no schedule (a match round).
-    pub item_ids: Vec<String>,
-    /// A composite answer's verdict per word (a multi-cloze's gaps); a word
-    /// not listed is reviewed at the result's verdict.
-    #[serde(default)]
-    #[ts(optional)]
-    pub item_verdicts: Option<Vec<GapVerdict>>,
-}
-
-/// What `recordAnswer` filed: the words it reviewed — the answer's minus any
-/// no longer there — which is what a later re-grade may supersede.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
-pub struct AnswerFiled {
-    pub reviewed: Vec<String>,
-}
-
-/// The FSRS grade an answer's verdict files: `wrong` → Again, `almost` →
-/// Hard, `correct` → Good. Never Easy: a fast answer can be a lucky one, and
-/// Easy stretches the next interval further than any other grade.
-pub fn grade_of(verdict: Verdict) -> f64 {
-    f64::from(match verdict {
-        Verdict::Wrong => Grade::Again,
-        Verdict::Almost => Grade::Hard,
-        Verdict::Correct => Grade::Good,
-    } as u8)
-}
+/// The columns a word is read from.
+const ITEM_COLUMNS: &str = "id, kind, term, meaning, romanization, notes, introducedAt";
 
 /// Shape of the JSON `exportData` produces: the whole log, in log order, and
 /// every content object some exported event references, hash → bytes. An
@@ -230,17 +181,8 @@ fn parse_enum<T: for<'de> serde::Deserialize<'de>>(text: &str) -> Result<T> {
     T::deserialize(name).map_err(|error| Error(error.to_string()))
 }
 
-/// One item row, with the derived schedule numbers attached as of `now`.
-///
-/// `srs` is computed here rather than in the browser because the browser has no
-/// FSRS: it holds grades, opaque cards and timestamps. A card too old or too
-/// malformed to parse simply carries no `srs` — a read must not fail over a
-/// display number, and every consumer already falls back to "brand new".
-fn item_from(row: &Row, history: Vec<HistoryEntry>, now: f64) -> Result<KnowledgeItem> {
-    let fsrs_card: Value = parse_json(row.text("fsrsCard")?)?;
-    let srs = serde_json::from_value::<FsrsCardState>(fsrs_card.clone())
-        .ok()
-        .map(|card| item_srs(&card, now));
+/// One item row; its cards are attached by the caller.
+fn item_from(row: &Row) -> Result<KnowledgeItem> {
     Ok(KnowledgeItem {
         id: row.text("id")?.to_owned(),
         kind: parse_enum(row.text("kind")?)?,
@@ -249,29 +191,17 @@ fn item_from(row: &Row, history: Vec<HistoryEntry>, now: f64) -> Result<Knowledg
         romanization: row.opt_text("romanization")?.map(str::to_owned),
         notes: row.opt_text("notes")?.map(str::to_owned),
         introduced_at: row.f64("introducedAt")?,
-        fsrs_card,
-        srs,
-        review_count: Some(row.f64("reviewCount")?),
-        correct_count: Some(row.f64("correctCount")?),
-        recent_grades: if row.has("recentGrades") {
-            Some(parse_json::<Vec<GradeEntry>>(row.text("recentGrades")?)?)
-        } else {
-            None
-        },
-        history,
+        cards: None,
     })
 }
 
-fn history_from(rows: &[Row]) -> Result<Vec<HistoryEntry>> {
-    rows.iter()
-        .map(|row| {
-            Ok(HistoryEntry {
-                at: row.f64("at")?,
-                grade: row.f64("grade")?,
-                device: Some(row.text("device")?.to_owned()),
-            })
-        })
-        .collect()
+/// A v1/v2 export's item: the item and the history it carried.
+#[derive(Deserialize)]
+struct LegacyItem {
+    #[serde(flatten)]
+    item: KnowledgeItem,
+    #[serde(default)]
+    history: Vec<HistoryEntry>,
 }
 
 /// `ChallengeRow`: the stored `Challenge` plus its pool bookkeeping, as one object.
@@ -489,13 +419,26 @@ impl Core {
         facts: Vec<Payload>,
         before: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
+        let events = facts
+            .into_iter()
+            .map(|payload| (at, (self.ids)(), payload))
+            .collect();
+        self.commit_events(events, before)
+    }
+
+    /// Facts each with its own `at` and event id, materialised in one transaction.
+    fn commit_events(
+        &self,
+        events: Vec<(f64, String, Payload)>,
+        before: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         let profile_id = self.active_profile_id()?;
         self.transaction(|| {
             before()?;
             let m = self.materializer();
-            for payload in facts {
+            for (at, id, payload) in events {
                 let event = SyncEvent {
-                    id: (self.ids)(),
+                    id,
                     kind: payload.kind(),
                     at,
                     device: self.device_id.clone(),
@@ -628,42 +571,36 @@ impl Core {
 
     /* ---- Knowledge items --------------------------------------------- */
 
-    /// Every item, with an empty `history`; `recentGrades` only when asked for.
+    /// Every item, its cards attached.
     ///
-    /// The clock is read once for the whole batch, so every row's `srs` is taken
-    /// at the same instant — a collection where one word is due and the next is
-    /// not because the millisecond turned over mid-`SELECT` would be nonsense.
-    pub fn get_all_items(&self, with_recent_grades: bool) -> Result<Vec<KnowledgeItem>> {
-        let columns = if with_recent_grades {
-            "*"
-        } else {
-            ITEM_COLUMNS_LEAN
-        };
-        let now = (self.clock)();
+    /// The clock is read once for the whole batch, so every card's numbers
+    /// are taken at the same instant.
+    pub fn get_all_items(&self) -> Result<Vec<KnowledgeItem>> {
+        let view = WordView::load(&*self.sql, &*self.day, (self.clock)(), None)?;
         self.sql
-            .query(&format!("SELECT {columns} FROM items"), &[])?
+            .query(&format!("SELECT {ITEM_COLUMNS} FROM items"), &[])?
             .iter()
-            .map(|row| item_from(row, Vec::new(), now))
+            .map(|row| {
+                let mut item = item_from(row)?;
+                item.cards = Some(view.cards(&item));
+                Ok(item)
+            })
             .collect()
     }
 
-    /// One item, with its whole review history attached.
+    /// One item, its cards attached.
     pub fn get_item(&self, id: &str) -> Result<Option<KnowledgeItem>> {
-        let rows = self
-            .sql
-            .query("SELECT * FROM items WHERE id = ?", &[Param::text(id)])?;
+        let rows = self.sql.query(
+            &format!("SELECT {ITEM_COLUMNS} FROM items WHERE id = ?"),
+            &[Param::text(id)],
+        )?;
         let Some(row) = rows.first() else {
             return Ok(None);
         };
-        let history = self.sql.query(
-            "SELECT itemId, at, grade, device FROM reviews WHERE itemId = ? ORDER BY at, device",
-            &[Param::text(id)],
-        )?;
-        Ok(Some(item_from(
-            row,
-            history_from(&history)?,
-            (self.clock)(),
-        )?))
+        let view = WordView::load(&*self.sql, &*self.day, (self.clock)(), Some(id))?;
+        let mut item = item_from(row)?;
+        item.cards = Some(view.cards(&item));
+        Ok(Some(item))
     }
 
     /// Inserts or replaces items by id: a new id emits `itemAdded`, a known one `itemUpdated`.
@@ -713,73 +650,113 @@ impl Core {
         }))
     }
 
-    /// Folds a review into an item; with `replace_last`, it supersedes the newest one.
-    pub fn review_item(
-        &self,
-        id: &str,
-        at: f64,
-        grade: f64,
-        replace_last: bool,
-    ) -> Result<ReviewOutcome> {
-        let rows = self.sql.query(
-            "SELECT fsrsCard FROM items WHERE id = ?",
-            &[Param::text(id)],
-        )?;
-        let Some(row) = rows.first() else {
-            return Ok(ReviewOutcome {
-                existed: false,
-                prior: Value::Null,
-                card: Value::Null,
-            });
-        };
-        let prior: Value = parse_json(row.text("fsrsCard")?)?;
+    /* ---- Cards --------------------------------------------------------- */
 
-        let replaced = if replace_last {
-            self.sql
-                .query(
-                    "SELECT at FROM reviews WHERE itemId = ? ORDER BY at DESC, device DESC LIMIT 1",
-                    &[Param::text(id)],
-                )?
-                .first()
-                .map(|row| row.f64("at"))
-                .transpose()?
-        } else {
-            None
+    /// Files one learner-graded review of a word card (`read`, `recall`,
+    /// `listen`) and answers its event id, which an undo names. The duration
+    /// is capped at a minute.
+    pub fn review_card(&self, card: &str, grade: f64, duration_ms: f64) -> Result<ReviewFiled> {
+        let Some(id) = CardId::parse(card) else {
+            return Err(Error(format!("There is no card {card}.")));
         };
-
-        match replaced {
-            Some(replaces) => self.commit(Payload::ReviewAmended(ReviewAmended {
-                device: self.device_id.clone(),
-                at,
-                item_id: id.to_owned(),
-                grade,
-                replaces: Some(replaces),
-            }))?,
-            None => self.commit(Payload::ItemReviewed(ItemReviewed {
-                device: self.device_id.clone(),
-                at,
-                item_id: id.to_owned(),
-                grade,
-            }))?,
+        if id.template.spec().graded_by != GradedBy::Learner {
+            return Err(Error("That card is graded where it is practised.".into()));
         }
-        // The materializer has folded by now — including the full refold a
-        // `reviewAmended` triggers — so this is the stored card, not a guess at it.
-        let card: Value = self
+        let known = !self
             .sql
             .query(
-                "SELECT fsrsCard FROM items WHERE id = ?",
-                &[Param::text(id)],
+                "SELECT 1 FROM items WHERE id = ? AND trim(term) <> '' AND trim(meaning) <> ''",
+                &[Param::text(&id.subject)],
             )?
-            .first()
-            .map(|row| parse_json(row.text("fsrsCard")?))
-            .transpose()?
-            .unwrap_or(Value::Null);
+            .is_empty();
+        if !known {
+            return Err(Error("That word is gone.".into()));
+        }
+        let payload = CardReviewed {
+            card: id.id(),
+            grade,
+            duration_ms: duration_ms.clamp(0.0, MAX_DURATION_MS),
+            legacy: None,
+            level: None,
+            mistakes: None,
+            hinted: None,
+            item_id: None,
+            word: None,
+        };
+        if !payload.is_valid() {
+            return Err(Error("A grade is 1 to 4.".into()));
+        }
+        self.file_review(payload)
+    }
 
-        Ok(ReviewOutcome {
-            existed: true,
-            prior,
-            card,
-        })
+    fn file_review(&self, payload: CardReviewed) -> Result<ReviewFiled> {
+        let review_id = (self.ids)();
+        self.commit_events(
+            vec![(
+                (self.clock)(),
+                review_id.clone(),
+                Payload::CardReviewed(payload),
+            )],
+            || Ok(()),
+        )?;
+        Ok(ReviewFiled { review_id })
+    }
+
+    /// Takes one review out of its card's fold.
+    pub fn undo_card_review(&self, review_id: &str) -> Result<()> {
+        self.commit(Payload::CardReviewUndone(CardReviewUndone {
+            review_id: review_id.to_owned(),
+        }))
+    }
+
+    /// Sets a card's status: `auto`, `active` or `suspended`.
+    pub fn set_card_status(&self, card: &str, status: CardStatus) -> Result<()> {
+        if CardId::parse(card).is_none() {
+            return Err(Error(format!("There is no card {card}.")));
+        }
+        self.commit(Payload::CardStatusSet(CardStatusSet {
+            card: card.to_owned(),
+            status,
+        }))
+    }
+
+    /// The review settings, every template and deck filled in.
+    pub fn get_review_settings(&self) -> Result<ReviewSettings> {
+        Ok(cards::settings(&*self.sql)?.filled())
+    }
+
+    pub fn set_review_settings(&self, settings: &ReviewSettings) -> Result<()> {
+        if !settings.is_valid() {
+            return Err(Error(
+                "Retention is between 0 and 1, and days and limits are not negative.".into(),
+            ));
+        }
+        self.commit(Payload::ReviewSettingsSet(settings.clone()))
+    }
+
+    /// The Words deck's queue now.
+    pub fn review_queue(&self) -> Result<ReviewQueue> {
+        let items = self.get_all_items()?;
+        let view = WordView::load(&*self.sql, &*self.day, (self.clock)(), None)?;
+        cards::words_queue(&*self.sql, &view, &items)
+    }
+
+    /// Both decks' counts.
+    pub fn review_decks(&self) -> Result<Vec<DeckSummary>> {
+        let words = self.review_queue()?;
+        let (writing, owed) = writing::session(&*self.sql, &*self.day, (self.clock)(), None)?;
+        Ok(vec![
+            DeckSummary {
+                deck: Deck::Words,
+                due: words.due,
+                new: words.new,
+            },
+            DeckSummary {
+                deck: Deck::Writing,
+                due: owed as f64,
+                new: (writing.len() - owed) as f64,
+            },
+        ])
     }
 
     /* ---- Challenge pool ---------------------------------------------- */
@@ -878,45 +855,12 @@ impl Core {
         self.commit(Payload::ResultLogged(result.clone()))
     }
 
-    /// Files one answered challenge whole, in one transaction: a review per
-    /// word (`itemReviewed`, at the answer's instant, graded from its verdict
-    /// by [`grade_of`]), the result (`resultLogged`) and the pool's serve stamp
-    /// (`challengeServed`) — the same events, in the same order, that
-    /// `reviewItem` × N, `addResult` and `recordServe` used to write as N + 2
-    /// transactions, so a crash between them can no longer leave a review
-    /// without its result. A word that no longer exists is skipped, and so is
-    /// the stamp for a challenge the pool never held (a match round).
-    pub fn record_answer(&self, answer: &AnswerRecord) -> Result<AnswerFiled> {
-        let result = &answer.result;
-        let verdict_of: BTreeMap<&str, Verdict> = answer
-            .item_verdicts
-            .iter()
-            .flatten()
-            .map(|gap| (gap.item_id.as_str(), gap.verdict))
-            .collect();
-        let mut reviewed = Vec::new();
-        let mut facts = Vec::new();
-        for item_id in &answer.item_ids {
-            let known = !self
-                .sql
-                .query("SELECT 1 FROM items WHERE id = ?", &[Param::text(item_id)])?
-                .is_empty();
-            if !known || reviewed.contains(item_id) {
-                continue;
-            }
-            let verdict = verdict_of
-                .get(item_id.as_str())
-                .copied()
-                .unwrap_or(result.verdict);
-            facts.push(Payload::ItemReviewed(ItemReviewed {
-                device: self.device_id.clone(),
-                at: result.at,
-                item_id: item_id.clone(),
-                grade: grade_of(verdict),
-            }));
-            reviewed.push(item_id.clone());
-        }
-        facts.push(Payload::ResultLogged(result.clone()));
+    /// Files one answered challenge, in one transaction: the result
+    /// (`resultLogged`) and the pool's serve stamp (`challengeServed`) when the
+    /// pool holds the challenge (a match round it never does). Practice reads
+    /// card memory and never writes it.
+    pub fn record_answer(&self, result: &ChallengeResult) -> Result<()> {
+        let mut facts = vec![Payload::ResultLogged(result.clone())];
         let pooled = !self
             .sql
             .query(
@@ -930,8 +874,7 @@ impl Core {
                 at: result.at,
             }));
         }
-        self.commit_all(facts)?;
-        Ok(AnswerFiled { reviewed })
+        self.commit_all(facts)
     }
 
     /// An escalation overturned an answer: it counts as `overturn.verdict`
@@ -958,8 +901,8 @@ impl Core {
     /// What the learner did on each local calendar day, oldest day first.
     ///
     /// Folded at read time from the four base tables rather than kept as an
-    /// aggregate: a day is *any* day something happened — an answer, a review
-    /// from reading, a lookup, a word added — and four counters maintained by
+    /// aggregate: a day is *any* day something happened — an answer, a card
+    /// review, a lookup, a word added — and four counters maintained by
     /// four materializers would be four things to keep agreeing. The tables are
     /// small (a review a second for a year is still a few hundred thousand
     /// rows) and the day boundary is the host's, through `LocalDay`, which SQL
@@ -996,30 +939,24 @@ impl Core {
             }
         }
 
-        // Distinct words, not reviews: a word drilled three times in one
-        // session was one word's worth of work that day. Only words still in
-        // the garden — a forgotten word takes its history with it everywhere
-        // else, and a review row for an item the log never added (or one whose
-        // tombstone arrived first) is present or absent by arrival order, which
-        // a read must not expose.
-        let mut reviewed: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        // Every card review: a word's only while the word is still in the
+        // garden — a forgotten word takes its history with it, and a review
+        // for a word the log never added is present by arrival order, which a
+        // read must not expose — and every character's.
         for row in self
             .sql
             .query(
-                "SELECT r.itemId AS itemId, r.at AS at FROM reviews r
-                 JOIN items i ON i.id = r.itemId",
+                &format!(
+                    "SELECT r.at AS at FROM cardReviews r
+                     WHERE r.template NOT IN {WORD_TEMPLATES}
+                        OR EXISTS (SELECT 1 FROM items i WHERE i.id = r.subject)"
+                ),
                 &[],
             )?
             .iter()
         {
             let day = day_of(row.f64("at")?, &mut days);
-            reviewed
-                .entry(day)
-                .or_default()
-                .insert(row.text("itemId")?.to_owned());
-        }
-        for (day, items) in reviewed {
-            days.get_mut(&day).expect("just inserted").reviewed = items.len() as f64;
+            days.get_mut(&day).expect("just inserted").reviewed += 1.0;
         }
 
         for row in self.sql.query("SELECT at FROM lookups", &[])?.iter() {
@@ -1081,9 +1018,11 @@ impl Core {
     /// first to the last plus a minute, split the same way. **Practice** is
     /// answers counted into the hour they were given, and **words** the words
     /// added (`items.introducedAt`, as `get_daily_activity`'s `added`), and
-    /// **writing** the characters practised (every `characterPractices` row,
-    /// hinted or not), all three with no minutes. Any other hour whose minutes
-    /// round to nothing is left out.
+    /// **writing** the characters written (every `write` card review, hinted
+    /// or not), all three with no minutes. **Review** is the summed durations
+    /// of the hour's word-card reviews (`reviewTime`, kept when the word is
+    /// deleted, as `studied` spans are). Any other hour whose minutes round to
+    /// nothing is left out.
     pub fn study_sessions(&self, since: f64) -> Result<Vec<StudySession>> {
         let mut buckets: BTreeMap<(StudyMode, i64), Bucket> = BTreeMap::new();
 
@@ -1148,7 +1087,7 @@ impl Core {
 
         for row in self
             .sql
-            .query("SELECT at FROM characterPractices", &[])?
+            .query("SELECT at FROM cardReviews WHERE template = 'write'", &[])?
             .iter()
         {
             let at = row.f64("at")?;
@@ -1156,6 +1095,18 @@ impl Core {
             let bucket = buckets.entry((StudyMode::Writing, hour)).or_default();
             bucket.touch(at);
             bucket.count += 1.0;
+        }
+
+        for row in self
+            .sql
+            .query("SELECT at, durationMs FROM reviewTime", &[])?
+            .iter()
+        {
+            let at = row.f64("at")?;
+            let hour = self.day.local_hour(at) as i64;
+            let bucket = buckets.entry((StudyMode::Review, hour)).or_default();
+            bucket.touch(at);
+            bucket.ms += row.f64("durationMs")?;
         }
 
         let mut sessions: Vec<StudySession> = buckets
@@ -1511,20 +1462,32 @@ impl Core {
 
     /* ---- Character writing ------------------------------------------- */
 
-    /// Files one written character and answers its fold read back. Refuses
-    /// anything but one Han character on the ladder.
-    pub fn record_character_practice(
-        &self,
-        practice: &CharacterPracticed,
-    ) -> Result<WritingCharacter> {
-        if !practice.is_valid() {
+    /// Files one written character as a `write` card review, its grade
+    /// computed from the facts. Refuses anything but one Han character on the
+    /// ladder.
+    pub fn record_writing(&self, practice: &WritingPractice) -> Result<ReviewFiled> {
+        let written = Written {
+            level: practice.level,
+            mistakes: practice.mistakes,
+            hinted: practice.hinted,
+        };
+        let payload = CardReviewed {
+            card: CardId::new(Template::Write, &practice.character).id(),
+            grade: f64::from(write::grade_of(written) as u8),
+            duration_ms: practice.duration_ms.clamp(0.0, MAX_DURATION_MS),
+            legacy: None,
+            level: Some(practice.level),
+            mistakes: Some(practice.mistakes),
+            hinted: Some(practice.hinted),
+            item_id: Some(practice.item_id.clone()),
+            word: Some(practice.word.clone()),
+        };
+        if !payload.is_valid() {
             return Err(Error(
                 "A practice names one Han character at a level from 0 to 3.".into(),
             ));
         }
-        self.commit(Payload::CharacterPracticed(practice.clone()))?;
-        writing::character(&*self.sql, &practice.character, (self.clock)())?
-            .ok_or_else(|| Error("The practice did not fold.".into()))
+        self.file_review(payload)
     }
 
     pub fn get_characters(&self) -> Result<Vec<WritingCharacter>> {
@@ -1532,11 +1495,8 @@ impl Core {
     }
 
     pub fn writing_session(&self, new_limit: Option<usize>) -> Result<Vec<WritingCard>> {
-        writing::session(
-            &*self.sql,
-            (self.clock)(),
-            new_limit.unwrap_or(writing::NEW_PER_SESSION),
-        )
+        let limit = new_limit.unwrap_or(writing::NEW_PER_SESSION);
+        Ok(writing::session(&*self.sql, &*self.day, (self.clock)(), Some(limit))?.0)
     }
 
     /* ---- Conversations ----------------------------------------------- */
@@ -1738,33 +1698,46 @@ impl Core {
             )?),
             Some(_) => return Err(Error("Import failed: malformed profile.".into())),
         };
-        let items: Vec<KnowledgeItem> = items
+        let items: Vec<LegacyItem> = items
             .iter()
             .map(|item| Ok(serde_json::from_value(item.clone())?))
             .collect::<Result<_>>()?;
 
-        let mut facts = Vec::new();
+        let now = (self.clock)();
+        let mut events = Vec::new();
         for row in self.sql.query("SELECT id FROM items", &[])? {
-            facts.push(Payload::ItemDeleted(ItemDeleted {
-                item_id: row.text("id")?.to_owned(),
-            }));
+            events.push((
+                now,
+                (self.ids)(),
+                Payload::ItemDeleted(ItemDeleted {
+                    item_id: row.text("id")?.to_owned(),
+                }),
+            ));
         }
-        for item in &items {
-            facts.push(item_added_fact(item));
-            for entry in &item.history {
-                facts.push(Payload::ItemReviewed(ItemReviewed {
-                    device: entry
-                        .device
-                        .clone()
-                        .unwrap_or_else(|| self.device_id.clone()),
-                    at: entry.at,
-                    item_id: item.id.clone(),
-                    grade: entry.grade,
-                }));
+        // An old file's history arrives as legacy `read` reviews, each at the
+        // moment it was given.
+        for LegacyItem { item, history } in &items {
+            events.push((now, (self.ids)(), item_added_fact(item)));
+            for entry in history {
+                events.push((
+                    entry.at,
+                    (self.ids)(),
+                    Payload::CardReviewed(CardReviewed {
+                        card: CardId::new(Template::Read, &item.id).id(),
+                        grade: entry.grade,
+                        duration_ms: 0.0,
+                        legacy: Some(true),
+                        level: None,
+                        mistakes: None,
+                        hinted: None,
+                        item_id: None,
+                        word: None,
+                    }),
+                ));
             }
         }
 
-        self.commit_all(facts)?;
+        self.commit_events(events, || Ok(()))?;
         match profile {
             Some(profile) => self.save_profile(&profile),
             None => Ok(()),

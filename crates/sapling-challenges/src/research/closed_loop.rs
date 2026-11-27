@@ -15,7 +15,7 @@ use std::fmt::Write;
 use serde_json::{json, Value};
 
 use sapling_srs::{
-    current_retrievability, item_srs, new_card_state, review_card, FsrsCardState, Grade,
+    current_retrievability, new_card_state, review_card, word_strength, FsrsCardState, Grade,
 };
 
 use super::sim::{starting_base, starting_skill, starting_slope, synthetic};
@@ -451,12 +451,14 @@ pub fn simulate(scenario: Scenario, seed: u64, days: usize) -> Simulation {
             let words: Vec<Word> = ids
                 .iter()
                 .zip(&cards)
-                .map(|(id, card)| Word {
-                    id: id.clone(),
-                    term: id.clone(),
-                    meaning: format!("m-{id}"),
-                    romanization: None,
-                    srs: Some(item_srs(card, now)),
+                .map(|(id, card)| {
+                    // Every word counts as learnt in Review the day it is added.
+                    Word::learnt(
+                        id,
+                        current_retrievability(card, now),
+                        f64::from(card.stability.max(0.0)),
+                        word_strength(card, now),
+                    )
                 })
                 .collect();
             let cx = Ask {

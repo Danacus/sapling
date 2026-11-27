@@ -35,8 +35,7 @@ import {
 	getProfile,
 	overturnResult,
 	recordAnswer,
-	reportChallenge as flagChallengeReported,
-	updateItemAfterReview
+	reportChallenge as flagChallengeReported
 } from '$lib/db';
 import type { ChallengeRow, ReasoningEffort } from '$lib/db';
 import { challengeOf } from '$lib/db';
@@ -48,7 +47,7 @@ import type {
 } from '$lib/db/generated/index';
 import { getBatch, isMockMode } from '$lib/llm';
 import type { BatchArgs, OnProgress, TokenUsage, Want } from '$lib/llm';
-import { Grade, isDue } from '$lib/srs';
+import { reviewsOf } from '$lib/srs';
 import { asWords, callChallenges } from '$lib/challenges/core';
 import { challengeInfo } from '$lib/challenges/plugin';
 import type { Challenge, KnowledgeItem, MatchPairsChallenge, Profile, Verdict } from '$lib/types';
@@ -162,8 +161,8 @@ export interface SessionPick {
 	shown: string;
 	/** The chance of a correct answer at that help level, as the ratings rolled it. */
 	chance: number;
-	/** Whether its word is due, rather than reviewed ahead. */
-	due: boolean;
+	/** Whether its word was reviewed today. */
+	today: boolean;
 }
 
 function streamArgs(
@@ -192,8 +191,9 @@ export interface StreamHead {
 }
 
 /**
- * Rust's (`crates/sapling-challenges`' `stream.rs`): the most urgent word (due
- * words first, most overdue first, then the words not yet due) and, among its
+ * Rust's (`crates/sapling-challenges`' `stream.rs`): the most urgent word (the
+ * words learnt in Review, those reviewed today first, most recent first, then
+ * lowest `read` retrievability first) and, among its
  * available rows at every help level, the one whose rolled chance is nearest
  * the aim's target — `pick: null`
  * while that word has nothing, which a refill is what fixes, unless `pass`
@@ -217,7 +217,7 @@ export function streamHead(
 					challenge: challengeOf(pool[next.at]!),
 					shown: next.shown,
 					chance: next.chance,
-					due: next.due
+					today: next.today
 				}
 			: null,
 		...(head.instead === undefined ? {} : { instead: head.instead })
@@ -573,8 +573,8 @@ export async function generateChallenges(
 export interface PracticeOverview {
 	/** Every item known right now. */
 	items: KnowledgeItem[];
-	/** Words whose card is due at `now`. */
-	dueCount: number;
+	/** Words learnt in Review — a `read` card with a review — which practice serves. */
+	learnt: number;
 	/** The first challenge the stream would serve; `null` while its first word has nothing. */
 	first: SessionPick | null;
 	/**
@@ -585,7 +585,7 @@ export interface PracticeOverview {
 	/**
 	 * How well the pool covers the upcoming words, and what a press would
 	 * write — read off the list the stream serves from (`topUpCoverage`). The start screen's figure and the Generate
-	 * button's label in one: "N of M due words have fresh challenges" is exactly
+	 * button's label in one: "N of M words have fresh challenges" is exactly
 	 * the question the learner is asking, and `wants` being zero is exactly when
 	 * the button has nothing left to write and says so.
 	 */
@@ -622,7 +622,7 @@ export async function practiceOverview(opts: OverviewOptions = {}): Promise<Prac
 	const first = nextPick(pool, items, now, { ...judged, ...seed });
 	return {
 		items,
-		dueCount: items.filter((item) => isDue(item, now)).length,
+		learnt: items.filter((item) => reviewsOf(item) > 0).length,
 		first,
 		anything: first !== null || nextPick(pool, items, now, { ...judged, pass: true }) !== null,
 		topUp: topUpCoverage(pool, items, now, judged)
@@ -671,68 +671,33 @@ export interface AnswerOutcome {
 }
 
 /**
- * Persists one answer: SRS card updates, the result log entry, and the pool's
- * serve stamp — one `recordAnswer`, so one transaction in the core: a crash
- * can no longer leave a review filed without its result. All database writes
- * for an answered challenge happen here, so components never import a
- * repository. What goes across is verdicts, never grades: the verdict → FSRS
- * grade mapping (wrong → Again, almost → Hard, correct → Good, each word of a
- * composite answer at its own gap's verdict) is the core's (`grade_of`).
+ * Persists one answer: the result log entry and the pool's serve stamp — one
+ * `recordAnswer`, so one transaction in the core. All database writes for an
+ * answered challenge happen here, so components never import a repository.
+ * Practice reads card memory and never writes it (`docs/cards.md`): no answer
+ * files a review.
  *
  * The stamp lands at *answer* time, not when the session was planned, and that
  * asymmetry is what makes an early quit self-cleaning: challenges the learner
  * never reached were never stamped, so they come back in the next plan for
- * free, with no leftover-queue bookkeeping to reconcile.
- *
- * **Match-pairs deliberately touches no SRS state.** A matching round is a
- * recognition drill built locally from words the learner already has; letting it
- * feed FSRS would inflate stability for items that were never actually recalled
- * (and would let a learner farm free reviews). It is logged, and
- * that is all. Its `itemIds` are still carried on the challenge for
- * traceability — we simply do not grade against them.
- *
- * Missing items are skipped rather than treated as an error: a challenge can
- * outlive its item if the learner reset their data mid-session.
- *
- * Returns the ids it actually filed a review for — the challenge's items minus
- * any that no longer exist. That set is what {@link applyOverturn} needs to know
- * *which* reviews it may supersede; the cards themselves it does not need,
- * because the rewind is the core's. Match-pairs returns an empty set.
+ * free. A locally built match round was never pooled, so it is logged and not
+ * stamped.
  */
-export async function applyResult(
-	challenge: Challenge,
-	outcome: AnswerOutcome
-): Promise<Set<string>> {
+export async function applyResult(challenge: Challenge, outcome: AnswerOutcome): Promise<void> {
 	const now = outcome.now ?? Date.now();
-	// Ephemeral match-pairs rounds review nothing and were never pooled: the
-	// core skips the stamp for a challenge its pool does not hold.
-	const reviews = challengeInfo(challenge.type).reviews;
-	const { reviewed } = await recordAnswer({
-		result: {
-			challengeId: challenge.id,
-			verdict: outcome.verdict,
-			answerGiven: outcome.answerGiven,
-			at: now,
-			...(outcome.shown === undefined ? {} : { shown: outcome.shown })
-		},
-		itemIds: reviews ? [...challenge.itemIds] : [],
-		...(reviews && outcome.itemVerdicts
-			? { itemVerdicts: outcome.itemVerdicts.map((item) => ({ ...item })) }
-			: {})
+	await recordAnswer({
+		challengeId: challenge.id,
+		verdict: outcome.verdict,
+		answerGiven: outcome.answerGiven,
+		at: now,
+		...(outcome.shown === undefined ? {} : { shown: outcome.shown })
 	});
-	return new Set(reviewed);
 }
 
-/** What an overturned answer needs to be undone exactly. */
+/** What an overturned answer needs. */
 export interface OverturnedAnswer {
-	/**
-	 * The answer's own instant — {@link AnswerOutcome.now}, which its reviews
-	 * and its result share. The superseding reviews land at it, and the
-	 * overturn names the result by it.
-	 */
+	/** The answer's own instant — {@link AnswerOutcome.now}; the overturn names the result by it. */
 	answeredAt: number;
-	/** What {@link applyResult} returned: the items it filed a review for. */
-	reviewed: ReadonlySet<string>;
 	/**
 	 * The per-gap verdicts of a composite answer; only the gaps graded wrong
 	 * are overturned. Absent for a one-verdict format, whose whole challenge
@@ -753,25 +718,14 @@ export function overturnedVerdict(
 }
 
 /**
- * Undoes an answer the escalation overturned — the learner was graded
- * `wrong`, disputed it, and the model agreed it should have counted (see
- * `escalate`'s `overturn`) — **exactly**: afterwards the store holds what an
- * answer accepted on the spot would have left, for FSRS and for the
- * difficulty model alike.
- *
- * - **FSRS.** Each wrong item's `Again` review is *superseded* by a `Good` at
- *   the answer's own instant (`replaceLast`), and the core refolds the card from the item's whole log — so it
- *   lands where a single `Good` would have, not where "failed, then recalled"
- *   would. A gap that was right keeps its review.
- * - **The difficulty model.** The answer is logged as overturned
- *   (`overturnResult`, a `resultOverturned` event naming it by challenge and
- *   `at`), and the replay reads it at {@link overturnedVerdict} — so the
- *   ratings move as for a success, not a miss. The
- *   result row itself keeps what was answered: it is history, and the review
- *   screens show it.
- *
- * Answers the verdict the answer now counts as. Match-pairs never reviews and
- * never reaches here; it is a no-op that answers `correct`.
+ * Re-verdicts an answer the escalation overturned — the learner was graded
+ * `wrong`, disputed it, and the model agreed it should have counted: the
+ * answer is logged as overturned (`overturnResult`, naming it by challenge
+ * and `at`), and the difficulty replay reads it at {@link overturnedVerdict},
+ * so the ratings move as for a success. Nothing else moves: practice files no
+ * review, so there is no card to rewind. The result row keeps what was
+ * answered. Answers the verdict the answer now counts as; a match round is a
+ * no-op that answers `correct`.
  */
 export async function applyOverturn(
 	challenge: Challenge,
@@ -779,17 +733,6 @@ export async function applyOverturn(
 ): Promise<Verdict> {
 	const verdict = overturnedVerdict(answer.itemVerdicts);
 	if (!challengeInfo(challenge.type).reviews) return verdict;
-
-	const verdictOf = new Map(answer.itemVerdicts?.map((item) => [item.itemId, item.verdict]));
-	for (const itemId of challenge.itemIds) {
-		if (!answer.reviewed.has(itemId)) continue;
-		if ((verdictOf.get(itemId) ?? 'wrong') !== 'wrong') continue;
-		await updateItemAfterReview(
-			itemId,
-			{ at: answer.answeredAt, grade: Grade.Good },
-			{ replaceLast: true }
-		);
-	}
 	await overturnResult({ challengeId: challenge.id, answeredAt: answer.answeredAt, verdict });
 	return verdict;
 }

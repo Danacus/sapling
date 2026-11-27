@@ -75,7 +75,7 @@ A sketch. Names and exact signatures are settled in the first slice; the shape i
 pub trait ChallengePlugin: 'static {
     /// The stored `type` tag. Stable forever.
     const TAG: &'static str;
-    /// Whether an answer files reviews (false for match pairs).
+    /// Whether an answer is practice about its words — counted towards match rounds, overturnable (false for match pairs).
     const REVIEWS: bool;
     /// Whether rows are pool rows written to the log (false for match pairs).
     const POOLED: bool;
@@ -240,7 +240,7 @@ The mapped type keeps today's gate: a type added in Rust fails `pnpm check` here
 4. The learner commits; the component calls `onanswer(answer)`.
 5. The session calls `grade(challenge, shown, answer)`, which is synchronous, and gets `Graded` plus `logged`, the `answerGiven` string.
 6. The session passes `graded` back to the component, which shows its locked state, and to the feedback banner, which reads `feedback` and no longer looks up a def.
-7. The session files the answer with `recordAnswer` (unchanged; `itemVerdicts` come from `Graded`).
+7. The session files the answer with `recordAnswer` — its result and serve stamp, never a card review (`docs/cards.md`).
 
 Escalation (`describeShown`) reads the served `screen` and passes it to the model call, so it no longer branches on type.
 

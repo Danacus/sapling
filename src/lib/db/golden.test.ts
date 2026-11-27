@@ -168,10 +168,7 @@ async function probe(backend: Backend, events: RawEvent[]): Promise<Record<strin
 	const ids = idsIn(events);
 	return canonical({
 		getProfile: await backend.getProfile(),
-		getAllItems: {
-			lean: byId(await backend.getAllItems()),
-			withRecentGrades: byId(await backend.getAllItems({ withRecentGrades: true }))
-		},
+		getAllItems: byId(await backend.getAllItems()),
 		getItem: await byKey(ids.items, (id) => backend.getItem(id)),
 		getPool: byId(await backend.getPool()),
 		poolSize: await backend.poolSize(),
@@ -185,6 +182,9 @@ async function probe(backend: Backend, events: RawEvent[]): Promise<Record<strin
 		missingObjects: await backend.missingObjects(),
 		getCharacters: await backend.getCharacters(),
 		writingSession: await backend.writingSession(),
+		getReviewSettings: await backend.getReviewSettings(),
+		reviewQueue: await backend.reviewQueue(),
+		reviewDecks: await backend.reviewDecks(),
 		clipsFor: await byKey(ids.terms, (term) => backend.clipsFor([term])),
 		getKnownTerms: [...(await backend.getKnownTerms())].sort(compare),
 		getConversations: await backend.getConversations(),

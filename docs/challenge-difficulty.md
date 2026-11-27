@@ -7,7 +7,8 @@ The model is `crates/sapling-challenges`' `ratings.rs`; serving is
 
 ## 1. The job
 
-FSRS decides which word comes up. Difficulty decides two things after that:
+The stream's list decides which word comes up (§10). Difficulty decides two
+things after that:
 
 - **Serving**: which of the word's challenges it gets, at which help level.
 - **Writing**: which kinds new challenges for upcoming words are written as.
@@ -33,9 +34,13 @@ chance = sigmoid(word − challenge − slope × (length − middle))
 ```
 
 - **The word side** is read off FSRS's stability, with no number per word:
-  `scale · ln(1 + stability) + base`, two ratings every word shares. FSRS
-  already holds a number per word, so words need no second system. A
-  challenge about several words uses their average.
+  `scale · ln(1 + stability) + base`, two ratings every word shares. The card
+  read is the one the kind exercises (`docs/cards.md`): each kind names its
+  template in its plugin's `type.json` (`template`, `read` unless said) —
+  typed translation exercises `recall`, every other kind `read` — and while
+  that card has no review the word is read off its `read` card. FSRS already
+  holds the number, so words need no second system. A challenge about several
+  words uses their average.
 - **The challenge side** is one rating per kind and help level ("cloze ·
   typed", "multiple choice · reading hidden"). Nothing is written per kind: a
   new kind starts where every other did.
@@ -93,7 +98,7 @@ and variety comes from it too.
 
 **Available** is one predicate: playable (not reported, every word still
 there), an active kind, answered fewer than three times, not shown this
-stream, and rested three days or the word is due. Fit never makes a challenge
+stream, and rested three days or the word was reviewed today. Fit never makes a challenge
 unavailable; it only orders them.
 
 **The roll is seeded per stream position**: the stream's seed plus the
@@ -128,7 +133,7 @@ length, `short + (long − short) / 2`.
 | `challengeMargin` | A kind and help level's margin at the start (its value starts at 0) | 1.5 |
 | `slopeStart` | Each kind's length slope's start and margin | 0.1, 0.1 |
 | `widen` | What a challenge rating's margin² widens by per day | 0.005 |
-| `newWordMemory` | The memory read for a word never reviewed, which FSRS has no curve for | 0.9 |
+| `newWordMemory` | The memory read for a card never reviewed, which FSRS has no curve for | 0.9 |
 
 ## 9. Storage and replay
 
@@ -136,18 +141,23 @@ length, `short + (long − short) / 2`.
 the help level; for an older event without it, replay reconstructs it once
 from the word's strength at the time.
 
-**An overturned answer counts as answered correctly right away.** When an
-escalation agrees a `wrong` answer should have counted, each wrong word's
-`Again` review is superseded by a `Good` at the answer's own instant, and a
-`resultOverturned` event names the answer by its challenge and `at` and says
-what it counts as: `correct`, or `almost` where a gap of a passage was
-almost. Replay reads the answer at that verdict, wherever the overturn sits
-in the log. The result row keeps what was answered.
+**Practice files no review.** An answer files its result and serve stamp;
+only Review and the writing screen grade cards. **An overturned answer counts
+as answered correctly right away, and nothing else moves.** When an
+escalation agrees a `wrong` answer should have counted, a `resultOverturned`
+event names the answer by its challenge and `at` and says what it counts as:
+`correct`, or `almost` where a gap of a passage was almost. Replay reads the
+answer at that verdict, wherever the overturn sits in the log. The result row
+keeps what was answered.
 
 **The ratings are derived data**, like FSRS card state: one row per rating in
 `difficultyParts` — its value, margin, starting margin, last answer and
 answer count. They are folded from the answers in `(at, id)` order, each
-word's stability read from its card at the answer. The newest answer is
+word's stability read from the exercised card as it stood just before the
+answer — the fold of that card's word-card reviews (`cardReviews`, legacy
+`read` reviews included) strictly earlier, in `(at, id)` order. A review or an
+undo older than the newest answer changes a memory, so it makes the fold
+replay. The newest answer is
 learned on the spot; anything that could change an answer already folded
 marks the fold dirty and the transaction replays every answer once.
 
@@ -159,8 +169,12 @@ replayed from the answers. The pool rows never change.
 
 Practice is one continuous stream that runs until the learner stops:
 
-- **Next challenge:** the head of the list — the most urgent word and its
-  pick (§6). While the head has nothing and a batch for it is on its way or
+- **The list:** only the words learnt in Review — a `read` card with a
+  review. The words this stream has served least come first (practice moves
+  no card, so this is what carries the stream on from a word it has used);
+  then words with any card reviewed today, most recent first; then the rest,
+  lowest `read` retrievability first; id breaks a tie.
+- **Next challenge:** the head of the list and its pick (§6). While the head has nothing and a batch for it is on its way or
   can be started, the screen waits for it. Only when no batch can help — it
   was asked for already, a batch failed or was cancelled, no key, no
   connection — is the head passed, for the first word further down the same
@@ -169,14 +183,15 @@ Practice is one continuous stream that runs until the learner stops:
   next few on the list that are short of stock. How many is the low-water
   mark, which covers the time a batch takes to come back at the learner's
   pace. One batch at a time.
-- **After the due words:** words not yet due, soonest first. New words arrive
-  only through `add_words`.
+- **New words** arrive only through `add_words`, and reach practice once
+  learnt in Review.
 - **Each word is asked for once:** the stream remembers the words it has
   asked a batch for until something of theirs is served. A batch that failed
   or was cancelled wrote nothing, so its words are given back.
 - **Offline or no key:** when no word in the list has anything and no batch
   can be written, the stream ends, says why, and offers to try again.
-- **Pacing:** a free match round after every few early-word challenges.
+- **Pacing:** a free match round after every few early-word challenges (a
+  word is early while its `read` strength is under 0.3).
 - **Stopping** is always clean; answers are recorded as they happen.
 
 ## 11. Calibrating

@@ -8,8 +8,8 @@
 //! (`sapling-challenges`' `replay.rs`), whatever order the events arrived in.
 //! The common case — this device's newest answer — is learned on the spot.
 //! Anything that could change an answer already folded marks the fold
-//! **dirty** instead: an answer older than the newest one folded, a review
-//! older than it (it changes a memory), a challenge or word arriving after
+//! **dirty** instead: an answer older than the newest one folded, a word-card
+//! review (or its undo) older than it (it changes a memory), a challenge or word arriving after
 //! answers that name it, a word deleted from under them, an overturn of an
 //! answer already in (`overturns`: the answer replays at the verdict it was
 //! overturned to, wherever it sits in the log). A dirty fold is
@@ -25,7 +25,9 @@ use sapling_challenges::replay::{
 use sapling_challenges::Challenge;
 use sapling_domain::types::{ChallengeResult, Verdict};
 
+use crate::cards::WORD_TEMPLATES;
 use crate::sql::{Param, Result, Row, Sql};
+use sapling_domain::cards::Template;
 
 fn placeholders(count: usize) -> String {
     vec!["?"; count].join(", ")
@@ -183,18 +185,26 @@ fn ratings_of(sql: &dyn Sql, keys: &[String]) -> Result<Vec<StoredRating>> {
     .collect()
 }
 
+/// Word-card reviews, as replay reads them; a template this build does not
+/// know is passed over.
 fn reviews_of(rows: &[Row]) -> Result<Vec<ReplayReview>> {
-    rows.iter()
-        .map(|row| {
-            Ok(ReplayReview {
-                item_id: row.text("itemId")?.to_owned(),
-                at: row.f64("at")?,
-                grade: row.f64("grade")?,
-                device: row.text("device")?.to_owned(),
-            })
-        })
-        .collect()
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let Some(template) = Template::from_name(row.text("template")?) else {
+            continue;
+        };
+        out.push(ReplayReview {
+            item_id: row.text("subject")?.to_owned(),
+            template,
+            at: row.f64("at")?,
+            grade: row.f64("grade")?,
+            id: row.text("id")?.to_owned(),
+        });
+    }
+    Ok(out)
 }
+
+const REVIEW_COLUMNS: &str = "id, template, subject, at, grade";
 
 fn verdict_of(text: &str) -> Option<Verdict> {
     serde_json::from_value(serde_json::Value::String(text.to_owned())).ok()
@@ -247,7 +257,8 @@ pub fn on_result(sql: &dyn Sql, id: &str, result: &ChallengeResult) -> Result<()
     )?;
     let reviews = sql.query(
         &format!(
-            "SELECT itemId, at, grade, device FROM reviews WHERE itemId IN ({})",
+            "SELECT {REVIEW_COLUMNS} FROM cardReviews
+             WHERE template IN {WORD_TEMPLATES} AND subject IN ({})",
             placeholders(ids.len())
         ),
         &params,
@@ -322,7 +333,10 @@ pub fn refold(sql: &dyn Sql) -> Result<()> {
             })
         })
         .collect::<Result<_>>()?;
-    let reviews = reviews_of(&sql.query("SELECT itemId, at, grade, device FROM reviews", &[])?)?;
+    let reviews = reviews_of(&sql.query(
+        &format!("SELECT {REVIEW_COLUMNS} FROM cardReviews WHERE template IN {WORD_TEMPLATES}"),
+        &[],
+    )?)?;
     let challenges = sql
         .query(
             "SELECT id, content FROM challenges

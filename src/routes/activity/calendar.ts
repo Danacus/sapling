@@ -89,7 +89,8 @@ export const STUDY_MODES: Record<StudySession['mode'], string> = {
 	practice: 'Practice',
 	textbook: 'Textbook',
 	words: 'Words added',
-	writing: 'Characters written'
+	writing: 'Characters written',
+	review: 'Review'
 };
 
 /** The study log of one local day: its hourly sessions, oldest first. */

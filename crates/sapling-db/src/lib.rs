@@ -16,6 +16,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod cards;
 pub mod clips;
 pub mod core;
 pub mod learned;
@@ -24,5 +25,5 @@ pub mod schema;
 pub mod sql;
 pub mod writing;
 
-pub use crate::core::{AnswerFiled, AnswerRecord, Clip, Core, ReviewOutcome};
+pub use crate::core::{Clip, Core};
 pub use crate::sql::{Error, Param, Result, Row, Sql, SqlValue};

@@ -1,15 +1,11 @@
-//! `recordAnswer` files an answered challenge in one transaction, and what it
-//! files is exactly what the three calls it replaced wrote — a review per word
-//! (`reviewItem`), the result (`addResult`) and the serve stamp
-//! (`recordServe`) — so the log format does not move: the same events, the
-//! same payloads, the same order, the same read tables after.
+//! `recordAnswer` files an answered challenge in one transaction: the result
+//! and the serve stamp, and never a review — practice reads card memory and
+//! does not write it (`docs/cards.md`).
 
 use std::cell::Cell;
 use std::rc::Rc;
 
-use sapling_challenges::grade::GapVerdict;
-use sapling_db::core::grade_of;
-use sapling_db::{AnswerRecord, Core};
+use sapling_db::Core;
 use sapling_domain::events::{ItemAdded, Payload};
 use sapling_domain::types::{ChallengeResult, ItemKind, Verdict};
 use sapling_domain::Utc;
@@ -87,123 +83,25 @@ fn written(core: &Core, skip: usize) -> Vec<(String, Value)> {
 const SEED_EVENTS: usize = 3;
 
 #[test]
-fn an_answer_is_the_events_the_three_calls_wrote() {
-    let one = seeded();
-    let filed = one
-        .record_answer(&AnswerRecord {
-            result: result("c1", Verdict::Wrong),
-            item_ids: vec!["i1".into(), "i2".into()],
-            item_verdicts: Some(vec![
-                GapVerdict {
-                    item_id: "i1".into(),
-                    verdict: Verdict::Correct,
-                },
-                GapVerdict {
-                    item_id: "i2".into(),
-                    verdict: Verdict::Wrong,
-                },
-            ]),
-        })
+fn an_answer_files_its_result_and_stamp_and_no_review() {
+    let core = seeded();
+    let before = core.get_item("i1").unwrap().unwrap().cards;
+    core.record_answer(&result("c1", Verdict::Wrong))
         .expect("filed");
-    assert_eq!(filed.reviewed, ["i1", "i2"]);
-
-    let three = seeded();
-    three
-        .review_item("i1", ANSWERED, grade_of(Verdict::Correct), false)
-        .expect("review");
-    three
-        .review_item("i2", ANSWERED, grade_of(Verdict::Wrong), false)
-        .expect("review");
-    three
-        .add_result(&result("c1", Verdict::Wrong))
-        .expect("result");
-    three.record_serve("c1", Some(ANSWERED)).expect("serve");
-
-    assert_eq!(written(&one, SEED_EVENTS), written(&three, SEED_EVENTS));
-    let kinds: Vec<String> = written(&one, SEED_EVENTS)
+    let kinds: Vec<String> = written(&core, SEED_EVENTS)
         .into_iter()
         .map(|(kind, _)| kind)
         .collect();
-    assert_eq!(
-        kinds,
-        [
-            "itemReviewed",
-            "itemReviewed",
-            "resultLogged",
-            "challengeServed"
-        ]
-    );
-    // And the read tables agree: the cards, the result, the stamp, the
-    // ratings the answer taught.
-    for id in ["i1", "i2"] {
-        let (a, b) = (
-            one.get_item(id).unwrap().unwrap(),
-            three.get_item(id).unwrap().unwrap(),
-        );
-        assert_eq!(a.fsrs_card, b.fsrs_card);
-    }
-    assert_eq!(one.get_ratings().unwrap(), three.get_ratings().unwrap());
-    assert_eq!(
-        one.recent_results(5).unwrap(),
-        three.recent_results(5).unwrap()
-    );
-    assert_eq!(one.get_pool().unwrap(), three.get_pool().unwrap());
+    assert_eq!(kinds, ["resultLogged", "challengeServed"]);
+    assert_eq!(core.get_item("i1").unwrap().unwrap().cards, before);
+    assert_eq!(core.recent_results(5).unwrap().len(), 1);
 }
 
 #[test]
-fn every_verdict_files_its_grade_and_none_files_easy() {
-    assert_eq!(grade_of(Verdict::Wrong), 1.0);
-    assert_eq!(grade_of(Verdict::Almost), 2.0);
-    assert_eq!(grade_of(Verdict::Correct), 3.0);
-}
-
-#[test]
-fn a_word_without_its_own_verdict_takes_the_answers() {
+fn an_unpooled_round_is_logged_without_a_stamp() {
     let core = seeded();
-    core.record_answer(&AnswerRecord {
-        result: result("c1", Verdict::Almost),
-        item_ids: vec!["i1".into(), "i2".into()],
-        item_verdicts: None,
-    })
-    .expect("filed");
-    let grades: Vec<Value> = written(&core, SEED_EVENTS)
-        .into_iter()
-        .filter(|(kind, _)| kind == "itemReviewed")
-        .map(|(_, payload)| payload["grade"].clone())
-        .collect();
-    assert_eq!(grades, [json!(2.0), json!(2.0)]);
-}
-
-#[test]
-fn a_gone_word_and_an_unpooled_round_are_skipped_not_failed() {
-    let core = seeded();
-    core.delete_item("i2").expect("delete");
-    let filed = core
-        .record_answer(&AnswerRecord {
-            result: result("round-1", Verdict::Correct),
-            item_ids: vec!["i1".into(), "i2".into()],
-            item_verdicts: None,
-        })
+    core.record_answer(&result("round-2", Verdict::Correct))
         .expect("filed");
-    assert_eq!(filed.reviewed, ["i1"]);
-    let kinds: Vec<String> = written(&core, SEED_EVENTS + 1)
-        .into_iter()
-        .map(|(kind, _)| kind)
-        .collect();
-    assert_eq!(kinds, ["itemReviewed", "resultLogged"]);
-}
-
-#[test]
-fn a_match_round_reviews_nothing_and_is_still_logged() {
-    let core = seeded();
-    let filed = core
-        .record_answer(&AnswerRecord {
-            result: result("round-2", Verdict::Correct),
-            item_ids: Vec::new(),
-            item_verdicts: None,
-        })
-        .expect("filed");
-    assert!(filed.reviewed.is_empty());
     let kinds: Vec<String> = written(&core, SEED_EVENTS)
         .into_iter()
         .map(|(kind, _)| kind)

@@ -1,0 +1,51 @@
+import { describe, expect, it } from 'vitest';
+
+import type { QueuedCard } from '$lib/types';
+
+import { durationOf, formatInterval, gradeForKey, nextCard } from './review';
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
+function queued(card: string): QueuedCard {
+	return {
+		card,
+		template: 'read',
+		queue: 'new',
+		item: { id: card, kind: 'vocab', term: 't', meaning: 'm', introducedAt: 0 },
+		front: ['term'],
+		back: ['meaning'],
+		intervals: [MINUTE, 6 * MINUTE, 10 * MINUTE, 3 * DAY]
+	};
+}
+
+describe('the review screen', () => {
+	it('maps keys 1–4 to Again to Easy and nothing else', () => {
+		expect([1, 2, 3, 4].map((n) => gradeForKey(String(n)))).toEqual([1, 2, 3, 4]);
+		expect(gradeForKey('5')).toBeUndefined();
+		expect(gradeForKey(' ')).toBeUndefined();
+	});
+
+	it('shows a card put back by an undo before the queue, and skips what this session skipped', () => {
+		const queue = [queued('listen:a'), queued('read:b')];
+		expect(nextCard(queue, new Set())?.card).toBe('listen:a');
+		expect(nextCard(queue, new Set(['listen:a']))?.card).toBe('read:b');
+		expect(nextCard(queue, new Set(), queued('read:z'))?.card).toBe('read:z');
+		expect(nextCard([], new Set())).toBeUndefined();
+	});
+
+	it('says an interval the way a grade button does', () => {
+		expect(formatInterval(0, 0)).toBe('<1m');
+		expect(formatInterval(10 * MINUTE, 0)).toBe('10m');
+		expect(formatInterval(5 * 60 * MINUTE, 0)).toBe('5h');
+		expect(formatInterval(3 * DAY, 0)).toBe('3d');
+		expect(formatInterval(70 * DAY, 0)).toBe('2mo');
+		expect(formatInterval(400 * DAY, 0)).toBe('1.1y');
+	});
+
+	it('caps a review at a minute', () => {
+		expect(durationOf(0, 5_000)).toBe(5_000);
+		expect(durationOf(0, 5 * MINUTE)).toBe(MINUTE);
+		expect(durationOf(10, 0)).toBe(0);
+	});
+});

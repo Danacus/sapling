@@ -34,7 +34,7 @@ import {
 	recordServe,
 	saveProfile,
 	setActiveProfile,
-	updateItemAfterReview,
+	reviewCard,
 	upsertItems,
 	type ExportEnvelope
 } from '$lib/db';
@@ -74,11 +74,7 @@ function item(id: string, term: string, introducedAt: number): KnowledgeItem {
 		kind: 'vocab',
 		term,
 		meaning: 'book',
-		introducedAt,
-		// Ignored on the way in: the core folds the card from `introducedAt` and
-		// the review log. Nothing on this side of the boundary can compute one.
-		fsrsCard: null,
-		history: []
+		introducedAt
 	};
 }
 
@@ -95,7 +91,7 @@ const text: ReadingText = {
 async function seedOneOfEach(): Promise<void> {
 	await saveProfile(profile);
 	await upsertItems([item('i1', '书', 1000), item('i2', '旧', 1500)]);
-	await updateItemAfterReview('i1', { at: 2000, grade: 3 });
+	await reviewCard('read:i1', 3, 2000);
 	await deleteItem('i2');
 	await addToPool([challenge], 3000);
 	await recordServe('c1', 4000);
@@ -126,12 +122,12 @@ describe('export', () => {
 		expect(envelope.version).toBe(4);
 		expect(EXPORT_VERSION).toBe(4);
 		expect(envelope.events.map((event) => event.type).sort()).toEqual([
+			'cardReviewed',
 			'challengeAdded',
 			'challengeServed',
 			'itemAdded',
 			'itemAdded',
 			'itemDeleted',
-			'itemReviewed',
 			'profileUpdated',
 			'resultLogged',
 			'textAdded',
@@ -365,9 +361,9 @@ describe('export v4: content objects', () => {
 
 describe('legacy import', () => {
 	it('accepts a v2 envelope written by the old Dexie build', async () => {
-		// The old build stored a card alongside history. The new one folds the card
-		// from the reviews, so the stored one is ignored rather than trusted — this
-		// one is nonsense, and what comes back is the fold of `history`.
+		// The old build stored a card alongside history. Memory lives in cards now:
+		// the stored card is ignored — this one is nonsense — and `history`
+		// arrives as legacy `read` reviews, each at its own moment.
 		const nonsense = { due: 1000, stability: 999, difficulty: 9, reps: 42, state: 2 };
 		const legacy = JSON.stringify({
 			version: 2,
@@ -389,16 +385,7 @@ describe('legacy import', () => {
 		await importData(legacy);
 
 		const restored = await getItem('i1');
-		expect(restored?.history.map((entry) => [entry.at, entry.grade])).toEqual([[2000, 3]]);
-		expect(restored).toMatchObject({ reviewCount: 1, correctCount: 1 });
-
-		// The same word and the same one review, arriving the ordinary way. The
-		// expectation comes from the store because that is the only place an FSRS
-		// card is ever computed.
-		setBackendForTesting(await makeTestBackend());
-		await upsertItems([item('i1', '书', 1000)]);
-		await updateItemAfterReview('i1', { at: 2000, grade: 3 });
-		expect(restored?.fsrsCard).toEqual((await getItem('i1'))?.fsrsCard);
+		expect(restored?.cards?.read).toMatchObject({ reviews: 1, lastReview: 2000 });
 	});
 
 	it('replaces existing items rather than merging into them', async () => {

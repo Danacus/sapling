@@ -3,77 +3,63 @@
  * ledger page (`src/routes/words`). Everything here is pure and takes `now`
  * explicitly — the same discipline as `$lib/srs` — so the page can compute a
  * fresh view on every render without smuggling a clock into the model.
- */
-
-import type { KnowledgeItem } from '$lib/types';
-import {
-	CardState,
-	Grade,
-	isDue,
-	retrievabilityOf,
-	strengthOf,
-	type FsrsCardState
-} from '$lib/srs';
-
-/**
- * One word with everything the ledger shows about it, derived once per render.
  *
- * This is the one screen that opens the stored card: `stability`, `difficulty`,
- * `lapses` and `reps` are columns here and nowhere else in the app. The three
- * numbers that need the model rather than the record — `due`, `strength`,
- * `retrievability` — come off `item.srs`, computed by the core when the row was
- * read, so this page shows the schedule as of its last fetch.
+ * A row is one word seen through one of its cards (`docs/cards.md`): filters
+ * and sorts work per template, `read` by default. Every number comes off the
+ * card memory the core attached when the row was read.
  */
+
+import type { CardMemory, CardState, KnowledgeItem, Template } from '$lib/types';
+import { isCardDue } from '$lib/srs';
+
+export type WordTemplate = Exclude<Template, 'write'>;
+
+/** The word templates, in the order the ledger shows them side by side. */
+export const WORD_TEMPLATES: readonly WordTemplate[] = ['read', 'recall', 'listen'];
+
+/** What a card that does not exist yet reads as: new, unreviewed. */
+const NO_CARD: CardMemory = {
+	state: 'new',
+	retrievability: 0,
+	stability: 0,
+	strength: 0,
+	reviews: 0,
+	lapses: 0,
+	status: 'auto',
+	entered: false,
+	leech: false
+};
+
+/** One word through one of its cards, derived once per render. */
 export interface WordRow {
 	item: KnowledgeItem;
-	card: FsrsCardState;
-	state: CardState;
+	template: WordTemplate;
+	card: CardMemory;
 	due: boolean;
-	strength: number;
-	retrievability: number;
-	/** Fraction of reviews graded Good or better; `null` when never reviewed. */
-	accuracy: number | null;
-	lastReviewAt: number | null;
 }
 
-export function toWordRow(item: KnowledgeItem, now: number): WordRow {
-	const card = item.fsrsCard as FsrsCardState;
-
-	// Counters, not the history: the ledger renders every word the learner has,
-	// and `getAllItems` deliberately does not carry their review entries.
-	const reviews = item.reviewCount ?? item.history.length;
-	const correct =
-		item.correctCount ?? item.history.filter((entry) => entry.grade >= Grade.Good).length;
-	const accuracy = reviews === 0 ? null : correct / reviews;
-
-	return {
-		item,
-		card,
-		// The wire says `number`; the core's card machine only ever writes one of the four.
-		state: card.state as CardState,
-		due: isDue(item, now),
-		strength: strengthOf(item),
-		retrievability: retrievabilityOf(item),
-		accuracy,
-		lastReviewAt: card.last_review
-	};
+export function toWordRow(
+	item: KnowledgeItem,
+	now: number,
+	template: WordTemplate = 'read'
+): WordRow {
+	const card = item.cards?.[template] ?? NO_CARD;
+	return { item, template, card, due: isCardDue(card, now) };
 }
 
 export type SortKey =
 	| 'strength'
 	| 'due'
 	| 'stability'
-	| 'difficulty'
 	| 'retrievability'
 	| 'lapses'
-	| 'reps'
-	| 'accuracy'
+	| 'reviews'
 	| 'introduced'
 	| 'alpha';
 
 export type SortDir = 'asc' | 'desc';
 
-export type StateFilter = 'all' | 'due' | CardState;
+export type StateFilter = 'all' | 'due' | 'leech' | 'suspended' | CardState;
 
 export interface WordQuery {
 	search: string;
@@ -82,43 +68,35 @@ export interface WordQuery {
 	filter: StateFilter;
 }
 
-/** The metric a sort key pulls out of a row; `null` only ever occurs for `accuracy`. */
+/** The metric a sort key pulls out of a row; `null` for a card never due. */
 function sortValue(row: WordRow, key: SortKey): number | null {
 	switch (key) {
 		case 'strength':
-			return row.strength;
+			return row.card.strength;
 		case 'due':
-			return row.card.due;
+			return row.card.due ?? null;
 		case 'stability':
 			return row.card.stability;
-		case 'difficulty':
-			return row.card.difficulty;
 		case 'retrievability':
-			return row.retrievability;
+			return row.card.retrievability;
 		case 'lapses':
 			return row.card.lapses;
-		case 'reps':
-			return row.card.reps;
-		case 'accuracy':
-			return row.accuracy;
+		case 'reviews':
+			return row.card.reviews;
 		case 'introduced':
 			return row.item.introducedAt;
 		case 'alpha':
-			// alpha compares by term text, not a number; handled directly in the
-			// comparator below rather than shoehorned through this numeric slot.
 			return null;
 	}
 }
 
 /**
- * Builds the total-order comparator for one query: primary key per `sort`
- * (nulls — only possible for `accuracy`, a word never reviewed — always sort
- * last, regardless of `dir`), then term, then id, so ties never reorder
- * between renders.
+ * The total-order comparator for one query: primary key per `sort` (nulls
+ * always last, regardless of `dir`), then term, then id, so ties never
+ * reorder between renders.
  */
 function compareRows(query: WordQuery): (a: WordRow, b: WordRow) => number {
 	const sign = query.dir === 'asc' ? 1 : -1;
-
 	return (a, b) => {
 		if (query.sort === 'alpha') {
 			const byTerm = a.item.term.localeCompare(b.item.term) * sign;
@@ -136,7 +114,6 @@ function compareRows(query: WordQuery): (a: WordRow, b: WordRow) => number {
 				return (av - bv) * sign;
 			}
 		}
-
 		const byTerm = a.item.term.localeCompare(b.item.term);
 		if (byTerm !== 0) return byTerm;
 		return a.item.id.localeCompare(b.item.id);
@@ -144,9 +121,18 @@ function compareRows(query: WordQuery): (a: WordRow, b: WordRow) => number {
 }
 
 function matchesFilter(row: WordRow, filter: StateFilter): boolean {
-	if (filter === 'all') return true;
-	if (filter === 'due') return row.due;
-	return row.state === filter;
+	switch (filter) {
+		case 'all':
+			return true;
+		case 'due':
+			return row.due;
+		case 'leech':
+			return row.card.leech;
+		case 'suspended':
+			return row.card.status === 'suspended';
+		default:
+			return row.card.state === filter;
+	}
 }
 
 function matchesSearch(row: WordRow, needle: string): boolean {
@@ -156,17 +142,9 @@ function matchesSearch(row: WordRow, needle: string): boolean {
 	return haystack.includes(needle);
 }
 
-/**
- * Filter + search + sort over rows that have already been derived.
- *
- * Split from {@link queryWords} because the page needs the *unfiltered* rows
- * anyway for its summary tiles, and `toWordRow` folds the counters and the
- * accuracy per word — deriving them once for the tiles and again for the table
- * meant doing that work twice over the whole collection on every render.
- */
+/** Filter + search + sort over rows that have already been derived. */
 export function filterWords(rows: WordRow[], query: WordQuery): WordRow[] {
 	const needle = query.search.trim().toLowerCase();
-
 	return rows
 		.filter((row) => matchesFilter(row, query.filter))
 		.filter((row) => matchesSearch(row, needle))
@@ -174,19 +152,31 @@ export function filterWords(rows: WordRow[], query: WordQuery): WordRow[] {
 }
 
 /** Derive + filter + search + sort, for callers that have no rows in hand. */
-export function queryWords(items: KnowledgeItem[], query: WordQuery, now: number): WordRow[] {
+export function queryWords(
+	items: KnowledgeItem[],
+	query: WordQuery,
+	now: number,
+	template: WordTemplate = 'read'
+): WordRow[] {
 	return filterWords(
-		items.map((item) => toWordRow(item, now)),
+		items.map((item) => toWordRow(item, now, template)),
 		query
 	);
 }
 
-/** UI names for the four FSRS card states. */
+/** UI names for the four card states. */
 export const STATE_LABELS: Record<CardState, string> = {
-	[CardState.New]: 'New',
-	[CardState.Learning]: 'Learning',
-	[CardState.Review]: 'Review',
-	[CardState.Relearning]: 'Relearning'
+	new: 'New',
+	learning: 'Learning',
+	review: 'Review',
+	relearning: 'Relearning'
+};
+
+/** UI names for the word templates. */
+export const TEMPLATE_LABELS: Record<WordTemplate, string> = {
+	read: 'Read',
+	recall: 'Recall',
+	listen: 'Listen'
 };
 
 const MINUTE = 60 * 1000;

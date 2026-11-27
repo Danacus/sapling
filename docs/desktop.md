@@ -90,7 +90,7 @@ with `synchronous=NORMAL` beside it, so a commit does not fsync the WAL; an
 application crash still loses nothing, a power cut or kernel panic can lose the
 last transaction, which is one answered challenge) and `device-id`, one UUID v4
 minted on first run. The device id is a *file* and
-not a row because it is half of a review's identity and has to survive
+not a row because it is the device in every event's envelope (and half of a legacy review's identity) and has to survive
 `resetData`, which empties the database including `meta`. WebKit puts its own
 caches and local storage in the same directory, which is also where the API key
 and prefs end up — they are `localStorage` on both hosts, never in the store.

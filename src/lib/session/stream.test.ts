@@ -8,12 +8,25 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { addToPool, getRatings, recentResults, saveProfile, upsertItems } from '$lib/db';
+import {
+	addToPool,
+	getRatings,
+	recentResults,
+	reviewCard,
+	saveProfile,
+	upsertItems
+} from '$lib/db';
 import { setBackendForTesting } from '$lib/db/backend';
 import { makeTestBackend } from '$lib/db/backend.testing';
 import type { Challenge, KnowledgeItem, Profile } from '$lib/types';
 import { applyResult } from './engine';
 import { PracticeStream } from './stream';
+
+/** Adds words and learns each in Review, once: practice serves no other. */
+async function learn(items: KnowledgeItem[], grade = 3): Promise<void> {
+	await upsertItems(items);
+	for (const item of items) await reviewCard(`read:${item.id}`, grade, 0);
+}
 
 const NOW = 1_700_000_000_000;
 const DAY = 24 * 60 * 60 * 1000;
@@ -33,9 +46,7 @@ function word(id: string): KnowledgeItem {
 		kind: 'vocab',
 		term: `term-${id}`,
 		meaning: `meaning-${id}`,
-		introducedAt: NOW - 10 * DAY,
-		fsrsCard: null,
-		history: []
+		introducedAt: NOW - 10 * DAY
 	};
 }
 
@@ -67,7 +78,7 @@ beforeEach(async () => {
 
 describe('PracticeStream', () => {
 	it('picks against the store, never shows a challenge twice, and learns as it goes', async () => {
-		await upsertItems([word('a'), word('b')]);
+		await learn([word('a'), word('b')]);
 		await addToPool([recognition('ca', 'a'), recognition('cb', 'b'), recognition('ca2', 'a')], NOW);
 		const stream = new PracticeStream({ clock: ticking(), device });
 
@@ -95,11 +106,12 @@ describe('PracticeStream', () => {
 	});
 
 	it('puts a match round after every fourth early-word challenge, only with one to follow', async () => {
-		// Unanswered in the store, so every word stays new and `w0` stays first.
+		// Learnt with an Again, every word stays early: practice moves no card.
+		// Two rows each, so the stream walks all three twice.
 		const words = Array.from({ length: 3 }, (_, i) => word(`w${i}`));
-		await upsertItems(words);
+		await learn(words, 1);
 		await addToPool(
-			Array.from({ length: 6 }, (_, i) => recognition(`c${i}`, 'w0')),
+			Array.from({ length: 6 }, (_, i) => recognition(`c${i}`, `w${i % 3}`)),
 			NOW
 		);
 		const stream = new PracticeStream({ clock: ticking(), device, seed: 1 });
@@ -123,7 +135,7 @@ describe('PracticeStream', () => {
 	});
 
 	it('waits on its most urgent word, and claims a refill for it once', async () => {
-		await upsertItems([word('a'), word('b')]);
+		await learn([word('a'), word('b')]);
 		await addToPool([recognition('ca', 'a')], NOW);
 		const stream = new PracticeStream({ clock: ticking(), device });
 
@@ -147,7 +159,7 @@ describe('PracticeStream', () => {
 	});
 
 	it('rolls each stream position once: the same seed until a pick is served', async () => {
-		await upsertItems([word('a')]);
+		await learn([word('a')]);
 		await addToPool([recognition('c1', 'a'), recognition('c2', 'a')], NOW);
 		const twin = () => new PracticeStream({ clock: ticking(), device, seed: 7 });
 		const [one, other] = [twin(), twin()];
@@ -160,7 +172,7 @@ describe('PracticeStream', () => {
 	});
 
 	it('asks for a word once while it is short of stock, until a retry', async () => {
-		await upsertItems([word('b')]);
+		await learn([word('b')]);
 		const stream = new PracticeStream({ clock: ticking(), device });
 		expect(await stream.refill()).not.toBeNull();
 		// One row came back: short of stock, but asked for already.
@@ -186,7 +198,7 @@ describe('PracticeStream', () => {
 	});
 
 	it('gives a failed refill’s words back, so they can be asked for again', async () => {
-		await upsertItems([word('b')]);
+		await learn([word('b')]);
 		const stream = new PracticeStream({ clock: ticking(), device });
 		const claim = await stream.refill();
 		expect(claim?.words).toEqual(['b']);
@@ -197,7 +209,7 @@ describe('PracticeStream', () => {
 	});
 
 	it('passes a head no batch can help for the next word with something, and only then', async () => {
-		await upsertItems([word('a'), word('b'), word('c')]);
+		await learn([word('a'), word('b'), word('c')]);
 		await addToPool([recognition('cc', 'c')], NOW);
 		const stream = new PracticeStream({ clock: ticking(), device });
 

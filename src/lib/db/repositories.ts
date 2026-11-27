@@ -44,12 +44,15 @@ export const getAllItems = forward('getAllItems');
 export const getItem = forward('getItem');
 export const upsertItems = forward('upsertItems');
 export const deleteItem = forward('deleteItem');
-/**
- * Folds a review into an item — {@link Backend.reviewItem} under the name its
- * callers use. A review is `{at, grade}`; a caller that wants the resulting
- * card reads it off the answer.
- */
-export const updateItemAfterReview = forward('reviewItem');
+
+/** Grades one word card; only the Review tab calls it. {@link Backend.reviewCard}. */
+export const reviewCard = forward('reviewCard');
+export const undoCardReview = forward('undoCardReview');
+export const setCardStatus = forward('setCardStatus');
+export const getReviewSettings = forward('getReviewSettings');
+export const setReviewSettings = forward('setReviewSettings');
+export const reviewQueue = forward('reviewQueue');
+export const reviewDecks = forward('reviewDecks');
 
 export const addToPool = forward('addToPool');
 export const getPool = forward('getPool');
@@ -59,8 +62,8 @@ export const reportChallenge = forward('reportChallenge');
 export const getChallengesByIds = forward('getChallengesByIds');
 
 /**
- * Files one answered challenge whole — its reviews, its result, its serve
- * stamp — in one transaction; {@link Backend.recordAnswer}.
+ * Files one answered challenge — its result and its serve stamp — in one
+ * transaction; {@link Backend.recordAnswer}. Never a review.
  */
 export const recordAnswer = forward('recordAnswer');
 export const addResult = forward('addResult');
@@ -95,8 +98,8 @@ export const importSource = forward('importSource');
 /** A recording's subtitles from speech and the screen, as SRT; {@link Backend.mergeTranscript}. */
 export const mergeTranscript = forward('mergeTranscript');
 
-/** Files one written character; {@link Backend.recordCharacterPractice}. Never a word's review. */
-export const recordCharacterPractice = forward('recordCharacterPractice');
+/** Files one written character as a `write` card review; {@link Backend.recordWriting}. */
+export const recordWriting = forward('recordWriting');
 export const getCharacters = forward('getCharacters');
 /** The characters to write now; {@link Backend.writingSession}. */
 export const writingSession = forward('writingSession');

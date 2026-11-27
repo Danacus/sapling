@@ -3,10 +3,11 @@
 //! The envelope `id` is the set-union key — an id already in `events` is never
 //! materialised twice — so no payload carries an id of its own. `at` is when
 //! the learner did the thing, and doubles as the last-write-wins input for the
-//! four overwrites (`profileUpdated`, `wordMarked`, `textRevised`,
-//! `textMediaSet`), the per-field fold of `itemUpdated` and the per-character
-//! fold of `characterPracticed`; every other rule is order-independent by
-//! construction.
+//! overwrites (`profileUpdated`, `wordMarked`, `textRevised`, `textMediaSet`,
+//! `cardStatusSet`, `reviewSettingsSet`), the per-field fold of `itemUpdated`
+//! and the per-card fold of its reviews (`cardReviewed`, and the legacy
+//! `itemReviewed` and `characterPracticed`, `docs/cards.md`); every other rule
+//! is order-independent by construction.
 //!
 //! A text's body is content, not a fact: a new `textAdded` names it by hash
 //! (`content`, an object — `objects.rs`) rather than carrying it, and
@@ -38,6 +39,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
+use crate::cards::write::Written;
+use crate::cards::{CardId, CardStatus, ReviewSettings, Template};
 use crate::objects::is_object_hash;
 use crate::types::{
     absent_or, valid_media, ChallengeResult, Conversation, ConversationExchange, ItemKind, Profile,
@@ -73,10 +76,14 @@ pub enum EventType {
     TextbookDeleted,
     TextMediaSet,
     CharacterPracticed,
+    CardReviewed,
+    CardReviewUndone,
+    CardStatusSet,
+    ReviewSettingsSet,
 }
 
 impl EventType {
-    pub const ALL: [EventType; 24] = [
+    pub const ALL: [EventType; 28] = [
         EventType::ItemAdded,
         EventType::ItemReviewed,
         EventType::ReviewAmended,
@@ -101,6 +108,10 @@ impl EventType {
         EventType::TextbookDeleted,
         EventType::TextMediaSet,
         EventType::CharacterPracticed,
+        EventType::CardReviewed,
+        EventType::CardReviewUndone,
+        EventType::CardStatusSet,
+        EventType::ReviewSettingsSet,
     ];
 
     /// The wire name — the `type` column.
@@ -130,6 +141,10 @@ impl EventType {
             EventType::TextbookDeleted => "textbookDeleted",
             EventType::TextMediaSet => "textMediaSet",
             EventType::CharacterPracticed => "characterPracticed",
+            EventType::CardReviewed => "cardReviewed",
+            EventType::CardReviewUndone => "cardReviewUndone",
+            EventType::CardStatusSet => "cardStatusSet",
+            EventType::ReviewSettingsSet => "reviewSettingsSet",
         }
     }
 
@@ -169,7 +184,8 @@ pub struct ItemAdded {
     pub introduced_at: f64,
 }
 
-/// One review. Identity is `(itemId, at, device)`.
+/// A legacy review: no device writes one any more. It folds as a `read` card
+/// review marked legacy (`docs/cards.md`). Identity is `(itemId, at, device)`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "ItemReviewedPayload")]
 #[serde(rename_all = "camelCase")]
@@ -180,7 +196,8 @@ pub struct ItemReviewed {
     pub grade: f64,
 }
 
-/// A re-grade. `replaces` names the `at` of the review it displaced.
+/// A legacy re-grade, no longer written: it replaces the `itemReviewed` whose
+/// `at` `replaces` names. `replaces` names the `at` of the review it displaced.
 ///
 /// The same fields as `ItemReviewed`, and so the same identity.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -549,7 +566,8 @@ pub struct Studied {
     pub ms: f64,
 }
 
-/// One character written in the writing module: the level it was shown at,
+/// Legacy, no longer written: folds as a `write` card review graded from its
+/// facts (`cardReviewed` carries them now). One character written: the level it was shown at,
 /// the strokes missed, whether a hint (or the answer) was shown, and the word
 /// it was asked inside. The character's own card and level are folded from
 /// these in `(at, event id)` order; nothing about a word reads them. A
@@ -571,6 +589,114 @@ impl CharacterPracticed {
     pub fn is_valid(&self) -> bool {
         single_han(&self.character).is_some() && self.level < WRITING_LEVELS
     }
+}
+
+/// One graded review of one card (`docs/cards.md`). `durationMs` is from the
+/// front shown to the grade, capped at a minute. A `write` card adds the
+/// writer's facts, from which its grade was computed; `legacy` marks a review
+/// imported from an old export's history, which parameter fitting skips.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(rename = "CardReviewedPayload")]
+#[serde(rename_all = "camelCase")]
+pub struct CardReviewed {
+    pub card: String,
+    pub grade: f64,
+    pub duration_ms: f64,
+    #[serde(
+        default,
+        deserialize_with = "absent_or",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[ts(optional)]
+    pub legacy: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "absent_or",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[ts(optional)]
+    pub level: Option<u8>,
+    #[serde(
+        default,
+        deserialize_with = "absent_or",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[ts(optional)]
+    pub mistakes: Option<u32>,
+    #[serde(
+        default,
+        deserialize_with = "absent_or",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[ts(optional)]
+    pub hinted: Option<bool>,
+    #[serde(
+        default,
+        deserialize_with = "absent_or",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[ts(optional)]
+    pub item_id: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "absent_or",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[ts(optional)]
+    pub word: Option<String>,
+}
+
+impl CardReviewed {
+    pub fn card_id(&self) -> Option<CardId> {
+        CardId::parse(&self.card)
+    }
+
+    /// A `write` review's facts, all of them, or `None`.
+    pub fn written(&self) -> Option<Written> {
+        Some(Written {
+            level: self.level?,
+            mistakes: self.mistakes?,
+            hinted: self.hinted?,
+        })
+    }
+
+    /// A known card, a grade 1–4, a finite duration, and for `write` every
+    /// fact with the level on the ladder.
+    pub fn is_valid(&self) -> bool {
+        let Some(card) = self.card_id() else {
+            return false;
+        };
+        let facts = match card.template {
+            Template::Write => {
+                self.item_id.is_some()
+                    && self.word.is_some()
+                    && self.written().is_some_and(|w| w.level < WRITING_LEVELS)
+            }
+            _ => true,
+        };
+        [1.0, 2.0, 3.0, 4.0].contains(&self.grade)
+            && self.duration_ms.is_finite()
+            && self.duration_ms >= 0.0
+            && facts
+    }
+}
+
+/// Takes one `cardReviewed` out of its card's fold, whenever either arrives.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(rename = "CardReviewUndonePayload")]
+#[serde(rename_all = "camelCase")]
+pub struct CardReviewUndone {
+    /// The `cardReviewed`'s event id.
+    pub review_id: String,
+}
+
+/// A card's status; last writer wins by `(at, device, event id)`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[ts(rename = "CardStatusSetPayload")]
+#[serde(rename_all = "camelCase")]
+pub struct CardStatusSet {
+    pub card: String,
+    pub status: CardStatus,
 }
 
 /// One parsed payload; the variant is the event type.
@@ -601,6 +727,10 @@ pub enum Payload {
     TextbookDeleted(TextbookDeleted),
     TextMediaSet(TextMediaSet),
     CharacterPracticed(CharacterPracticed),
+    CardReviewed(CardReviewed),
+    CardReviewUndone(CardReviewUndone),
+    CardStatusSet(CardStatusSet),
+    ReviewSettingsSet(ReviewSettings),
 }
 
 impl Payload {
@@ -630,6 +760,10 @@ impl Payload {
             Payload::TextbookDeleted(_) => EventType::TextbookDeleted,
             Payload::TextMediaSet(_) => EventType::TextMediaSet,
             Payload::CharacterPracticed(_) => EventType::CharacterPracticed,
+            Payload::CardReviewed(_) => EventType::CardReviewed,
+            Payload::CardReviewUndone(_) => EventType::CardReviewUndone,
+            Payload::CardStatusSet(_) => EventType::CardStatusSet,
+            Payload::ReviewSettingsSet(_) => EventType::ReviewSettingsSet,
         }
     }
 
@@ -686,6 +820,19 @@ pub fn parse_payload(kind: EventType, raw: &Value) -> Option<Payload> {
             .ok()
             .filter(CharacterPracticed::is_valid)
             .map(Payload::CharacterPracticed),
+        EventType::CardReviewed => serde_json::from_value::<CardReviewed>(raw.clone())
+            .ok()
+            .filter(CardReviewed::is_valid)
+            .map(Payload::CardReviewed),
+        EventType::CardReviewUndone => typed(raw, Payload::CardReviewUndone),
+        EventType::CardStatusSet => serde_json::from_value::<CardStatusSet>(raw.clone())
+            .ok()
+            .filter(|p| CardId::parse(&p.card).is_some())
+            .map(Payload::CardStatusSet),
+        EventType::ReviewSettingsSet => serde_json::from_value::<ReviewSettings>(raw.clone())
+            .ok()
+            .filter(ReviewSettings::is_valid)
+            .map(Payload::ReviewSettingsSet),
     }
 }
 
@@ -986,6 +1133,27 @@ mod tests {
                 EventType::CharacterPracticed,
                 json!({ "character": "学", "level": 2, "mistakes": 1, "hinted": false, "itemId": "i", "word": "学生" }),
             ),
+            (
+                EventType::CardReviewed,
+                json!({ "card": "write:学", "grade": 3, "durationMs": 4000, "legacy": true, "level": 2, "mistakes": 0, "hinted": false, "itemId": "i", "word": "学生" }),
+            ),
+            (EventType::CardReviewUndone, json!({ "reviewId": "e" })),
+            (
+                EventType::CardStatusSet,
+                json!({ "card": "recall:i", "status": "suspended" }),
+            ),
+            (
+                EventType::ReviewSettingsSet,
+                json!({
+                    "templates": {
+                        "read": { "entry": 0, "retention": 0.9 },
+                        "recall": { "entry": "off", "retention": 0.85 },
+                        "listen": { "entry": 3, "retention": 0.9 },
+                        "write": { "entry": 7, "retention": 0.9 }
+                    },
+                    "decks": { "words": { "newPerDay": 20 }, "writing": { "newPerDay": 5 } }
+                }),
+            ),
         ]
     }
 
@@ -1002,6 +1170,44 @@ mod tests {
         assert!(practiced("学", 4).is_none(), "off the ladder");
         assert!(practiced("学生", 0).is_none(), "two characters");
         assert!(practiced("a", 0).is_none(), "not Han");
+    }
+
+    #[test]
+    fn a_card_review_names_a_card_that_exists() {
+        let reviewed = |payload: Value| {
+            parse_event(
+                &json!({ "id": "e", "type": "cardReviewed", "at": 1, "device": "d", "payload": payload }),
+            )
+        };
+        assert!(reviewed(json!({ "card": "read:i", "grade": 1, "durationMs": 0 })).is_some());
+        assert!(
+            reviewed(json!({ "card": "speak:i", "grade": 1, "durationMs": 0 })).is_none(),
+            "no such template"
+        );
+        assert!(
+            reviewed(json!({ "card": "read:i", "grade": 5, "durationMs": 0 })).is_none(),
+            "grade"
+        );
+        assert!(
+            reviewed(json!({ "card": "write:学生", "grade": 3, "durationMs": 0, "level": 2, "mistakes": 0, "hinted": false, "itemId": "i", "word": "学生" })).is_none(),
+            "two characters"
+        );
+        assert!(
+            reviewed(json!({ "card": "write:学", "grade": 3, "durationMs": 0 })).is_none(),
+            "no facts"
+        );
+        assert!(
+            reviewed(json!({ "card": "write:学", "grade": 3, "durationMs": 0, "level": 4, "mistakes": 0, "hinted": false, "itemId": "i", "word": "学生" })).is_none(),
+            "off the ladder"
+        );
+        let status = |card: &str, status: &str| {
+            parse_event(
+                &json!({ "id": "e", "type": "cardStatusSet", "at": 1, "device": "d", "payload": { "card": card, "status": status } }),
+            )
+        };
+        assert!(status("listen:i", "active").is_some());
+        assert!(status("listen:i", "paused").is_none());
+        assert!(status("hear:i", "active").is_none());
     }
 
     #[test]

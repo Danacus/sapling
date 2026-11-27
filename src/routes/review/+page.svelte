@@ -1,0 +1,511 @@
+<!--
+  The Review tab (`docs/cards.md`): Anki-style flashcards, and with the
+  writing screen the only place a card is graded. Two decks — Words (`read`,
+  `recall`, `listen`) and Writing (`write`, which is the `/write` screen) —
+  each with its due and new counts. The core decides the queue (`reviewQueue`:
+  learning steps, then reviews, then new cards to the daily limit, siblings
+  buried); this page shows its head, front first.
+
+  Show answer (Space) turns the card over; Again/Hard/Good/Easy (1–4) grade it,
+  each button carrying the interval the core computed. A grade is one
+  `reviewCard`; Undo reverts this session's last one and puts its card back on
+  the front. A `listen` card whose audio cannot play here is skipped for the
+  session, not graded. `?deck=words` is the study view; without it, the decks.
+-->
+<script lang="ts">
+	import { browser } from '$app/environment';
+	import { page } from '$app/state';
+
+	import { getProfile, reviewCard, reviewDecks, reviewQueue, undoCardReview } from '$lib/db';
+	import { syncRemotes } from '$lib/remotes';
+	import { itemReadingTokens, loadRomanizer, type Romanizer } from '$lib/romanize';
+	import { primarySubtag, targetTagOf } from '$lib/text';
+	import { speak, ttsAvailable } from '$lib/tts';
+	import type { DeckSummary, Face, QueuedCard, ReviewQueue } from '$lib/types';
+	import BackLink from '$lib/ui/BackLink.svelte';
+	import RubyText from '$lib/ui/RubyText.svelte';
+	import SpeakButton from '$lib/ui/SpeakButton.svelte';
+	import Spinner from '$lib/ui/Spinner.svelte';
+
+	import { durationOf, formatInterval, GRADES, gradeForKey, nextCard } from './review';
+
+	const TEMPLATE_NAMES: Record<string, string> = {
+		read: 'Read',
+		recall: 'Recall',
+		listen: 'Listen'
+	};
+
+	const studying = $derived(page.url.searchParams.get('deck') === 'words');
+
+	let loading = $state(true);
+	let loadError = $state('');
+	let lang = $state<string | undefined>(undefined);
+	let chinese = $state(false);
+	let romanizer = $state.raw<Romanizer | null>(null);
+	let decks = $state<DeckSummary[]>([]);
+	let queue = $state<ReviewQueue | null>(null);
+	let now = $state(Date.now());
+
+	/** Cards this session passed over: a `listen` card with no audio here. */
+	let skipped = $state<Set<string>>(new Set());
+	/** A card an undo put back, shown before the queue's head. */
+	let restored = $state<QueuedCard | undefined>(undefined);
+	/** This session's reviews, newest last: what Undo reverts. */
+	let filed = $state<{ reviewId: string; card: QueuedCard }[]>([]);
+	let revealed = $state(false);
+	let busy = $state(false);
+	let saveError = $state('');
+	let shownAt = Date.now();
+	let filedAny = false;
+
+	const current = $derived(queue ? nextCard(queue.cards, skipped, restored) : undefined);
+	const words = $derived(decks.find((d) => d.deck === 'words'));
+	const writing = $derived(decks.find((d) => d.deck === 'writing'));
+
+	async function load() {
+		const [profile, loadedDecks, loadedQueue] = await Promise.all([
+			getProfile(),
+			reviewDecks(),
+			reviewQueue()
+		]);
+		lang = targetTagOf(profile);
+		chinese = primarySubtag(lang) === 'zh';
+		decks = loadedDecks;
+		queue = loadedQueue;
+		now = Date.now();
+	}
+
+	$effect(() => {
+		if (!browser) return;
+		let cancelled = false;
+		load()
+			.then(() => {
+				if (cancelled) return;
+				loading = false;
+				loadRomanizer(lang)
+					.then((loaded) => {
+						if (!cancelled) romanizer = loaded;
+					})
+					.catch(() => {});
+			})
+			.catch((cause) => {
+				if (cancelled) return;
+				loadError = cause instanceof Error ? cause.message : 'Could not open Review.';
+				loading = false;
+			});
+		return () => {
+			cancelled = true;
+		};
+	});
+
+	$effect(() => () => {
+		if (filedAny) void syncRemotes();
+	});
+
+	// A new card on the front: its clock starts, and a `listen` card speaks —
+	// or, with no audio here, is skipped for the session.
+	$effect(() => {
+		const card = current;
+		if (!card || !studying) return;
+		revealed = false;
+		shownAt = Date.now();
+		if (card.front.includes('audio')) {
+			if (ttsAvailable(lang)) void speak(card.item.term, lang);
+			else skipped = new Set([...skipped, card.card]);
+		}
+	});
+
+	// A learning step due later today: wait for it, then read the queue again.
+	$effect(() => {
+		const later = queue?.later;
+		if (!studying || current || later === undefined) return;
+		const timer = setTimeout(() => void load(), Math.max(1000, later - Date.now()));
+		return () => clearTimeout(timer);
+	});
+
+	function reveal() {
+		if (!current || revealed) return;
+		revealed = true;
+		if (current.back.includes('audio') && ttsAvailable(lang)) void speak(current.item.term, lang);
+	}
+
+	async function grade(value: number) {
+		const card = current;
+		if (!card || !revealed || busy) return;
+		busy = true;
+		saveError = '';
+		try {
+			const { reviewId } = await reviewCard(card.card, value, durationOf(shownAt, Date.now()));
+			filed = [...filed, { reviewId, card }];
+			filedAny = true;
+			restored = undefined;
+			await load();
+		} catch (cause) {
+			saveError = cause instanceof Error ? cause.message : 'Could not save that review.';
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function undo() {
+		const last = filed.at(-1);
+		if (!last || busy) return;
+		busy = true;
+		saveError = '';
+		try {
+			await undoCardReview(last.reviewId);
+			filed = filed.slice(0, -1);
+			await load();
+			restored = last.card;
+			revealed = false;
+			shownAt = Date.now();
+		} catch (cause) {
+			saveError = cause instanceof Error ? cause.message : 'Could not undo that review.';
+		} finally {
+			busy = false;
+		}
+	}
+
+	function onkeydown(event: KeyboardEvent) {
+		if (!studying || !current) return;
+		const target = event.target as HTMLElement | null;
+		if (target?.closest('input, textarea, select, [contenteditable]')) return;
+		if (event.key === ' ' && !revealed) {
+			event.preventDefault();
+			reveal();
+			return;
+		}
+		const value = gradeForKey(event.key);
+		if (value !== undefined && revealed) {
+			event.preventDefault();
+			void grade(value);
+		}
+	}
+
+	/** The word's reading, the local romanizer's inside the word where there is one. */
+	function readingOf(card: QueuedCard): string {
+		const tokens = itemReadingTokens(card.item, romanizer);
+		if (!tokens) return '';
+		return tokens
+			.map((token) => token.reading ?? '')
+			.filter((reading) => reading !== '')
+			.join(' ');
+	}
+
+	function shows(card: QueuedCard, face: Face, back: boolean): boolean {
+		return card.front.includes(face) || (back && card.back.includes(face));
+	}
+</script>
+
+<svelte:window {onkeydown} />
+
+<svelte:head>
+	<title>Sapling · Review</title>
+</svelte:head>
+
+<main class="shell shell-wide">
+	{#if studying}
+		<header class="topbar ll-rise">
+			<BackLink href="/review" label="Back to the decks" />
+			<div class="identity">
+				<p class="eyebrow">Review</p>
+				<h1>Words</h1>
+			</div>
+			{#if queue}
+				<p class="counts" aria-live="polite">
+					<span class="due">{queue.due}</span> due · <span class="new">{queue.new}</span> new
+				</p>
+			{/if}
+		</header>
+
+		{#if loadError}
+			<section class="card"><p class="error" role="alert">{loadError}</p></section>
+		{:else if loading}
+			<div class="loading"><Spinner /></div>
+		{:else if current}
+			{@const back = revealed}
+			<section class="card flashcard ll-rise" aria-live="polite">
+				<p class="template">{TEMPLATE_NAMES[current.template] ?? current.template}</p>
+				{#if shows(current, 'term', back)}
+					{@const tokens = itemReadingTokens(current.item, romanizer)}
+					<p class="term" {lang}>
+						{#if back && shows(current, 'reading', true) && tokens}
+							<RubyText {tokens} />
+						{:else}
+							{current.item.term}
+						{/if}
+					</p>
+				{:else if shows(current, 'reading', back) && readingOf(current)}
+					<p class="reading">{readingOf(current)}</p>
+				{/if}
+				{#if shows(current, 'meaning', back)}
+					<p class="meaning">{current.item.meaning}</p>
+				{/if}
+				{#if shows(current, 'audio', back)}
+					<SpeakButton text={current.item.term} {lang} label="Hear it" />
+				{/if}
+				{#if back && shows(current, 'notes', true) && current.item.notes}
+					<p class="notes">{current.item.notes}</p>
+				{/if}
+			</section>
+
+			{#if !revealed}
+				<button type="button" class="btn btn-primary btn-block" onclick={reveal}>
+					Show answer <span class="key">Space</span>
+				</button>
+			{:else}
+				<div class="grades" role="group" aria-label="How well did you know it?">
+					{#each GRADES as option, i (option.grade)}
+						<button
+							type="button"
+							class="btn grade"
+							class:large={option.large}
+							class:btn-primary={option.grade === 3}
+							disabled={busy}
+							onclick={() => void grade(option.grade)}
+						>
+							<span class="grade-label">{option.label}</span>
+							<span class="grade-when">{formatInterval(current.intervals[i] ?? now, now)}</span>
+						</button>
+					{/each}
+				</div>
+			{/if}
+		{:else}
+			<section class="card done ll-rise">
+				{#if queue?.later !== undefined}
+					<h2>A card comes back in {formatInterval(queue.later, now)}</h2>
+					<p>A learning step is still to come today. This page brings it when it is time.</p>
+				{:else}
+					<h2>Done for today</h2>
+					<p>Practice uses the words you have learnt here.</p>
+					<a class="btn btn-primary" href="/learn">Practise</a>
+				{/if}
+			</section>
+		{/if}
+
+		{#if saveError}
+			<p class="error" role="alert">{saveError}</p>
+		{/if}
+		{#if filed.length > 0}
+			<button type="button" class="btn btn-ghost undo" disabled={busy} onclick={() => void undo()}>
+				Undo
+			</button>
+		{/if}
+	{:else}
+		<header class="page-head ll-rise">
+			<p class="eyebrow">Remember what you have</p>
+			<h1>Review</h1>
+			<p>Flashcards for the words in your garden. What you learn here, practice puts to use.</p>
+		</header>
+
+		{#if loadError}
+			<section class="card"><p class="error" role="alert">{loadError}</p></section>
+		{:else if loading}
+			<div class="loading"><Spinner /></div>
+		{:else}
+			<div class="decks">
+				<a class="card deck ll-rise" href="/review?deck=words">
+					<h2>Words</h2>
+					<p class="deck-copy">Read, recall and hear your words.</p>
+					<p class="deck-counts">
+						<span class="due">{words?.due ?? 0}</span> due ·
+						<span class="new">{words?.new ?? 0}</span> new
+					</p>
+				</a>
+				{#if chinese}
+					<a class="card deck ll-rise" href="/write" style="animation-delay: 60ms">
+						<h2>Writing</h2>
+						<p class="deck-copy">Write the characters of words you know, stroke by stroke.</p>
+						<p class="deck-counts">
+							<span class="due">{writing?.due ?? 0}</span> due ·
+							<span class="new">{writing?.new ?? 0}</span> new
+						</p>
+					</a>
+				{/if}
+			</div>
+		{/if}
+	{/if}
+</main>
+
+<style>
+	/* Width and the side gutter are the global `.shell`'s; only the vertical
+	   rhythm is this route's. One card at a time is a focused screen: it
+	   declines the width. */
+	.shell {
+		display: flex;
+		flex-direction: column;
+		gap: var(--gap);
+		padding-block: 1.5rem 4rem;
+	}
+
+	.loading {
+		display: grid;
+		place-items: center;
+		min-height: 50dvh;
+	}
+
+	.topbar {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+	}
+
+	.identity {
+		min-width: 0;
+		flex: 1;
+	}
+
+	.eyebrow {
+		margin: 0;
+		color: color-mix(in srgb, var(--accent) 65%, var(--text-muted));
+		font-size: 0.72rem;
+		font-weight: 700;
+		letter-spacing: 0.14em;
+		text-transform: uppercase;
+	}
+
+	.topbar h1,
+	.page-head h1 {
+		margin: 0;
+		font-size: 1.55rem;
+		line-height: 1.1;
+	}
+
+	.page-head p {
+		margin: 0.3rem 0 0;
+		max-width: var(--measure);
+	}
+
+	.counts,
+	.deck-counts {
+		margin: 0;
+		font-size: 0.9rem;
+		font-weight: 700;
+		white-space: nowrap;
+	}
+
+	.due {
+		color: var(--primary-strong);
+	}
+
+	.new {
+		color: var(--accent);
+	}
+
+	.flashcard {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.6rem;
+		min-height: 14rem;
+		justify-content: center;
+		text-align: center;
+	}
+
+	.template {
+		margin: 0;
+		color: var(--text-muted);
+		font-size: 0.72rem;
+		font-weight: 700;
+		letter-spacing: 0.12em;
+		text-transform: uppercase;
+	}
+
+	.term {
+		margin: 0;
+		font-size: 2.4rem;
+		line-height: 1.3;
+	}
+
+	.reading {
+		margin: 0;
+		color: var(--accent);
+		font-size: 1.2rem;
+		font-weight: 600;
+	}
+
+	.meaning {
+		margin: 0;
+		font-size: 1.15rem;
+		max-width: var(--measure);
+	}
+
+	.notes {
+		margin: 0;
+		color: var(--text-muted);
+		font-size: 0.9rem;
+		max-width: var(--measure);
+	}
+
+	.key {
+		margin-left: 0.4rem;
+		font-size: 0.75rem;
+		opacity: 0.7;
+	}
+
+	.grades {
+		display: grid;
+		grid-template-columns: 1fr 0.8fr 1fr 0.8fr;
+		gap: 0.5rem;
+	}
+
+	.grade {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.15rem;
+		padding-block: 0.6rem;
+	}
+
+	.grade.large {
+		padding-block: 0.9rem;
+	}
+
+	.grade-label {
+		font-weight: 700;
+	}
+
+	.grade-when {
+		font-size: 0.75rem;
+		opacity: 0.8;
+	}
+
+	.undo {
+		align-self: center;
+	}
+
+	.done,
+	.deck {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0.5rem;
+	}
+
+	.done h2,
+	.done p,
+	.deck h2,
+	.deck-copy {
+		margin: 0;
+	}
+
+	.decks {
+		display: grid;
+		gap: var(--gap);
+	}
+
+	@media (min-width: 48rem) {
+		.decks {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+
+	.deck {
+		color: inherit;
+		text-decoration: none;
+	}
+
+	.error {
+		color: var(--danger);
+	}
+</style>

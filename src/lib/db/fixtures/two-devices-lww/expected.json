@@ -10,143 +10,96 @@
 		"model": "anthropic/claude-3.5-haiku",
 		"createdAt": 1710061200000
 	},
-	"getAllItems": {
-		"lean": [
-			{
-				"id": "item-1",
-				"kind": "vocab",
-				"term": "こんにちは",
-				"meaning": "hello",
-				"romanization": "konnichiwa",
-				"introducedAt": 1710061260000,
-				"fsrsCard": {
-					"due": 1710414000000,
-					"stability": 3.0750682,
-					"difficulty": 5.1900487,
-					"elapsed_days": 1,
-					"scheduled_days": 3,
-					"learning_steps": 0,
-					"reps": 3,
-					"lapses": 0,
-					"state": 2,
-					"last_review": 1710154800000
-				},
-				"srs": {
+	"getAllItems": [
+		{
+			"id": "item-1",
+			"kind": "vocab",
+			"term": "こんにちは",
+			"meaning": "hello",
+			"romanization": "konnichiwa",
+			"introducedAt": 1710061260000,
+			"cards": {
+				"read": {
+					"state": "review",
 					"due": 1710414000000,
 					"retrievability": 0.9582264423370361,
+					"stability": 3.075068235397339,
 					"strength": 0.392022527353533,
-					"stability": 3.075068235397339
-				},
-				"reviewCount": 3,
-				"correctCount": 2,
-				"history": []
-			},
-			{
-				"id": "item-2",
-				"kind": "vocab",
-				"term": "ありがとう",
-				"meaning": "thanks",
-				"romanization": "arigatou",
-				"introducedAt": 1710061320000,
-				"fsrsCard": {
-					"due": 1710061320000,
-					"stability": 0,
-					"difficulty": 0,
-					"elapsed_days": 0,
-					"scheduled_days": 0,
-					"learning_steps": 0,
-					"reps": 0,
+					"reviews": 3,
 					"lapses": 0,
-					"state": 0,
-					"last_review": null
+					"status": "auto",
+					"entered": true,
+					"leech": false,
+					"lastReview": 1710154800000
 				},
-				"srs": {
-					"due": 1710061320000,
+				"recall": {
+					"state": "new",
 					"retrievability": 0,
-					"strength": 0,
-					"stability": 0
-				},
-				"reviewCount": 0,
-				"correctCount": 0,
-				"history": []
-			}
-		],
-		"withRecentGrades": [
-			{
-				"id": "item-1",
-				"kind": "vocab",
-				"term": "こんにちは",
-				"meaning": "hello",
-				"romanization": "konnichiwa",
-				"introducedAt": 1710061260000,
-				"fsrsCard": {
-					"due": 1710414000000,
-					"stability": 3.0750682,
-					"difficulty": 5.1900487,
-					"elapsed_days": 1,
-					"scheduled_days": 3,
-					"learning_steps": 0,
-					"reps": 3,
-					"lapses": 0,
-					"state": 2,
-					"last_review": 1710154800000
-				},
-				"srs": {
-					"due": 1710414000000,
-					"retrievability": 0.9582264423370361,
-					"strength": 0.392022527353533,
-					"stability": 3.075068235397339
-				},
-				"reviewCount": 3,
-				"correctCount": 2,
-				"recentGrades": [
-					{
-						"at": 1710068400000,
-						"grade": 1
-					},
-					{
-						"at": 1710072000000,
-						"grade": 4
-					},
-					{
-						"at": 1710154800000,
-						"grade": 3
-					}
-				],
-				"history": []
-			},
-			{
-				"id": "item-2",
-				"kind": "vocab",
-				"term": "ありがとう",
-				"meaning": "thanks",
-				"romanization": "arigatou",
-				"introducedAt": 1710061320000,
-				"fsrsCard": {
-					"due": 1710061320000,
 					"stability": 0,
-					"difficulty": 0,
-					"elapsed_days": 0,
-					"scheduled_days": 0,
-					"learning_steps": 0,
-					"reps": 0,
-					"lapses": 0,
-					"state": 0,
-					"last_review": null
-				},
-				"srs": {
-					"due": 1710061320000,
-					"retrievability": 0,
 					"strength": 0,
-					"stability": 0
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
 				},
-				"reviewCount": 0,
-				"correctCount": 0,
-				"recentGrades": [],
-				"history": []
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				}
 			}
-		]
-	},
+		},
+		{
+			"id": "item-2",
+			"kind": "vocab",
+			"term": "ありがとう",
+			"meaning": "thanks",
+			"romanization": "arigatou",
+			"introducedAt": 1710061320000,
+			"cards": {
+				"read": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				},
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				},
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				}
+			}
+		}
+	],
 	"getItem": {
 		"item-1": {
 			"id": "item-1",
@@ -155,57 +108,43 @@
 			"meaning": "hello",
 			"romanization": "konnichiwa",
 			"introducedAt": 1710061260000,
-			"fsrsCard": {
-				"due": 1710414000000,
-				"stability": 3.0750682,
-				"difficulty": 5.1900487,
-				"elapsed_days": 1,
-				"scheduled_days": 3,
-				"learning_steps": 0,
-				"reps": 3,
-				"lapses": 0,
-				"state": 2,
-				"last_review": 1710154800000
-			},
-			"srs": {
-				"due": 1710414000000,
-				"retrievability": 0.9582264423370361,
-				"strength": 0.392022527353533,
-				"stability": 3.075068235397339
-			},
-			"reviewCount": 3,
-			"correctCount": 2,
-			"recentGrades": [
-				{
-					"at": 1710068400000,
-					"grade": 1
+			"cards": {
+				"read": {
+					"state": "review",
+					"due": 1710414000000,
+					"retrievability": 0.9582264423370361,
+					"stability": 3.075068235397339,
+					"strength": 0.392022527353533,
+					"reviews": 3,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false,
+					"lastReview": 1710154800000
 				},
-				{
-					"at": 1710072000000,
-					"grade": 4
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
 				},
-				{
-					"at": 1710154800000,
-					"grade": 3
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
 				}
-			],
-			"history": [
-				{
-					"at": 1710068400000,
-					"grade": 1,
-					"device": "dev-a"
-				},
-				{
-					"at": 1710072000000,
-					"grade": 4,
-					"device": "dev-b"
-				},
-				{
-					"at": 1710154800000,
-					"grade": 3,
-					"device": "dev-a"
-				}
-			]
+			}
 		},
 		"item-2": {
 			"id": "item-2",
@@ -214,28 +153,41 @@
 			"meaning": "thanks",
 			"romanization": "arigatou",
 			"introducedAt": 1710061320000,
-			"fsrsCard": {
-				"due": 1710061320000,
-				"stability": 0,
-				"difficulty": 0,
-				"elapsed_days": 0,
-				"scheduled_days": 0,
-				"learning_steps": 0,
-				"reps": 0,
-				"lapses": 0,
-				"state": 0,
-				"last_review": null
-			},
-			"srs": {
-				"due": 1710061320000,
-				"retrievability": 0,
-				"strength": 0,
-				"stability": 0
-			},
-			"reviewCount": 0,
-			"correctCount": 0,
-			"recentGrades": [],
-			"history": []
+			"cards": {
+				"read": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				},
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				},
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				}
+			}
 		}
 	},
 	"getPool": [],
@@ -250,7 +202,7 @@
 			"correct": 0,
 			"almost": 0,
 			"wrong": 0,
-			"reviewed": 1,
+			"reviewed": 2,
 			"lookups": 0,
 			"added": 2
 		},
@@ -281,6 +233,179 @@
 	"missingObjects": [],
 	"getCharacters": [],
 	"writingSession": [],
+	"getReviewSettings": {
+		"templates": {
+			"read": {
+				"entry": 0,
+				"retention": 0.9
+			},
+			"recall": {
+				"entry": 7,
+				"retention": 0.9
+			},
+			"listen": {
+				"entry": 3,
+				"retention": 0.9
+			},
+			"write": {
+				"entry": 7,
+				"retention": 0.9
+			}
+		},
+		"decks": {
+			"words": {
+				"newPerDay": 20
+			},
+			"writing": {
+				"newPerDay": 5
+			}
+		}
+	},
+	"reviewQueue": {
+		"due": 0,
+		"new": 2,
+		"cards": [
+			{
+				"card": "read:item-2",
+				"template": "read",
+				"queue": "new",
+				"item": {
+					"id": "item-2",
+					"kind": "vocab",
+					"term": "ありがとう",
+					"meaning": "thanks",
+					"romanization": "arigatou",
+					"introducedAt": 1710061320000,
+					"cards": {
+						"read": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						},
+						"recall": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						},
+						"listen": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						}
+					}
+				},
+				"front": [
+					"term"
+				],
+				"back": [
+					"reading",
+					"meaning",
+					"notes",
+					"audio"
+				],
+				"intervals": [
+					1710244860000,
+					1710245160000,
+					1710245400000,
+					1710936000000
+				]
+			},
+			{
+				"card": "listen:item-1",
+				"template": "listen",
+				"queue": "new",
+				"item": {
+					"id": "item-1",
+					"kind": "vocab",
+					"term": "こんにちは",
+					"meaning": "hello",
+					"romanization": "konnichiwa",
+					"introducedAt": 1710061260000,
+					"cards": {
+						"read": {
+							"state": "review",
+							"due": 1710414000000,
+							"retrievability": 0.9582264423370361,
+							"stability": 3.075068235397339,
+							"strength": 0.392022527353533,
+							"reviews": 3,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false,
+							"lastReview": 1710154800000
+						},
+						"recall": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						},
+						"listen": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						}
+					}
+				},
+				"front": [
+					"audio"
+				],
+				"back": [
+					"term",
+					"reading",
+					"meaning"
+				],
+				"intervals": [
+					1710244860000,
+					1710245160000,
+					1710245400000,
+					1710936000000
+				]
+			}
+		]
+	},
+	"reviewDecks": [
+		{
+			"deck": "words",
+			"due": 0,
+			"new": 2
+		},
+		{
+			"deck": "writing",
+			"due": 0,
+			"new": 0
+		}
+	],
 	"clipsFor": {
 		"ありがとう": [],
 		"こんにちは": []

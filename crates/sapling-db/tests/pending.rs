@@ -101,5 +101,5 @@ fn an_unreadable_row_is_pushed_and_exported_verbatim_and_materialises_nothing() 
 
     // `i1` was added and deleted; `i2`'s add is the row that will not
     // parse, so the read model has neither.
-    assert!(core.get_all_items(false).expect("items").is_empty());
+    assert!(core.get_all_items().expect("items").is_empty());
 }

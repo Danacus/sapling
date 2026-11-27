@@ -1,16 +1,17 @@
 <!--
-  The word ledger: every word the learner owns, with the scheduler's own
-  numbers on the page.
+  The word ledger: every word the learner owns, with each of its cards' own
+  numbers on the page (`docs/cards.md`). The ledger reads one template at a
+  time — `read` by default — and an opened word shows its cards side by side.
 
   The dashboard shows a weakest-first preview and nothing else, which is the
   right amount of detail for a home screen and the wrong amount for the
   question this page answers: *why* is this word due today and that one not.
-  So everything FSRS tracks is visible here — stability, difficulty, recall
-  chance, reps, lapses, the whole review log — plus a glossary that says what
-  those words actually mean. Transparency is the feature; nothing is
-  summarized away.
+  So everything FSRS tracks is visible here — stability, recall chance,
+  reviews, lapses, leeches — plus a glossary that says what those words
+  actually mean. Transparency is the feature; nothing is summarized away.
 
-  The one write is forgetting a word, and it lives at the bottom of an opened
+  This is where a card's status is set: add a card now, suspend it, lift the
+  suspension. The other write is forgetting a word, and it lives at the bottom of an opened
   detail behind its own confirm step: destructive with no undo, so it must
   never be one mis-tap from a row opened out of curiosity.
 
@@ -21,12 +22,11 @@
 	import { browser } from '$app/environment';
 	import { untrack } from 'svelte';
 
-	import { deleteItem, getAllItems, getProfile } from '$lib/db';
+	import { deleteItem, getAllItems, getItem, getProfile, setCardStatus } from '$lib/db';
 	import { itemReadingTokens, loadRomanizer } from '$lib/romanize';
 	import type { Romanizer } from '$lib/romanize';
-	import { CardState } from '$lib/srs';
 	import { targetTagOf } from '$lib/text';
-	import type { KnowledgeItem, Profile } from '$lib/types';
+	import type { CardMemory, CardState, CardStatus, KnowledgeItem, Profile } from '$lib/types';
 	import { balanceColumns } from '$lib/ui/balance';
 	import ProgressBar from '$lib/ui/ProgressBar.svelte';
 	import RubyText from '$lib/ui/RubyText.svelte';
@@ -37,28 +37,15 @@
 		formatRelative,
 		filterWords,
 		STATE_LABELS,
+		TEMPLATE_LABELS,
 		toWordRow,
+		WORD_TEMPLATES,
+		type WordTemplate,
 		type SortDir,
 		type SortKey,
 		type StateFilter,
 		type WordRow
 	} from '$lib/words/view';
-
-	/**
-	 * How many history ticks a row draws before it says "and N earlier".
-	 *
-	 * Matches `RECENT_GRADES_CAP` in `$lib/db/schema`: the store keeps exactly
-	 * this many per item so the ledger never has to read the review rows.
-	 */
-	const HISTORY_CAP = 40;
-
-	/**
-	 * The tick strip reads the stored aggregates, so this page asks `getAllItems`
-	 * for `recentGrades` explicitly — the one caller that draws them. The
-	 * `history` fallback covers items built in memory.
-	 */
-	const reviewsOf = (item: KnowledgeItem) => item.reviewCount ?? item.history.length;
-	const ticksOf = (item: KnowledgeItem) => item.recentGrades ?? item.history;
 
 	/** Sort keys in the order they read best in the menu, not registry order. */
 	const SORT_OPTIONS: { value: SortKey; label: string }[] = [
@@ -66,23 +53,13 @@
 		{ value: 'strength', label: 'Strength' },
 		{ value: 'retrievability', label: 'Recall chance' },
 		{ value: 'stability', label: 'Stability' },
-		{ value: 'difficulty', label: 'Difficulty' },
-		{ value: 'reps', label: 'Reviews' },
+		{ value: 'reviews', label: 'Reviews' },
 		{ value: 'lapses', label: 'Lapses' },
-		{ value: 'accuracy', label: 'Accuracy' },
 		{ value: 'introduced', label: 'First seen' },
 		{ value: 'alpha', label: 'Alphabetical' }
 	];
 
-	const STATE_ORDER: CardState[] = [
-		CardState.New,
-		CardState.Learning,
-		CardState.Review,
-		CardState.Relearning
-	];
-
-	/** FSRS `Rating` names, for the review-history tooltips. */
-	const GRADE_LABELS: Record<number, string> = { 1: 'Again', 2: 'Hard', 3: 'Good', 4: 'Easy' };
+	const STATE_ORDER: CardState[] = ['new', 'learning', 'review', 'relearning'];
 
 	let loading = $state(true);
 	let loadError = $state('');
@@ -100,6 +77,9 @@
 	let sort = $state<SortKey>('due');
 	let dir = $state<SortDir>('asc');
 	let filter = $state<StateFilter>('all');
+	/** Which of each word's cards the ledger reads. */
+	let template = $state<WordTemplate>('read');
+	let statusError = $state<{ id: string; message: string } | null>(null);
 
 	/**
 	 * Ids of the rows opened out. Several at once: comparing two words is the
@@ -151,7 +131,7 @@
 		loading = true;
 		loadError = '';
 
-		Promise.all([getProfile(), getAllItems({ withRecentGrades: true })])
+		Promise.all([getProfile(), getAllItems()])
 			.then(([loadedProfile, loadedItems]) => {
 				if (cancelled) return;
 				profile = loadedProfile;
@@ -181,14 +161,15 @@
 	const speechLanguage = $derived(targetTagOf(profile));
 
 	/** Every word, unfiltered: what the summary tiles count. */
-	const allRows = $derived(items.map((item) => toWordRow(item, now)));
+	const allRows = $derived(items.map((item) => toWordRow(item, now, template)));
 
 	const dueCount = $derived(allRows.filter((row) => row.due).length);
+	const leechCount = $derived(allRows.filter((row) => row.card.leech).length);
 
 	const stateCounts = $derived(
 		STATE_ORDER.map((state) => ({
 			state,
-			count: allRows.filter((row) => row.state === state).length
+			count: allRows.filter((row) => row.card.state === state).length
 		}))
 	);
 
@@ -224,9 +205,10 @@
 	 * past its due date is *due*, not *late* — this is not a scolding, it is the
 	 * queue depth, which is why overdue words are tinted and not flagged.
 	 */
-	function dueText(row: WordRow): string {
-		if (row.card.due > now) return formatRelative(row.card.due, now);
-		const relative = formatRelative(row.card.due, now);
+	function dueText(card: CardMemory): string {
+		if (card.due === undefined) return card.entered ? 'new' : '—';
+		if (card.due > now) return formatRelative(card.due, now);
+		const relative = formatRelative(card.due, now);
 		return relative === 'just now' ? 'due now' : relative.replace(/ ago$/, ' overdue');
 	}
 
@@ -234,19 +216,15 @@
 	function statText(row: WordRow): string {
 		switch (sort) {
 			case 'due':
-				return dueText(row);
+				return dueText(row.card);
 			case 'retrievability':
-				return pct(row.retrievability);
+				return pct(row.card.retrievability);
 			case 'stability':
 				return formatDays(row.card.stability);
-			case 'difficulty':
-				return row.card.difficulty.toFixed(1);
-			case 'reps':
-				return `${row.card.reps}`;
+			case 'reviews':
+				return `${row.card.reviews}`;
 			case 'lapses':
 				return `${row.card.lapses}`;
-			case 'accuracy':
-				return row.accuracy === null ? '—' : pct(row.accuracy);
 			case 'introduced':
 				return formatRelative(row.item.introducedAt, now);
 			case 'strength':
@@ -260,23 +238,29 @@
 	const showsBar = $derived(sort === 'strength' || sort === 'alpha');
 
 	function tagClass(state: CardState): string {
-		switch (state) {
-			case CardState.New:
-				return 'tag-new';
-			case CardState.Learning:
-				return 'tag-learning';
-			case CardState.Review:
-				return 'tag-review';
-			case CardState.Relearning:
-				return 'tag-relearning';
+		return `tag-${state}`;
+	}
+
+	/**
+	 * Sets one card's status and reads the word back: `active` adds a card now,
+	 * `suspended` takes it out, `auto` hands it back to its template's rule.
+	 */
+	async function setStatus(item: KnowledgeItem, which: WordTemplate, status: CardStatus) {
+		statusError = null;
+		try {
+			await setCardStatus(`${which}:${item.id}`, status);
+			const fresh = await getItem(item.id);
+			if (fresh) items = items.map((candidate) => (candidate.id === item.id ? fresh : candidate));
+		} catch (cause) {
+			statusError = {
+				id: item.id,
+				message: cause instanceof Error ? cause.message : 'Could not change that card.'
+			};
 		}
 	}
 
-	function gradeColor(grade: number): string {
-		if (grade <= 1) return 'var(--danger)';
-		if (grade === 2) return 'var(--amber)';
-		if (grade === 3) return 'var(--primary)';
-		return 'var(--primary-strong)';
+	function isCardDue(card: CardMemory): boolean {
+		return card.due !== undefined && card.due <= now;
 	}
 
 	function isOpen(id: string): boolean {
@@ -339,7 +323,7 @@
 	});
 
 	/**
-	 * Forgets a word for good — its meaning, its history and its SRS card. The
+	 * Forgets a word for good — its meaning and its cards with their reviews. The
 	 * only way back is to meet it again in a future lesson, as a brand-new item.
 	 * Queued challenges that referenced it stay playable and simply grade
 	 * nothing (see `applyResult`), so nothing has to be swept.
@@ -399,8 +383,8 @@
 				<h2>Nothing entered yet</h2>
 			</div>
 			<hr class="stitch" />
-			<p class="hint">Your first session writes the first entry.</p>
-			<a class="btn btn-primary btn-block" href="/learn">Start a session</a>
+			<p class="hint">Words arrive from conversations, the assistant and your reading.</p>
+			<a class="btn btn-primary btn-block" href="/converse">Have a conversation</a>
 		</section>
 	{:else}
 		<!--
@@ -433,6 +417,16 @@
 			>
 				<span class="tile-num" class:accented={dueCount > 0}>{dueCount}</span>
 				<span class="tile-label">Due now</span>
+			</button>
+			<button
+				type="button"
+				class="tile"
+				class:active={filter === 'leech'}
+				aria-pressed={filter === 'leech'}
+				onclick={() => (filter = 'leech')}
+			>
+				<span class="tile-num" class:accented={leechCount > 0}>{leechCount}</span>
+				<span class="tile-label">Leeches</span>
 			</button>
 			{#each stateCounts as entry (entry.state)}
 				<button
@@ -488,6 +482,15 @@
 							</svg>
 						</button>
 					{/if}
+				</div>
+
+				<div class="sort">
+					<label class="sort-label" for="word-card">Card</label>
+					<select id="word-card" class="input" bind:value={template}>
+						{#each WORD_TEMPLATES as option (option)}
+							<option value={option}>{TEMPLATE_LABELS[option]}</option>
+						{/each}
+					</select>
 				</div>
 
 				<div class="sort">
@@ -554,8 +557,8 @@
 										{#if showsBar}
 											<span class="mini-bar">
 												<ProgressBar
-													value={row.strength}
-													color={strengthColor(row.strength)}
+													value={row.card.strength}
+													color={strengthColor(row.card.strength)}
 													label={`Recall strength for ${row.item.term}`}
 												/>
 											</span>
@@ -564,7 +567,9 @@
 												{statText(row)}
 											</span>
 										{/if}
-										<span class="tag {tagClass(row.state)}">{STATE_LABELS[row.state]}</span>
+										<span class="tag {tagClass(row.card.state)}"
+											>{STATE_LABELS[row.card.state]}</span
+										>
 									</span>
 								</button>
 								<SpeakButton text={row.item.term} lang={speechLanguage} size="sm" />
@@ -578,99 +583,109 @@
 								-->
 								<div class="detail ll-rise" id={`detail-${row.item.id}`}>
 									<div class="spread-flow" use:balanceColumns>
-										<dl class="facts">
-											<div class="fact">
-												<dt>State</dt>
-												<dd>{STATE_LABELS[row.state]}</dd>
-											</div>
-											<div class="fact">
-												<dt>Due</dt>
-												<dd class:overdue={row.due}>{dueText(row)}</dd>
-												<p class="sub">{formatAbsolute(row.card.due)}</p>
-											</div>
-											<div class="fact">
-												<dt>Stability</dt>
-												<dd>{formatDays(row.card.stability)}</dd>
-											</div>
-											<div class="fact">
-												<dt>Difficulty</dt>
-												<dd>{row.card.difficulty.toFixed(1)}<span class="of">/10</span></dd>
-											</div>
-											<div class="fact">
-												<dt>Recall chance</dt>
-												<dd>{pct(row.retrievability)}</dd>
-											</div>
-											<div class="fact">
-												<dt>Interval</dt>
-												<dd>{formatDays(row.card.scheduled_days)}</dd>
-											</div>
-											<div class="fact">
-												<dt>Reviews</dt>
-												<dd>{row.card.reps}</dd>
-											</div>
-											<div class="fact">
-												<dt>Lapses</dt>
-												<dd>{row.card.lapses}</dd>
-											</div>
-											<div class="fact">
-												<dt>Accuracy</dt>
-												<dd>{row.accuracy === null ? '—' : pct(row.accuracy)}</dd>
-											</div>
-											<div class="fact">
-												<dt>First seen</dt>
-												<dd>{formatRelative(row.item.introducedAt, now)}</dd>
-												<p class="sub">{formatAbsolute(row.item.introducedAt)}</p>
-											</div>
-											<div class="fact">
-												<dt>Last review</dt>
-												<dd>
-													{row.lastReviewAt === null
-														? 'Never'
-														: formatRelative(row.lastReviewAt, now)}
-												</dd>
-												{#if row.lastReviewAt !== null}
-													<p class="sub">{formatAbsolute(row.lastReviewAt)}</p>
+										{#each WORD_TEMPLATES as which (which)}
+											{@const card = row.item.cards?.[which]}
+											<section class="card-face" aria-label={`${TEMPLATE_LABELS[which]} card`}>
+												<h3 class="face-head">
+													{TEMPLATE_LABELS[which]}
+													{#if card}
+														<span class="tag {tagClass(card.state)}"
+															>{STATE_LABELS[card.state]}</span
+														>
+														{#if card.leech}<span class="tag tag-relearning">Leech</span>{/if}
+														{#if card.status === 'suspended'}<span class="tag">Suspended</span>{/if}
+													{/if}
+												</h3>
+												{#if !card}
+													<p class="sub none">No card: a word needs a term and a meaning.</p>
+												{:else}
+													<dl class="facts">
+														<div class="fact">
+															<dt>Due</dt>
+															<dd class:overdue={isCardDue(card)}>{dueText(card)}</dd>
+															{#if card.due !== undefined}
+																<p class="sub">{formatAbsolute(card.due)}</p>
+															{/if}
+														</div>
+														<div class="fact">
+															<dt>Stability</dt>
+															<dd>{formatDays(card.stability)}</dd>
+														</div>
+														<div class="fact">
+															<dt>Recall chance</dt>
+															<dd>{pct(card.retrievability)}</dd>
+														</div>
+														<div class="fact">
+															<dt>Reviews</dt>
+															<dd>{card.reviews}</dd>
+														</div>
+														<div class="fact">
+															<dt>Lapses</dt>
+															<dd>{card.lapses}</dd>
+														</div>
+														<div class="fact">
+															<dt>Last review</dt>
+															<dd>
+																{card.lastReview === undefined
+																	? 'Never'
+																	: formatRelative(card.lastReview, now)}
+															</dd>
+														</div>
+													</dl>
+													<div class="strength-block">
+														<div class="strength-line">
+															<span class="strength-label">Strength</span>
+															<span class="strength-value">{pct(card.strength)}</span>
+														</div>
+														<ProgressBar
+															value={card.strength}
+															color={strengthColor(card.strength)}
+															label={`${TEMPLATE_LABELS[which]} strength for ${row.item.term}`}
+														/>
+													</div>
+													<div class="status-actions">
+														{#if card.status === 'suspended'}
+															<button
+																type="button"
+																class="btn btn-ghost"
+																onclick={() => void setStatus(row.item, which, 'auto')}
+															>
+																Unsuspend
+															</button>
+														{:else}
+															{#if !card.entered}
+																<button
+																	type="button"
+																	class="btn btn-ghost"
+																	onclick={() => void setStatus(row.item, which, 'active')}
+																>
+																	Add now
+																</button>
+															{/if}
+															<button
+																type="button"
+																class="btn btn-ghost"
+																onclick={() => void setStatus(row.item, which, 'suspended')}
+															>
+																Suspend
+															</button>
+														{/if}
+													</div>
 												{/if}
-											</div>
-										</dl>
+											</section>
+										{/each}
 
-										<div class="strength-block">
-											<div class="strength-line">
-												<span class="strength-label">Strength</span>
-												<span class="strength-value">{pct(row.strength)}</span>
-											</div>
-											<ProgressBar
-												value={row.strength}
-												color={strengthColor(row.strength)}
-												label={`Recall strength for ${row.item.term}`}
-											/>
-										</div>
-
-										{#if row.item.notes}
-											<p class="notes">{row.item.notes}</p>
-										{/if}
-
-										<div class="history">
-											<span class="history-label">Review history</span>
-											{#if reviewsOf(row.item) === 0}
-												<p class="sub none">
-													No reviews yet — this word is still waiting for its first.
-												</p>
-											{:else}
-												{@const shown = ticksOf(row.item).slice(-HISTORY_CAP)}
-												{@const earlier = reviewsOf(row.item) - shown.length}
-												<div class="ticks">
-													{#each shown as entry, index (`${entry.at}-${index}`)}
-														<span
-															class="tick"
-															style={`background: ${gradeColor(entry.grade)};`}
-															title={`${GRADE_LABELS[entry.grade] ?? 'Graded'} · ${formatAbsolute(entry.at)}`}
-														></span>
-													{/each}
-												</div>
-												<p class="sub">
-													Oldest to newest{earlier > 0 ? ` · ${earlier} earlier not shown` : ''}
-												</p>
+										<div class="word-facts">
+											<p class="sub">
+												First seen {formatRelative(row.item.introducedAt, now)} · {formatAbsolute(
+													row.item.introducedAt
+												)}
+											</p>
+											{#if row.item.notes}
+												<p class="notes">{row.item.notes}</p>
+											{/if}
+											{#if statusError?.id === row.item.id}
+												<p class="error" role="alert">{statusError.message}</p>
 											{/if}
 										</div>
 									</div>
@@ -749,10 +764,11 @@
 					</dd>
 				</div>
 				<div class="entry-def">
-					<dt>Difficulty</dt>
+					<dt>Read · Recall · Listen</dt>
 					<dd>
-						How stubborn the scheduler thinks <em>this word</em> is, on a 1–10 scale. It creeps up when
-						you forget it and eases down when you find it easy.
+						A word's cards, each with its own memory: reading it, producing it from its meaning, and
+						hearing it. Read comes in when the word is added; recall and listen once read has held
+						for a while. Add a card now, or suspend one you never want to see.
 					</dd>
 				</div>
 				<div class="entry-def">
@@ -783,8 +799,9 @@
 				<div class="entry-def">
 					<dt>Lapses</dt>
 					<dd>
-						How many times a word you had already learned came back wrong. Each one shortens the
-						next interval and nudges the word's difficulty up.
+						How many times a card you had already learned came back wrong. Each one shortens the
+						next interval. A card with eight or more is a <strong>leech</strong>: flagged here so
+						you can rework or suspend it; nothing suspends it for you.
 					</dd>
 				</div>
 			</dl>
@@ -1337,7 +1354,7 @@
 	/* Inside the detail: a run of independent blocks of very different heights,
 	   which is the `.spread-flow` case rather than the `.spread` one — two
 	   balanced columns at ≥48rem, a grid leaving a hole under every short block
-	   while it waited for the facts sheet. Forgetting sits below the flow, so it
+	   while it waited for the tallest card. Forgetting sits below the flow, so it
 	   stays at the foot. The flow's gap is the blocks' own spacing. */
 	.detail .spread-flow {
 		--gap: 1rem;
@@ -1373,30 +1390,30 @@
 		font-size: 0.88rem;
 	}
 
-	.history-label {
-		display: block;
-		margin-bottom: 0.35rem;
-		font-size: 0.62rem;
-		font-weight: 700;
-		letter-spacing: 0.09em;
-		text-transform: uppercase;
-		color: var(--text-muted);
+	/* One card of the word: its own facts, strength and status controls. */
+	.card-face {
+		display: grid;
+		gap: 0.6rem;
 	}
 
-	/* One tally mark per review, oldest at the left — the margin of a notebook
-	   where you keep score. Wraps rather than scrolls: a long history should
-	   grow downwards like everything else on the page. */
-	.ticks {
+	.face-head {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 3px;
+		align-items: center;
+		gap: 0.4rem;
+		margin: 0;
+		font-size: 0.95rem;
 	}
 
-	.tick {
-		width: 4px;
-		height: 1.05rem;
-		border-radius: 1px;
-		opacity: 0.85;
+	.status-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem;
+	}
+
+	.word-facts {
+		display: grid;
+		gap: 0.5rem;
 	}
 
 	/* Forgetting ------------------------------------------------------------- */

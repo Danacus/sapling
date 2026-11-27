@@ -7,8 +7,6 @@
 //! a multi-cloze names a second word beside the one it was asked for, as a
 //! passage does.
 
-use sapling_srs::ItemSrs;
-
 use crate::fits::Serving;
 use crate::help::HelpLevel;
 use crate::kinds::{kind_of, Want, WireType};
@@ -22,18 +20,14 @@ use crate::stream::{head, low_water_mark, next_pick, upcoming, Judge};
 use crate::topup::{plan_top_up, Scope};
 use crate::word::Word;
 use crate::Challenge;
+use sapling_domain::cards::Template;
 
 const DAY: f64 = 86_400_000.0;
 const START: f64 = 1_700_000_000_000.0;
 
+/// A word just learnt in Review: practice serves no other.
 fn word(id: usize) -> Word {
-    Word {
-        id: format!("w{id}"),
-        term: format!("t{id}"),
-        meaning: format!("m{id}"),
-        romanization: None,
-        srs: None,
-    }
+    Word::learnt(&format!("w{id}"), 0.0, 0.0, 0.0)
 }
 
 /// A language without readings, as the default; one with readings under each
@@ -182,12 +176,8 @@ fn no_word_waits_for_more_than_one_refill_under(name: &str, serving: &Serving, d
             now += 20_000.0;
             for (w, at) in schedule.iter().enumerate() {
                 if let Some((days, last)) = *at {
-                    words[w].srs = Some(ItemSrs {
-                        due: last + days * DAY,
-                        retrievability: 0.9f64.powf((now - last) / (days * DAY)),
-                        strength: 0.0,
-                        stability: Some(days),
-                    });
+                    let retrievability = 0.9f64.powf((now - last) / (days * DAY));
+                    words[w] = Word::learnt(&words[w].id, retrievability, days, 0.0);
                 }
             }
             let mark = low_water_mark(None, None);
@@ -265,7 +255,10 @@ fn no_word_waits_for_more_than_one_refill_under(name: &str, serving: &Serving, d
                 .map(|item| words.iter().position(|w| w.id == *item).unwrap())
                 .collect();
             let skill = at.iter().map(|&w| truth[w]).sum::<f64>() / at.len() as f64;
-            let memory: f64 = at.iter().map(|&w| words[w].memory()).product();
+            let memory: f64 = at
+                .iter()
+                .map(|&w| words[w].memory(Template::Read))
+                .product();
             let correct = rng.next_f64() < memory * sigmoid(skill);
             ratings.learn(&Observation {
                 at: now,
@@ -277,8 +270,8 @@ fn no_word_waits_for_more_than_one_refill_under(name: &str, serving: &Serving, d
                     .iter()
                     .map(|&w| Evidence {
                         item_id: words[w].id.clone(),
-                        memory: words[w].memory(),
-                        stability: words[w].stability(),
+                        memory: words[w].memory(Template::Read),
+                        stability: words[w].stability(Template::Read),
                     })
                     .collect(),
                 outcome: if correct { 1.0 } else { 0.0 },

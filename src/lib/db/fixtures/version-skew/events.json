@@ -3,7 +3,7 @@
 		"deviceId": "fixture-device",
 		"now": 1710244800000,
 		"orderFree": true,
-		"note": "A log carrying rows this build cannot read: `wordShelved`, a kind only a newer build writes, and two `itemAdded` payloads with `notes: null`, which the schema rejects because absent is not null. Every one of them stays in the log — the export lists all eight rows, field for field — and none of them reaches the read model: item-skewed is never added, so the patch naming it waits forever. item-shared is the sharp case: its unreadable add sits ahead of a readable one in log order, so the refold a tied patch triggers has to take the base it can read rather than fail on the one it cannot."
+		"note": "A log carrying rows this build cannot read: `wordShelved`, a kind only a newer build writes; two `itemAdded` payloads with `notes: null`, which the schema rejects because absent is not null; and four card events that do not parse — a review of a template that does not exist, a status that is not one, settings with a retention of 2, and a `write` card naming two characters. Every one of them stays in the log — the export lists all twelve rows, field for field — and none of them reaches the read model: item-skewed is never added, so the patch naming it waits forever. item-shared is the sharp case: its unreadable add sits ahead of a readable one in log order, so the refold a tied patch triggers has to take the base it can read rather than fail on the one it cannot."
 	},
 	"events": [
 		{
@@ -115,6 +115,61 @@
 				"fields": {
 					"meaning": "mountain (a)"
 				}
+			}
+		},
+		{
+			"seq": 9,
+			"id": "ev-card-speak",
+			"type": "cardReviewed",
+			"at": 1710061800000,
+			"device": "dev-b",
+			"payload": {
+				"card": "speak:item-known",
+				"grade": 3,
+				"durationMs": 4000
+			}
+		},
+		{
+			"seq": 10,
+			"id": "ev-card-paused",
+			"type": "cardStatusSet",
+			"at": 1710061860000,
+			"device": "dev-b",
+			"payload": {
+				"card": "read:item-known",
+				"status": "paused"
+			}
+		},
+		{
+			"seq": 11,
+			"id": "ev-settings-bad",
+			"type": "reviewSettingsSet",
+			"at": 1710061920000,
+			"device": "dev-b",
+			"payload": {
+				"templates": {
+					"read": {
+						"entry": 0,
+						"retention": 2
+					}
+				}
+			}
+		},
+		{
+			"seq": 12,
+			"id": "ev-write-two",
+			"type": "cardReviewed",
+			"at": 1710061980000,
+			"device": "dev-b",
+			"payload": {
+				"card": "write:学生",
+				"grade": 3,
+				"durationMs": 0,
+				"level": 0,
+				"mistakes": 0,
+				"hinted": false,
+				"itemId": "item-known",
+				"word": "学生"
 			}
 		}
 	]

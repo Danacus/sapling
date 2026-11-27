@@ -418,7 +418,8 @@ someone to run the check by hand.
   whichever reaches the channel first is served first.
 
 - **The device id is a file, `device-id`, beside the database.** It is half of a
-  review's identity (`reviews` is keyed `(itemId, at, device)`), so it must
+  legacy review's identity (`review_key` is `(itemId, at, device)`) and of
+  every event's envelope, so it must
   survive every restart *and* `resetData`, which empties the whole database,
   `meta` included. It is minted once with UUID v4 and never rewritten. There is
   no `init` handshake here — that exists because the browser's Worker cannot

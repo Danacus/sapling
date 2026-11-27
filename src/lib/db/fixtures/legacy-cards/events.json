@@ -1,0 +1,148 @@
+{
+	"meta": {
+		"deviceId": "fixture-device",
+		"now": 1710244800000,
+		"orderFree": false,
+		"note": "Legacy facts read as cards: `itemReviewed` folds as a legacy `read` review keyed `(item, at, device)` — a duplicate under a fresh event id collapses — and `reviewAmended` replaces the review it names, so it must follow it in the log; `characterPracticed` folds as a `write` review graded from its facts (not legacy); a `cardReviewed` lands on the same `read` card the legacy reviews seeded."
+	},
+	"events": [
+		{
+			"seq": 1,
+			"id": "add-w-book",
+			"type": "itemAdded",
+			"at": 1710061200000,
+			"device": "dev-a",
+			"payload": {
+				"id": "w-book",
+				"kind": "vocab",
+				"term": "书",
+				"meaning": "book",
+				"romanization": "shū",
+				"introducedAt": 1710061200000
+			}
+		},
+		{
+			"seq": 2,
+			"id": "e-rev-1",
+			"type": "itemReviewed",
+			"at": 1710064800000,
+			"device": "dev-a",
+			"payload": {
+				"device": "dev-a",
+				"at": 1710064800000,
+				"itemId": "w-book",
+				"grade": 1
+			}
+		},
+		{
+			"seq": 3,
+			"id": "e-amend",
+			"type": "reviewAmended",
+			"at": 1710064805000,
+			"device": "dev-a",
+			"payload": {
+				"device": "dev-a",
+				"at": 1710064800000,
+				"itemId": "w-book",
+				"grade": 3,
+				"replaces": 1710064800000
+			}
+		},
+		{
+			"seq": 4,
+			"id": "e-rev-2",
+			"type": "itemReviewed",
+			"at": 1710147600000,
+			"device": "dev-b",
+			"payload": {
+				"device": "dev-b",
+				"at": 1710147600000,
+				"itemId": "w-book",
+				"grade": 4
+			}
+		},
+		{
+			"seq": 5,
+			"id": "e-rev-dup",
+			"type": "itemReviewed",
+			"at": 1710147600000,
+			"device": "dev-b",
+			"payload": {
+				"device": "dev-b",
+				"at": 1710147600000,
+				"itemId": "w-book",
+				"grade": 4
+			}
+		},
+		{
+			"seq": 6,
+			"id": "add-w-student",
+			"type": "itemAdded",
+			"at": 1710061200000,
+			"device": "dev-a",
+			"payload": {
+				"id": "w-student",
+				"kind": "vocab",
+				"term": "学生",
+				"meaning": "student",
+				"romanization": "xuésheng",
+				"introducedAt": 1710061200000
+			}
+		},
+		{
+			"seq": 7,
+			"id": "e-rev-3",
+			"type": "itemReviewed",
+			"at": 1710064800000,
+			"device": "dev-a",
+			"payload": {
+				"device": "dev-a",
+				"at": 1710064800000,
+				"itemId": "w-student",
+				"grade": 4
+			}
+		},
+		{
+			"seq": 8,
+			"id": "p-1",
+			"type": "characterPracticed",
+			"at": 1710147600000,
+			"device": "dev-a",
+			"payload": {
+				"character": "学",
+				"level": 0,
+				"mistakes": 0,
+				"hinted": false,
+				"itemId": "w-student",
+				"word": "学生"
+			}
+		},
+		{
+			"seq": 9,
+			"id": "p-2",
+			"type": "characterPracticed",
+			"at": 1710234000000,
+			"device": "dev-b",
+			"payload": {
+				"character": "学",
+				"level": 1,
+				"mistakes": 0,
+				"hinted": true,
+				"itemId": "w-student",
+				"word": "学生"
+			}
+		},
+		{
+			"seq": 10,
+			"id": "r-new",
+			"type": "cardReviewed",
+			"at": 1710234000000,
+			"device": "dev-a",
+			"payload": {
+				"card": "read:w-book",
+				"grade": 3,
+				"durationMs": 4000
+			}
+		}
+	]
+}

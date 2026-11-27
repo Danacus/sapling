@@ -1,7 +1,8 @@
 //! From a log of answers to what the model learns from: each answer's
 //! challenge, the help level it was shown at, and each word's memory just
-//! before it — FSRS's retrievability, folded from the word's reviews that came
-//! strictly earlier, so an answer's own review never explains itself.
+//! before it — FSRS's retrievability on the card the kind exercises (`read`
+//! when that card had no review yet), folded from the card's reviews that came
+//! strictly earlier.
 //!
 //! One implementation for both callers: the materializer hands in its read
 //! tables, and the calibration command hands in an export, folded here the way
@@ -13,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
+use sapling_domain::cards::{CardId, Template};
 use sapling_domain::events::{parse_envelope, typed_event, Payload, SyncEvent};
 use sapling_domain::types::Verdict;
 use sapling_srs::{current_retrievability, new_card_state, review_card, word_strength, Grade};
@@ -32,9 +34,11 @@ pub struct ReplayItem {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReplayReview {
     pub item_id: String,
+    pub template: Template,
     pub at: f64,
     pub grade: f64,
-    pub device: String,
+    /// The review's id: the tie-break after `at`, as the card fold orders.
+    pub id: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -72,9 +76,17 @@ struct Card<'a> {
 }
 
 impl Card<'_> {
+    fn new() -> Self {
+        Card {
+            card: new_card_state(0.0),
+            reviews: Vec::new(),
+            next: 0,
+        }
+    }
+
     /// Folds every review strictly before `at`; answers memory, strength and
-    /// stability then.
-    fn at(&mut self, at: f64) -> (f64, f64, f64) {
+    /// stability then, or `None` before the first.
+    fn at(&mut self, at: f64) -> Option<(f64, f64, f64)> {
         while let Some(review) = self.reviews.get(self.next) {
             if review.at >= at {
                 break;
@@ -87,13 +99,13 @@ impl Card<'_> {
             self.next += 1;
         }
         if self.next == 0 {
-            return (tuning().new_word_memory, 0.0, 0.0);
+            return None;
         }
-        (
+        Some((
             current_retrievability(&self.card, at),
             word_strength(&self.card, at),
             f64::from(self.card.stability),
-        )
+        ))
     }
 }
 
@@ -101,26 +113,21 @@ impl Card<'_> {
 /// over when its challenge is unknown or a match round, when a word it names
 /// no longer exists, or when it records a help level this build cannot read.
 pub fn observations(input: &ReplayInput) -> Vec<Observation> {
-    let mut by_item: HashMap<&str, Vec<&ReplayReview>> = HashMap::new();
+    let known: HashSet<&str> = input.items.iter().map(|i| i.id.as_str()).collect();
+    let mut cards: HashMap<(&str, Template), Card> = HashMap::new();
     for review in &input.reviews {
-        by_item.entry(&review.item_id).or_default().push(review);
+        if known.contains(review.item_id.as_str()) {
+            cards
+                .entry((review.item_id.as_str(), review.template))
+                .or_insert_with(Card::new)
+                .reviews
+                .push(review);
+        }
     }
-    let mut cards: HashMap<&str, Card> = input
-        .items
-        .iter()
-        .map(|item| {
-            let mut reviews = by_item.remove(item.id.as_str()).unwrap_or_default();
-            reviews.sort_by(|a, b| a.at.total_cmp(&b.at).then_with(|| a.device.cmp(&b.device)));
-            (
-                item.id.as_str(),
-                Card {
-                    card: new_card_state(item.introduced_at),
-                    reviews,
-                    next: 0,
-                },
-            )
-        })
-        .collect();
+    for card in cards.values_mut() {
+        card.reviews
+            .sort_by(|a, b| a.at.total_cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
+    }
 
     let mut results: Vec<&ReplayResult> = input.results.iter().collect();
     results.sort_by(|a, b| a.at.total_cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
@@ -134,14 +141,26 @@ pub fn observations(input: &ReplayInput) -> Vec<Observation> {
             continue;
         };
         let ids = challenge.item_ids();
-        if ids.is_empty() || !ids.iter().all(|id| cards.contains_key(id.as_str())) {
+        if ids.is_empty() || !ids.iter().all(|id| known.contains(id.as_str())) {
             continue;
         }
+        let template = kind.template();
         let mut words = Vec::with_capacity(ids.len());
         let mut weakest = f64::INFINITY;
         for id in ids {
-            let card = cards.get_mut(id.as_str()).expect("checked above");
-            let (memory, strength, stability) = card.at(result.at);
+            let mut at = |t: Template| {
+                cards
+                    .get_mut(&(id.as_str(), t))
+                    .and_then(|card| card.at(result.at))
+            };
+            // Both folds move forward to this answer, whichever is read.
+            let read = at(Template::Read);
+            let own = if template == Template::Read {
+                read
+            } else {
+                at(template).or(read)
+            };
+            let (memory, strength, stability) = own.unwrap_or((tuning().new_word_memory, 0.0, 0.0));
             weakest = weakest.min(strength);
             words.push(Evidence {
                 item_id: id.clone(),
@@ -202,21 +221,30 @@ pub fn busiest_profile(events: &[SyncEvent]) -> Option<String> {
 }
 
 /// One profile's log folded the way the merge rules fold it: the first add of
-/// an item or challenge wins, a delete wins over everything, a review is one
-/// per `(item, at, device)`, an amendment replaces the one it names, and an
-/// overturn sets the verdict its answer replays at (`correct` over `almost`
-/// should two name one answer), wherever in the log either sits.
+/// an item or challenge wins, a delete wins over everything, a word card's
+/// review is one per event less those undone, a legacy review one per `(item,
+/// at, device)` read as `read` with an amendment replacing the one it names,
+/// and an overturn sets the verdict its answer replays at (`correct` over
+/// `almost` should two name one answer), wherever in the log either sits.
 pub fn input_from_events(events: &[SyncEvent], profile: &str) -> ReplayInput {
     let mut items: Vec<ReplayItem> = Vec::new();
     let mut seen_items: HashSet<String> = HashSet::new();
     let mut deleted: HashSet<String> = HashSet::new();
-    let mut reviews: HashMap<(String, u64, String), ReplayReview> = HashMap::new();
+    let mut reviews: HashMap<String, ReplayReview> = HashMap::new();
+    let mut undone: HashSet<String> = HashSet::new();
     let mut challenges: HashMap<String, Challenge> = HashMap::new();
     let mut results: Vec<ReplayResult> = Vec::new();
     let mut seen_results: HashSet<String> = HashSet::new();
     let mut overturns: HashMap<(String, u64), Verdict> = HashMap::new();
-    let key =
-        |item: &str, at: f64, device: &str| (item.to_owned(), at.to_bits(), device.to_owned());
+    // The merge rules' `review_key`.
+    let key = |item: &str, at: f64, device: &str| format!("{item}|{at}|{device}");
+    let legacy = |item: &str, at: f64, grade: f64, id: String| ReplayReview {
+        item_id: item.to_owned(),
+        template: Template::Read,
+        at,
+        grade,
+        id,
+    };
 
     for event in events.iter().filter(|e| e.profile_id == profile) {
         match &event.payload {
@@ -232,28 +260,34 @@ pub fn input_from_events(events: &[SyncEvent], profile: &str) -> ReplayInput {
                 deleted.insert(p.item_id.clone());
             }
             Payload::ItemReviewed(p) => {
+                let id = key(&p.item_id, p.at, &p.device);
                 reviews
-                    .entry(key(&p.item_id, p.at, &p.device))
-                    .or_insert(ReplayReview {
-                        item_id: p.item_id.clone(),
-                        at: p.at,
-                        grade: p.grade,
-                        device: p.device.clone(),
-                    });
+                    .entry(id.clone())
+                    .or_insert(legacy(&p.item_id, p.at, p.grade, id));
             }
             Payload::ReviewAmended(p) => {
                 if let Some(replaces) = p.replaces {
                     reviews.remove(&key(&p.item_id, replaces, &p.device));
                 }
-                reviews.insert(
-                    key(&p.item_id, p.at, &p.device),
-                    ReplayReview {
-                        item_id: p.item_id.clone(),
-                        at: p.at,
+                let id = key(&p.item_id, p.at, &p.device);
+                reviews.insert(id.clone(), legacy(&p.item_id, p.at, p.grade, id));
+            }
+            Payload::CardReviewed(p) => {
+                let Some(CardId { template, subject }) = p.card_id() else {
+                    continue;
+                };
+                if template != Template::Write {
+                    reviews.entry(event.id.clone()).or_insert(ReplayReview {
+                        item_id: subject,
+                        template,
+                        at: event.at,
                         grade: p.grade,
-                        device: p.device.clone(),
-                    },
-                );
+                        id: event.id.clone(),
+                    });
+                }
+            }
+            Payload::CardReviewUndone(p) => {
+                undone.insert(p.review_id.clone());
             }
             Payload::ChallengeAdded(p) => {
                 let Some(value) = p.challenge.clone() else {
@@ -295,7 +329,7 @@ pub fn input_from_events(events: &[SyncEvent], profile: &str) -> ReplayInput {
         items,
         reviews: reviews
             .into_values()
-            .filter(|review| !deleted.contains(&review.item_id))
+            .filter(|review| !deleted.contains(&review.item_id) && !undone.contains(&review.id))
             .collect(),
         challenges,
         results,
@@ -337,15 +371,17 @@ mod tests {
             reviews: vec![
                 ReplayReview {
                     item_id: "w".into(),
+                    template: Template::Read,
                     at: DAY,
                     grade: 3.0,
-                    device: "d".into(),
+                    id: "a".into(),
                 },
                 ReplayReview {
                     item_id: "w".into(),
+                    template: Template::Read,
                     at: 5.0 * DAY,
                     grade: 3.0,
-                    device: "d".into(),
+                    id: "b".into(),
                 },
             ],
             challenges: [("c".to_owned(), cloze("c", "w"))].into(),
@@ -373,6 +409,28 @@ mod tests {
         assert_eq!(seen[1].help, HelpLevel::step(Step::Pick6));
         assert_eq!(seen[1].kind, WireType::Cloze);
         assert_eq!(seen[1].length, 4.0);
+    }
+
+    /// A kind reads the card it exercises once that card has a review, and
+    /// `read` before.
+    #[test]
+    fn a_recall_kind_reads_its_recall_card_once_reviewed() {
+        let typed = Challenge::from_value(json!({ "id": "t", "type": "typed-translation",
+            "direction": "toNative", "prompt": "Yo leo.", "acceptedAnswers": ["I read"], "itemIds": ["w"] }))
+        .unwrap();
+        let mut given = input();
+        given.challenges.insert("t".into(), typed);
+        given.results = vec![result("r1", "t", 2.0 * DAY, Some("plain"))];
+        let before = observations(&given)[0].words[0].stability;
+        given.reviews.push(ReplayReview {
+            item_id: "w".into(),
+            template: Template::Recall,
+            at: 1.5 * DAY,
+            grade: 1.0,
+            id: "c".into(),
+        });
+        let after = observations(&given)[0].words[0].stability;
+        assert!(before > after, "{before} {after}");
     }
 
     #[test]

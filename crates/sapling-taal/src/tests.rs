@@ -237,6 +237,9 @@ fn modes_map_to_taals_and_ids_carry_the_profile() {
     let textbook = to_taal("p1", &session(StudyMode::Textbook, hour, 8.5, 0.0));
     assert_eq!(textbook.id, format!("p1-textbook-{hour}"));
     assert_eq!(parts(&textbook), (0.0, 0.0, 8.5, 0.0));
+    let review = to_taal("p1", &session(StudyMode::Review, hour, 3.5, 0.0));
+    assert_eq!(review.id, format!("p1-review-{hour}"));
+    assert_eq!(parts(&review), (0.0, 0.0, 3.5, 0.0));
     let mut added = session(StudyMode::Words, hour, 0.0, 0.0);
     added.words = 5.0;
     let words = to_taal("p1", &added);

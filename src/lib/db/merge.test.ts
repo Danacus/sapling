@@ -6,8 +6,9 @@
  * - Most rules are **commutative by construction** — review identity, serve
  *   counting, result set-union, idempotent inserts — and {@link converges}
  *   checks that by applying each scenario forwards and backwards. The snapshot
- *   it compares includes `items.fsrsCard`, so a card that depended on arrival
- *   order would fail here.
+ *   it compares includes every card's `fsrsCard`, so a card that depended on
+ *   arrival order would fail here. Legacy `itemReviewed`s fold as `read`
+ *   reviews (`docs/cards.md`).
  * - The two overwrites are **decided by `at`**, not by arrival, so they are
  *   commutative too: the later timestamp wins whichever copy lands first.
  */
@@ -48,10 +49,13 @@ async function apply(drafts: Draft[]) {
 
 async function snapshot(store: TestBackend) {
 	return {
-		items: await store.query<{ notes: string | null; recentGrades: string }>(
-			'SELECT * FROM items ORDER BY id'
+		items: await store.query<{ notes: string | null }>('SELECT * FROM items ORDER BY id'),
+		reviews: await store.query<{ at: number; grade: number }>(
+			'SELECT * FROM cardReviews ORDER BY id'
 		),
-		reviews: await store.query<{ at: number; grade: number }>('SELECT * FROM reviews ORDER BY id'),
+		cards: await store.query<{ id: string; fsrsCard: string; reviews: number }>(
+			'SELECT * FROM cards ORDER BY id'
+		),
 		challenges: await store.query<{ content: string; reported: number; timesServed: number }>(
 			'SELECT * FROM challenges ORDER BY id'
 		),
@@ -132,14 +136,14 @@ describe('items', () => {
 	});
 
 	it('folds the same card from concurrent reviews whichever order they land in', async () => {
-		// The fold is over `(at, device)`, so the stored card cannot depend on
-		// which review the log happened to carry first — `converges` compares
-		// `fsrsCard` itself.
+		// The fold is over `(at, id)` — a legacy review's id is its `(item, at,
+		// device)` key — so the stored card cannot depend on which review the log
+		// happened to carry first; `converges` compares `fsrsCard` itself.
 		const state = await converges(
 			[addItem('i1', 0)],
 			[review('i1', 2000, 3, 'devA'), review('i1', 3000, 1, 'devB')]
 		);
-		expect(state.items[0]).toMatchObject({ reviewCount: 2, lastReviewedAt: 3000 });
+		expect(state.cards[0]).toMatchObject({ id: 'read:i1', reviews: 2, lastReviewAt: 3000 });
 	});
 
 	it('collapses a review the app submits twice', async () => {
@@ -150,7 +154,7 @@ describe('items', () => {
 			[review('i1', 2000, 3, 'devA', 'e1'), review('i1', 2000, 3, 'devA', 'e2')]
 		);
 		expect(state.reviews).toHaveLength(1);
-		expect(state.items[0]).toMatchObject({ reviewCount: 1 });
+		expect(state.cards[0]).toMatchObject({ reviews: 1 });
 	});
 
 	it('removes the item and its history when it is deleted', async () => {
@@ -175,8 +179,7 @@ describe('items', () => {
 	});
 
 	it('folds the same aggregates whether reviews land in order or out of it', async () => {
-		// The bulk read serves these columns instead of scanning `reviews`, so the
-		// incremental path and the refold path have to produce identical numbers.
+		// The incremental path and the refold path have to produce identical cards.
 		const reviews = [
 			review('i1', 1500, 3, 'devA'),
 			review('i1', 2500, 1, 'devA'),
@@ -184,21 +187,13 @@ describe('items', () => {
 		];
 		const state = await converges([addItem('i1', 1000)], reviews);
 
-		expect(state.items[0]).toMatchObject({
-			reviewCount: 3,
-			correctCount: 2,
-			lastReviewedAt: 3500
-		});
-		// The column is JSON text; its value is the contract, not how it prints.
-		expect(JSON.parse(state.items[0].recentGrades)).toEqual([
+		expect(state.cards[0]).toMatchObject({ reviews: 3, firstReviewAt: 1500, lastReviewAt: 3500 });
+		// And they are the fold of the rows themselves, in `(at, id)` order.
+		expect(state.reviews.map(({ at, grade }) => ({ at, grade }))).toEqual([
 			{ at: 1500, grade: 3 },
 			{ at: 2500, grade: 1 },
 			{ at: 3500, grade: 4 }
 		]);
-		// And they are the fold of the rows themselves, in `(at, device)` order.
-		expect(state.reviews.map(({ at, grade }) => ({ at, grade }))).toEqual(
-			JSON.parse(state.items[0].recentGrades)
-		);
 	});
 
 	it('applies a review of a word deleted elsewhere to nothing', async () => {
@@ -207,17 +202,17 @@ describe('items', () => {
 			{ id: 'del:i1', type: 'itemDeleted', payload: { itemId: 'i1' } },
 			review('i1', 2000, 3, 'devA')
 		]);
-		// The row is inserted — the rule is deliberately order-free — but it is
-		// unreachable: every read joins from `items`, and the tombstone is forever.
+		// The tombstone is forever: a late review of a deleted word folds nowhere.
 		expect(state.items).toHaveLength(0);
+		expect(state.reviews).toHaveLength(0);
 	});
 
 	it('keeps a review that arrives before the item it belongs to', async () => {
 		const state = await apply([review('i1', 2000, 3, 'devA'), addItem('i1')]);
 		expect(state.items).toHaveLength(1);
 		expect(state.reviews).toHaveLength(1);
-		// The review counts the moment the item lands, rather than sitting inert.
-		expect(state.items[0]).toMatchObject({ reviewCount: 1, lastReviewedAt: 2000 });
+		// A card folds whether or not its word has landed; reads show it once it has.
+		expect(state.cards[0]).toMatchObject({ reviews: 1, lastReviewAt: 2000 });
 	});
 });
 

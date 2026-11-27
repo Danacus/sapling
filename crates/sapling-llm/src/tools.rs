@@ -302,7 +302,7 @@ fn word_view(item: &KnowledgeItem) -> Value {
     view
 }
 
-/// No card: the core folds one from `introducedAt`. Dedupes against the list
+/// No cards: the core derives them. Dedupes against the list
 /// and within the batch, by card rather than by spelling.
 pub async fn add_words<C: ToolContext>(
     params: &AddWordsParams,
@@ -355,12 +355,7 @@ pub async fn add_words<C: ToolContext>(
             romanization,
             notes: trimmed(word.notes.as_deref()),
             introduced_at: ctx.now(),
-            fsrs_card: Value::Null,
-            srs: None,
-            review_count: None,
-            correct_count: None,
-            recent_grades: None,
-            history: Vec::new(),
+            cards: None,
         });
     }
 
@@ -410,7 +405,8 @@ async fn list_words<C: ToolContext>(params: &ListWordsParams, ctx: &C) -> StoreR
         .take(limit)
         .map(|item| {
             let mut view = word_view(item);
-            view["reviews"] = json!(item.review_count.unwrap_or(item.history.len() as f64));
+            let read = item.cards.as_ref().and_then(|c| c.read.as_ref());
+            view["reviews"] = json!(read.map_or(0.0, |c| c.reviews));
             view
         })
         .collect();
@@ -655,6 +651,7 @@ pub(crate) fn mock_call(name: ToolName, arguments: Value) -> Completion {
 pub(crate) mod tests {
     use super::*;
     use pollster::block_on;
+    use sapling_domain::cards::{CardMemory, CardState, CardStatus, WordCards};
 
     pub fn item(id: &str, term: &str, romanization: Option<&str>) -> KnowledgeItem {
         KnowledgeItem {
@@ -665,12 +662,22 @@ pub(crate) mod tests {
             romanization: romanization.map(str::to_owned),
             notes: None,
             introduced_at: 1.0,
-            fsrs_card: Value::Null,
-            srs: None,
-            review_count: Some(3.0),
-            correct_count: None,
-            recent_grades: None,
-            history: Vec::new(),
+            cards: Some(WordCards {
+                read: Some(CardMemory {
+                    state: CardState::Review,
+                    due: Some(2.0),
+                    retrievability: 0.9,
+                    stability: 3.0,
+                    strength: 0.3,
+                    reviews: 3.0,
+                    lapses: 0.0,
+                    status: CardStatus::Auto,
+                    entered: true,
+                    leech: false,
+                    last_review: Some(1.0),
+                }),
+                ..WordCards::default()
+            }),
         }
     }
 
@@ -714,7 +721,7 @@ pub(crate) mod tests {
         let items = ctx.items.borrow();
         let gato = &items[1];
         assert_eq!((gato.id.as_str(), gato.meaning.as_str()), ("id-1", "cat"));
-        assert_eq!(gato.fsrs_card, Value::Null);
+        assert_eq!(gato.cards, None);
         assert_eq!(gato.introduced_at, 1_700_000_000_000.0);
     }
 
@@ -835,7 +842,17 @@ pub(crate) mod tests {
         assert_eq!(edited.summary, "Updated 长 (meaning, notes)");
         let items = ctx.items.borrow();
         assert_eq!(items[1].meaning, "to grow");
-        assert_eq!(items[1].review_count, Some(3.0));
+        assert_eq!(
+            items[1]
+                .cards
+                .as_ref()
+                .unwrap()
+                .read
+                .as_ref()
+                .unwrap()
+                .reviews,
+            3.0
+        );
         drop(items);
 
         let cleared = call(

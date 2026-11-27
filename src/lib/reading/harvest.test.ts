@@ -14,9 +14,7 @@ function item(term: string): KnowledgeItem {
 		kind: 'vocab',
 		term,
 		meaning: `meaning of ${term}`,
-		fsrsCard: null,
-		introducedAt: NOW,
-		history: []
+		introducedAt: NOW
 	};
 }
 

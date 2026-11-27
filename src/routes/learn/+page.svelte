@@ -40,11 +40,11 @@
 	);
 	const genSummary = $derived(topUp?.status === 'done' ? (topUp.summary ?? '') : '');
 
-	const dueCount = $derived(plan?.dueCount ?? 0);
+	const learnt = $derived(plan?.learnt ?? 0);
 	const upcoming = $derived(plan?.topUp.upcoming ?? 0);
 	const covered = $derived(plan?.topUp.covered ?? 0);
 	const wants = $derived(plan?.topUp.wants ?? 0);
-	const dueFigure = $derived(plan?.topUp.due ?? false);
+	const todayFigure = $derived(plan?.topUp.today ?? false);
 	const uncovered = $derived(upcoming - covered);
 	const online = $derived(typeof navigator === 'undefined' || navigator.onLine !== false);
 	/** A key and a connection: the stream writes what it runs short of by itself. */
@@ -59,7 +59,6 @@
 		plan !== null && (plan.first !== null || plan.anything || (wants > 0 && streamWrites))
 	);
 	const hasWords = $derived((plan?.items.length ?? 0) > 0);
-	const aheadOfSchedule = $derived(canStart && dueCount === 0);
 	/**
 	 * Only when the button can write and the stream cannot — practice mode. With
 	 * a key the stream fills these gaps itself, and offline neither can.
@@ -97,6 +96,13 @@
 			};
 		}
 
+		if (learnt === 0) {
+			return {
+				body: 'Practice uses the words you have learnt in Review. Learn a few there first.',
+				actions: [{ href: '/review', label: 'Go to Review' }]
+			};
+		}
+
 		const say = (body: string) => ({
 			body: mock ? `${body} In practice mode it's instant and free.` : body,
 			actions: []
@@ -113,12 +119,6 @@
 			return say(
 				`${uncovered} of those still ${uncovered === 1 ? 'needs' : 'need'} a challenge — a new lesson writes ${wants}.`
 			);
-		}
-		if (aheadOfSchedule) {
-			return {
-				body: "Nothing due right now — practice reviews words before they're due.",
-				actions: []
-			};
 		}
 		return null;
 	});
@@ -180,16 +180,14 @@
 		<header class="practice-head ll-rise">
 			<p class="eyebrow">Tend what is growing</p>
 			<h1>Practice</h1>
-			<p>Review the words that need you now, or prepare fresh challenges for later.</p>
+			<p>Use the words you have learnt in Review, or prepare fresh challenges for later.</p>
 		</header>
 
 		<div class="practice-grid">
 			<section class="card ready-card ll-rise" style="animation-delay: 70ms">
 				<p class="card-kicker">Practice</p>
 				<h2>
-					{#if dueCount > 0}
-						{dueCount} word{dueCount === 1 ? '' : 's'} ready
-					{:else if canStart}
+					{#if canStart}
 						Practice is ready
 					{:else}
 						Prepare to practise
@@ -206,12 +204,12 @@
 								{covered}<span class="fig-of">/{upcoming}</span>
 							</span>
 							<span class="fig-label">
-								{dueFigure ? 'Due' : 'Next'} word{upcoming === 1 ? '' : 's'} with fresh challenges
+								{todayFigure ? "Today's" : 'Next'} word{upcoming === 1 ? '' : 's'} with fresh challenges
 							</span>
 						</div>
 						<div class="figure">
-							<span class="fig-num" class:pending={dueCount > 0}>{dueCount}</span>
-							<span class="fig-label">Word{dueCount === 1 ? '' : 's'} due</span>
+							<span class="fig-num">{learnt}</span>
+							<span class="fig-label">Word{learnt === 1 ? '' : 's'} learnt</span>
 						</div>
 					</div>
 				{/if}

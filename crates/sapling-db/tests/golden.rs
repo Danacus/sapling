@@ -248,19 +248,17 @@ fn canonical(value: Value) -> Value {
 
 fn probe(core: &Core, events: &[Value]) -> Value {
     let ids = ids_in(events);
-    let all = |recent: bool| {
-        by_id(
-            core.get_all_items(recent)
-                .expect("get_all_items")
-                .into_iter()
-                .map(to_value)
-                .collect(),
-        )
-    };
+    let all = by_id(
+        core.get_all_items()
+            .expect("get_all_items")
+            .into_iter()
+            .map(to_value)
+            .collect(),
+    );
     let mut known = core.get_known_terms().expect("get_known_terms");
     known.sort();
     let mut reads = json!({
-        "getAllItems": { "lean": all(false), "withRecentGrades": all(true) },
+        "getAllItems": all,
         "getItem": by_key(&ids.items, |id| core.get_item(id).expect("get_item")),
         "getPool": by_id(core.get_pool().expect("get_pool")),
         "poolSize": core.pool_size().expect("pool_size"),
@@ -274,6 +272,9 @@ fn probe(core: &Core, events: &[Value]) -> Value {
         "missingObjects": core.missing_objects().expect("missing_objects"),
         "getCharacters": core.get_characters().expect("get_characters"),
         "writingSession": core.writing_session(None).expect("writing_session"),
+        "getReviewSettings": core.get_review_settings().expect("get_review_settings"),
+        "reviewQueue": core.review_queue().expect("review_queue"),
+        "reviewDecks": core.review_decks().expect("review_decks"),
         "clipsFor": by_key(&ids.terms, |term| Some(core.clips_for(&[term.to_owned()], None).expect("clips_for"))),
         "getKnownTerms": known,
         "getConversations": core.get_conversations().expect("get_conversations"),
@@ -302,16 +303,10 @@ fn data_only(mut reads: Value) -> Value {
 /// How far apart the model's floats may be, relative to their magnitude.
 const MODEL_TOLERANCE: f64 = 1e-4;
 
-/// The numbers that come out of the `f32` model: the two the card stores,
-/// and the three `srs` derives from them at read time. `srs.due` is not one —
-/// it is the card's own `due`, a whole minute, and it still has to match exactly.
-const MODEL_FLOATS: [&str; 5] = [
-    ".fsrsCard.stability",
-    ".fsrsCard.difficulty",
-    ".srs.retrievability",
-    ".srs.strength",
-    ".srs.stability",
-];
+/// The numbers that come out of the `f32` model: a card's stability and
+/// difficulty, and the retrievability and strength a read derives from them.
+/// `due` is not one — a whole minute, and it still has to match exactly.
+const MODEL_FLOATS: [&str; 4] = [".stability", ".difficulty", ".retrievability", ".strength"];
 
 /// The difficulty model's ratings, learned from the stabilities the `f32`
 /// model computed.

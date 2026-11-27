@@ -1,4 +1,5 @@
-//! The part of a `KnowledgeItem` the challenge layer reads, and the two facts
+//! The part of a `KnowledgeItem` the challenge layer reads — its cards'
+//! memory, `docs/cards.md` — and the two facts
 //! about a word that are *display*, never difficulty: how far along it looks
 //! (the home page's garden and the reader's colours) and how likely the reader
 //! is to hide its reading. Neither decides what a challenge asks — that is the
@@ -10,7 +11,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use sapling_srs::ItemSrs;
+use sapling_domain::cards::{CardMemory, CardState, CardStatus, Template, WordCards};
 
 use crate::model::tuning;
 
@@ -24,49 +25,97 @@ pub struct Word {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub romanization: Option<String>,
-    /// As of the read; absent for a word never scheduled, which reads as brand new.
+    /// As of the read; absent for a word built by hand, which reads as never
+    /// reviewed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub srs: Option<ItemSrs>,
+    pub cards: Option<WordCards>,
 }
 
 impl Word {
-    /// The strength bar: display only.
+    fn card(&self, template: Template) -> Option<&CardMemory> {
+        self.cards.as_ref().and_then(|c| c.get(template))
+    }
+
+    /// The card practice reads a kind by: its own once reviewed, else `read`.
+    fn exercised(&self, template: Template) -> Option<&CardMemory> {
+        self.card(template)
+            .filter(|c| c.reviewed())
+            .or_else(|| self.card(Template::Read).filter(|c| c.reviewed()))
+    }
+
+    /// The `read` card's strength bar: display only.
     pub fn strength(&self) -> f64 {
-        self.srs.as_ref().map_or(0.0, |srs| srs.strength)
+        self.card(Template::Read).map_or(0.0, |c| c.strength)
     }
 
-    /// When the schedule owes this word; a word never scheduled is owed now.
-    pub fn due_at(&self, now: f64) -> f64 {
-        self.srs.as_ref().map_or(now, |srs| srs.due)
+    /// The `read` card's chance of recall now, 0 before its first review.
+    pub fn retrievability(&self) -> f64 {
+        self.card(Template::Read).map_or(0.0, |c| c.retrievability)
     }
 
-    pub fn is_due(&self, now: f64) -> bool {
-        self.due_at(now) <= now
+    /// Learnt in Review: the `read` card has a review. Practice serves no other.
+    pub fn is_learnt(&self) -> bool {
+        self.card(Template::Read).is_some_and(CardMemory::reviewed)
     }
 
-    /// FSRS's chance the word is remembered now. A word FSRS has no curve for
-    /// — never reviewed — reads the model's new-word memory, as replay does.
-    pub fn memory(&self) -> f64 {
-        match &self.srs {
-            Some(srs) if srs.retrievability > 0.0 => srs.retrievability,
+    /// The newest review of any of the word's cards today.
+    pub fn reviewed_today(&self) -> Option<f64> {
+        self.cards.as_ref().and_then(|c| c.reviewed_today)
+    }
+
+    /// FSRS's chance the word is remembered now, on the card `template`
+    /// names (`read` until that one has a review). A word never reviewed reads
+    /// the model's new-word memory, as replay does.
+    pub fn memory(&self, template: Template) -> f64 {
+        match self.exercised(template) {
+            Some(card) if card.retrievability > 0.0 => card.retrievability,
             _ => tuning().new_word_memory,
         }
     }
 
-    /// FSRS's stability in days, what the ratings read a word by; 0 for a
-    /// word never reviewed.
-    pub fn stability(&self) -> f64 {
-        self.srs
-            .as_ref()
-            .and_then(|srs| srs.stability)
-            .unwrap_or(0.0)
+    /// FSRS's stability in days on the same card, what the ratings read a
+    /// word by; 0 for a word never reviewed.
+    pub fn stability(&self, template: Template) -> f64 {
+        self.exercised(template).map_or(0.0, |c| c.stability)
+    }
+
+    /// A word learnt in Review whose `read` card stands at these numbers —
+    /// for a simulation, which has no store to read cards from.
+    pub fn learnt(id: &str, retrievability: f64, stability: f64, strength: f64) -> Word {
+        Word {
+            id: id.to_owned(),
+            term: id.to_owned(),
+            meaning: format!("m-{id}"),
+            romanization: None,
+            cards: Some(WordCards {
+                read: Some(reviewed_memory(strength, retrievability, stability)),
+                ..WordCards::default()
+            }),
+        }
     }
 
     /// A word with nothing to write or grade a challenge about.
     pub fn is_writable(&self) -> bool {
         !crate::text::js_trim(&self.term).is_empty()
             && !crate::text::js_trim(&self.meaning).is_empty()
+    }
+}
+
+/// A card reviewed once and standing at these numbers.
+pub fn reviewed_memory(strength: f64, retrievability: f64, stability: f64) -> CardMemory {
+    CardMemory {
+        state: CardState::Review,
+        due: Some(0.0),
+        retrievability,
+        stability,
+        strength,
+        reviews: 1.0,
+        lapses: 0.0,
+        status: CardStatus::Auto,
+        entered: true,
+        leech: false,
+        last_review: Some(0.0),
     }
 }
 
@@ -116,17 +165,17 @@ pub fn hide_reading_probability(strength: f64) -> f64 {
 pub(crate) mod tests {
     use super::*;
 
+    pub use super::reviewed_memory as memory;
+
     pub fn word(id: &str, strength: Option<f64>) -> Word {
         Word {
             id: id.into(),
             term: id.into(),
             meaning: format!("meaning of {id}"),
             romanization: None,
-            srs: strength.map(|strength| ItemSrs {
-                due: 0.0,
-                retrievability: 1.0,
-                strength,
-                stability: None,
+            cards: strength.map(|strength| WordCards {
+                read: Some(memory(strength, 1.0, 0.0)),
+                ..WordCards::default()
             }),
         }
     }
@@ -153,13 +202,25 @@ pub(crate) mod tests {
     #[test]
     fn a_word_never_reviewed_reads_the_new_word_memory_and_no_stability() {
         let fresh = word("w", None);
-        assert_eq!(fresh.memory(), tuning().new_word_memory);
-        assert_eq!(fresh.stability(), 0.0);
+        assert_eq!(fresh.memory(Template::Read), tuning().new_word_memory);
+        assert_eq!(fresh.stability(Template::Read), 0.0);
+        assert!(!fresh.is_learnt());
         let mut known = word("w", Some(0.5));
-        let srs = known.srs.as_mut().unwrap();
-        srs.retrievability = 0.7;
-        srs.stability = Some(12.0);
-        assert_eq!(known.memory(), 0.7);
-        assert_eq!(known.stability(), 12.0);
+        let read = known.cards.as_mut().unwrap().read.as_mut().unwrap();
+        read.retrievability = 0.7;
+        read.stability = 12.0;
+        assert_eq!(known.memory(Template::Read), 0.7);
+        assert_eq!(known.stability(Template::Read), 12.0);
+        assert!(known.is_learnt());
+    }
+
+    #[test]
+    fn a_kind_reads_its_own_card_once_reviewed_and_read_before() {
+        let mut w = word("w", Some(0.5));
+        w.cards.as_mut().unwrap().read.as_mut().unwrap().stability = 12.0;
+        assert_eq!(w.stability(Template::Recall), 12.0, "falls back to read");
+        w.cards.as_mut().unwrap().recall = Some(memory(0.1, 0.6, 2.0));
+        assert_eq!(w.stability(Template::Recall), 2.0);
+        assert_eq!(w.memory(Template::Recall), 0.6);
     }
 }

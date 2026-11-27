@@ -15,7 +15,7 @@ const { setBackendForTesting } = await import('$lib/db/backend');
 const { makeTestBackend } = await import('$lib/db/backend.testing');
 const {
 	createProfile,
-	recordCharacterPractice,
+	recordWriting,
 	recordStudy,
 	recordTextbookStudy,
 	saveProfile,
@@ -161,13 +161,14 @@ describe('pushTaal', () => {
 	it('sends characters written as Taal study, a minute per five', async () => {
 		setTaalCode(CODE);
 		for (const character of ['学', '生', '中', '文', '字']) {
-			await recordCharacterPractice({
+			await recordWriting({
 				character,
 				level: 0,
 				mistakes: 0,
 				hinted: false,
 				itemId: 'w1',
-				word: character
+				word: character,
+				durationMs: 0
 			});
 		}
 		const { sent, fetchImpl } = fakeTaal(200);

@@ -1,12 +1,13 @@
-//! Character writing: candidates from the stable words, the ladder folded per
-//! character in `(at, event id)` order whatever the arrival order, and no
-//! write ever reaching a word.
+//! Character writing, the Writing deck: candidates from words whose `read`
+//! card is stable, `write` cards folded in `(at, event id)` order whatever
+//! the arrival order, legacy `characterPracticed` folding as `write` reviews,
+//! and no write ever reaching a word's cards.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
+use sapling_db::writing::WritingPractice;
 use sapling_db::Core;
-use sapling_domain::events::CharacterPracticed;
 use sapling_domain::Utc;
 use sapling_store::rusqlite_sql::RusqliteSql;
 use serde_json::{json, Value};
@@ -54,14 +55,15 @@ fn word(seq: u32, id: &str, term: &str, grade: u8) -> Vec<Value> {
     ]
 }
 
-fn practice(character: &str, level: u8, mistakes: u32, hinted: bool) -> CharacterPracticed {
-    CharacterPracticed {
+fn practice(character: &str, level: u8, mistakes: u32, hinted: bool) -> WritingPractice {
+    WritingPractice {
         character: character.into(),
         level,
         mistakes,
         hinted,
         item_id: "w1".into(),
         word: "学生".into(),
+        duration_ms: 3000.0,
     }
 }
 
@@ -130,13 +132,16 @@ fn practice_never_touches_a_word() {
     let core = open(clock.clone());
     core.apply_remote(&word(1, "w1", "学生", 4)).unwrap();
     let before = core.get_item("w1").unwrap();
-    let reviews = |core: &Core| core.query("SELECT * FROM reviews", &[]).unwrap().len();
+    let reviews = |core: &Core| {
+        core.query("SELECT * FROM cardReviews WHERE template <> 'write'", &[])
+            .unwrap()
+            .len()
+    };
     let count = reviews(&core);
 
-    let folded = core
-        .record_character_practice(&practice("学", 0, 0, false))
-        .unwrap();
-    assert_eq!((folded.level, folded.review_count), (1, 1.0));
+    core.record_writing(&practice("学", 0, 0, false)).unwrap();
+    let folded = &core.get_characters().unwrap()[0];
+    assert_eq!((folded.level, folded.memory.reviews), (1, 1.0));
     assert_eq!(core.get_item("w1").unwrap(), before);
     assert_eq!(reviews(&core), count);
     for table in ["results", "challenges", "difficultyParts"] {
@@ -164,12 +169,8 @@ fn practice_never_touches_a_word() {
 #[test]
 fn an_invalid_practice_is_refused() {
     let core = open(Rc::new(Cell::new(T0)));
-    assert!(core
-        .record_character_practice(&practice("学生", 0, 0, false))
-        .is_err());
-    assert!(core
-        .record_character_practice(&practice("学", 4, 0, false))
-        .is_err());
+    assert!(core.record_writing(&practice("学生", 0, 0, false)).is_err());
+    assert!(core.record_writing(&practice("学", 4, 0, false)).is_err());
     assert!(core.get_characters().unwrap().is_empty());
 }
 
@@ -202,6 +203,32 @@ fn the_fold_is_the_same_in_either_arrival_order() {
 
     let read = forward.get_characters().unwrap();
     assert_eq!(read, backward.get_characters().unwrap());
-    // The newest practice — a clean pass at level 1 — sets the level.
-    assert_eq!((read[0].level, read[0].review_count), (2, 4.0));
+    // The newest practice — a clean pass at level 1 — sets the level; the
+    // legacy practices fold as `write` reviews, not legacy ones.
+    assert_eq!((read[0].level, read[0].memory.reviews), (2, 4.0));
+}
+
+#[test]
+fn a_new_card_review_and_a_legacy_practice_fold_into_one_write_card() {
+    let clock = Rc::new(Cell::new(T0 + DAY));
+    let core = open(clock.clone());
+    core.apply_remote(&[row(
+        1,
+        "p1",
+        "characterPracticed",
+        T0,
+        json!({ "character": "学", "level": 2, "mistakes": 0, "hinted": false, "itemId": "w1", "word": "学生" }),
+    )])
+    .unwrap();
+    core.record_writing(&practice("学", 3, 0, false)).unwrap();
+    let read = core.get_characters().unwrap();
+    assert_eq!(read.len(), 1);
+    assert_eq!((read[0].level, read[0].memory.reviews), (3, 2.0));
+    let legacy: Vec<f64> = core
+        .query("SELECT legacy FROM cardReviews ORDER BY at", &[])
+        .unwrap()
+        .iter()
+        .map(|r| r.f64("legacy").unwrap())
+        .collect();
+    assert_eq!(legacy, [0.0, 0.0]);
 }

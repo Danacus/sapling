@@ -24,7 +24,8 @@ These hold across every part and outrank any section below.
 
 ## Glossary
 
-- **Word** (card, item): a term in the target language, its meaning in the native language, an optional reading and optional notes. A card is identified by its spelling *plus* its reading, so homographs (长 *cháng* "long", 长 *zhǎng* "to grow") are two cards. Each word has one spaced-repetition card.
+- **Word** (item): a term in the target language, its meaning in the native language, an optional reading and optional notes. A word is identified by its spelling *plus* its reading, so homographs (长 *cháng* "long", 长 *zhǎng* "to grow") are two words. A word holds no memory; its cards do.
+- **Card**: one skill on one subject, with its own spaced-repetition memory (`docs/cards.md`): `read`, `recall` and `listen` per word, `write` per Han character. "The word's card" outside Review means its `read` card.
 - **Garden / library**: all words for one language pair. A learner can have several, one per target language; everything is per library unless said otherwise.
 - **Level**: derived from library size, never asked: under 150 words beginner, under 600 elementary, under 2,000 intermediate, otherwise advanced.
 - **Reading**: the Latin-script transcription of a target-language string (pinyin, romaji). Latin-script languages have none.
@@ -32,7 +33,7 @@ These hold across every part and outrank any section below.
 - **Help level**: one way of showing a stored challenge with more or less support (bigger word bank, native hint, reading visible, audio first).
 - **Memory**: the spaced-repetition model's chance that the learner still recalls a word now (retrievability).
 - **Rating**: a learned number with a margin (how sure it is): one per kind and help level, the two every word's side shares, and a length slope per kind.
-- **Strength**: a display-only number per word (stability × memory) behind the garden's *sprouting / growing / rooted* beds. It never decides what is served.
+- **Strength**: a display-only number per card (stability × memory) behind the garden's *sprouting / growing / rooted* beds, read off `read`. It never decides what is served.
 - **Aim**: the success rate practice targets (Easier / Normal / Harder).
 - **Verdict**: `correct`, `almost` (accepted near miss) or `wrong`.
 - **Text**: an immutable piece of reading material — a list of segments, timed (subtitle cues) or untimed (paragraphs) — with an optional reference to a recording.
@@ -47,14 +48,12 @@ The open questions that change the most, gathered from the sections below. The f
 - **The day streak** is anchored to the last active day (a month-old streak still shows) and tolerates two missed days. → *Activity page*
 
 **Scope and product**
-- Should practice ever stop by itself — a daily goal, a session length, a token budget? Review-ahead currently runs, and spends, indefinitely. → *The practice stream*
-- Should there be a daily limit on new words? A 40-word check run makes 40 words due at once. → *Spaced repetition*
+- Should practice ever stop by itself — a daily goal, a session length, a token budget? The stream currently runs, and spends, indefinitely. → *The practice stream*
 - Is *translate to target* (the only full production exercise) retired for good? → *Challenge types*
 - Should keyless learners write mock lessons at all? Today they get fixed Spanish or Mandarin sentences tagged with their own word. → *Mock mode*
 - Should an overturned answer be added to the challenge's accepted answers, and be recorded as right in history? → *Answering and feedback*
 - Readings in the reader are Mandarin-only. Should other non-Latin languages get readings (a local romanizer, or the model's)? → *Romanization*
-- Inflected forms never match a tracked word (no lemmatisation), and a homograph can be graded on the wrong card. Accept or address? → *The reader*
-- Should conversation and the follow view credit reviews for words used or read correctly? → *Conversation mode*, *Follow view*
+- Inflected forms never match a tracked word (no lemmatisation), and a homograph can be coloured from the wrong card. Accept or address? → *The reader*
 - Is `/tts-test` a feature or a developer tool? → *Voice test bench*
 
 **Data, privacy and durability**
@@ -70,13 +69,13 @@ The open questions that change the most, gathered from the sections below. The f
 - Desktop and Android are marked *spike*. What makes them shipped: CSP, signing, a cancellable voice download, reloads that work on deep routes? → *Desktop host*, *Android host*
 - Should the first use of a neural voice ever start a 365–439 MB download silently? → *Background tasks*
 
-**Copy that disagrees with behaviour** — cheap to fix, listed in each section: Home's "reviews" counts answers; the Words page empty state points at practice; Profile says languages switch "from home"; the reader's legend uses different bed names; Explore says "bring subtitles"; "Continue reading" always opens at page 1.
+**Copy that disagrees with behaviour** — cheap to fix, listed in each section: Profile says languages switch "from home"; the reader's legend uses different bed names; Explore says "bring subtitles"; "Continue reading" always opens at page 1.
 
 ---
 
 ## Part 1 — The learning loop
 
-How a learner gets words, how they are practised, how hard each challenge is, when each word comes back, and the pages that show progress. Vocabulary entry through the assistant, conversation and reading is in Part 2; here it matters only that every word arrives through *add words* as an ordinary card.
+How a learner gets words, how they are reviewed and practised, how hard each challenge is, when each card comes back, and the pages that show progress. Vocabulary entry through the assistant, conversation and reading is in Part 2; here it matters only that every word arrives through *add words* as an ordinary card.
 
 ### Onboarding
 
@@ -109,7 +108,7 @@ Purpose: build a starting vocabulary fast by tapping words the learner already r
 
 Behaviour
 - Entry points: onboarding's level step, Home's empty-library hero (when a model can write), and Explore.
-- **Check mode**: an intro, then grids of up to 20 tiles. A tile shows the term (and reading); tapping selects it and reveals its meaning, so a wrong guess can be untapped. **Next** adds the selected words and fetches another grid; **Done** adds them and shows a summary ("N words added", *Practice now*, *Back to Explore*).
+- **Check mode**: an intro, then grids of up to 20 tiles. A tile shows the term (and reading); tapping selects it and reveals its meaning, so a wrong guess can be untapped. **Next** adds the selected words and fetches another grid; **Done** adds them and shows a summary ("N words added", *Practice now*, *Back to Explore*); the words are learnt in Review before practice uses them.
 - **Starter mode**: pick a topic (preset chips — Greetings, Food, Travel, Family, Work — or free text), then one grid of 12 words on it, all pre-selected. **Add these** adds and finishes; **More on this topic** adds and fetches another 12.
 - A running "N added" counter shows words actually added (duplicates of existing cards are not counted).
 
@@ -119,11 +118,10 @@ Rules
 - First grid: empty library → "start" (the most common everyday words); non-empty library → "same as the most recently added words".
 - The model is told to exclude every term in the library and every term shown this run (newest 2,000 kept). This is a hint only: the client drops anything that is the same card as a library word, a word already shown, or a repeat within the grid, and fetches again — up to 3 calls — until the grid is full. After three it shows what it has; a grid with nothing new is a retryable error.
 - A grid fetch is a short foreground call, not a background task. A failure leaves the grid in place and pressing again only re-fetches; if a later call in a multi-call grid fails, the learner gets the words already gathered.
-- No frequency rank, no vocabulary-size estimate, no stored state of its own. Tapped words go through the same add-words path as everywhere else and become fresh cards, due immediately.
+- No frequency rank, no vocabulary-size estimate, no stored state of its own. Tapped words go through the same add-words path as everywhere else; each word's `read` card enters the Words deck as new.
 
 Open questions
-- Words tapped as "already known" and words from a starter topic (genuinely new) start with identical cards; nothing records that the learner claimed to know them.
-- A large check run makes dozens of words due at once (see SRS open questions on new-word limits).
+- Words tapped as "already known" and words from a starter topic (genuinely new) start with identical new cards; nothing records that the learner claimed to know them. The Words deck's daily new limit paces them in.
 
 ---
 
@@ -136,20 +134,17 @@ Behaviour
 - **Hero** — exactly one recommendation, first match wins:
   1. No words and no model → "Add a model key to generate your first words" → Settings key field; secondary "or import a text" → Media's Text drawer.
   2. No words → "Plant your first {target} words" → word check.
-  3. Words due → "N words ready" → Practice (copy mentions reviews already done today, if any).
-  4. Otherwise → "Your garden is caught up" → Explore.
+  3. Anything due or new in the decks → "N to review" → Review (copy mentions cards already reviewed today, if any). The Writing deck counts only for Chinese.
+  4. Words learnt in Review → "Put your words to use" → Practice, secondary "or explore something new".
+  5. Otherwise → "Your garden is caught up" → Explore.
 - **Continue**: the three most recent conversations and reading texts, newest first, linking back into them.
 - **Garden**: total word count and a bar split into *sprouting / growing / rooted* (strength below 0.15, below 0.45, and above). Links to the Words page.
 - **Activity**: last seven local days as bars of answers per day, plus "N reviewed today" / "A quiet day so far". Links to the Activity page.
 
 Rules
-- Due count = words whose card is due now.
-- Home's "reviews today" is the number of challenge answers logged today (match rounds included), not distinct words reviewed.
+- "N to review" = due plus new cards across the decks (`reviewDecks`).
+- "Reviewed today" counts card reviews filed today (`cardReviewed`).
 - Numbers are a snapshot taken when the page loads.
-
-Open questions
-- The label says "reviews" but counts answers; the Activity page separates "answers" from "words reviewed". Pick one meaning.
-- "Caught up" points to Explore although practice can always continue into review-ahead; is that intended?
 
 ---
 
@@ -158,11 +153,11 @@ Open questions
 Purpose: show what practice would do right now and start it; optionally write challenges ahead of time or on a topic.
 
 Behaviour
-- **Practice card**: title "N words ready" / "Practice is ready" / "Prepare to practise".
-  - Figure **covered / upcoming** labelled "Due words with fresh challenges" when anything is due (upcoming = every due word), otherwise "Next words with fresh challenges" (upcoming = the next 20 soonest-due words). *Covered* = the word has a challenge available right now (same rule serving uses).
-  - Figure **words due**.
+- **Practice card**: title "Practice is ready" / "Prepare to practise".
+  - Figure **covered / upcoming** labelled "Today's words with fresh challenges" when any word was reviewed today (upcoming = every such word), otherwise "Next words with fresh challenges" (upcoming = the next 20 in the list). *Covered* = the word has a challenge available right now (same rule serving uses).
+  - Figure **words learnt** (a `read` card with a review).
   - **Start practising**, enabled when the stream would serve something immediately, or any word further down has something, or (with a key and a connection) a batch could be written for the first word.
-  - A notice line: no words → "a lesson practises words you already have" with links to Conversation and Assistant (no generate button); nothing startable → says so (and that offline blocks writing); nothing due but startable → "practice reviews words before they're due".
+  - A notice line: no words → "a lesson practises words you already have" with links to Conversation and Assistant (no generate button); words but none learnt → "Practice uses the words you have learnt in Review" with a link to Review; nothing startable → says so (and that offline blocks writing).
 - **Lesson card** ("Write ahead or on a topic" with a key; "Write a new lesson" in mock mode): optional topic (free text, 8 fixed chips with 4 shown, recent topics remembered on this device), and a button:
   - "Write N new challenges" (N = what a press would write), "Everything is covered" when N = 0 (disabled), "Add words before writing a lesson" with no words, "Generating…" while running.
   - One line of outcome: the task summary ("N challenges added — M requests failed") or the error with *Try again*.
@@ -170,7 +165,7 @@ Behaviour
 
 Rules
 - Starting never touches the network and is instant; the stream decides everything once started.
-- A press writes for the **whole collection** in urgency order (not just the next few words), only for words with nothing available, two challenges per such word, capped at 24 per press; the next press continues where the cap cut off.
+- A press writes for **every learnt word** in the stream's order (not just the next few words), only for words with nothing available, two challenges per such word, capped at 24 per press; the next press continues where the cap cut off.
 - A topic colours the lesson; it adds no extra challenges and does not change which words are written for.
 - With a key and a connection the card is framed as optional: the stream writes what it needs by itself.
 - The generation runs as a background task that survives navigation; the screen re-reads its figures when one finishes.
@@ -183,39 +178,39 @@ Open questions
 
 ### The practice stream
 
-Purpose: one continuous run of challenges, always about the word the schedule most needs, at a difficulty that lands near the learner's aim, until the learner stops.
+Purpose: one continuous run of challenges putting the words learnt in Review to use, at a difficulty that lands near the learner's aim, until the learner stops. Practice reads card memory and never writes it.
 
 Behaviour
 - Top bar: a stop ✕ and an "N answered" counter (no progress bar; there is no planned length).
-- Each challenge is picked only after the previous answer's writes have landed, against the store as it is then (so the last review, rating change and serve stamp are visible to the next pick).
-- **Which word**: the list of words in urgency order — due words first, most overdue first; then not-yet-due words, soonest due first (review-ahead); ties by id. Words without a term or meaning are skipped.
+- Each challenge is picked only after the previous answer's writes have landed, against the store as it is then (so the last rating change and serve stamp are visible to the next pick).
+- **Which word**: only words whose `read` card has a review, in order — the words this stream has served least first; then words with any card reviewed today, most recent first; then the rest, lowest `read` recall chance first; ties by id. Words without a term or meaning are skipped.
 - **Which challenge for that word**: among the word's *available* challenges (below), prefer rested over resting, then the help level whose predicted success sits closest to the aim, then never-served (newest first) over served (longest ago first).
 - **Waiting**: when the head word has nothing available and a batch can be written for it (key + connection, not already asked for), the screen shows "Writing more challenges for you…" with a Stop button, and continues the moment the batch lands. A batch started from the Practice start screen also wakes a waiting stream.
 - **Passing**: when no batch can help the head (already asked for, a batch failed or was cancelled, no key, offline), the head is passed for the first word further down the same list that has something. The head stays first and is served the moment it has something.
 - **Ending by itself**: only when no word in the list has anything and nothing can be written. The summary then says why — the failed batch's error, no key ("add your key… practice writes more as you go"), offline, or "nothing new could be written just now" — with **Try again** beside **Back to Practice**. Try again forgets which words were already asked for.
 - **Stopping**: the ✕ goes straight to the summary with no confirmation (straight back to Practice if nothing was answered). Every answer is already saved.
 - **Background refill**: after the first pick and after every answer, if the learner can write and no generation is running, the stream asks for challenges for the words among the next *low-water-mark* words with fewer than two available. The mark is (batch time ÷ answering pace) + 2, clamped to 4–20 words; pace is the median of the last 10 answer times (default 15 s), batch time is the last measured batch (default 45 s).
-- **Free match rounds**: after every 4 answered challenges about *early* words (strength below 0.3), the next step is a locally built match-pairs round from early words — 5 pairs, at least 3, unique labels on both sides — but only if a real challenge exists to follow it.
+- **Free match rounds**: after every 4 answered challenges about *early* words (`read` strength below 0.3), the next step is a locally built match-pairs round from early words — 5 pairs, at least 3, unique labels on both sides — but only if a real challenge exists to follow it.
 - Audio for each challenge is pre-rendered while it is shown, one clip at a time; the task tray is hidden while a challenge is on screen.
 - In mock mode a banner reads "Practice mode — add your OpenRouter key in Settings for personalized content."
 
 Rules (invariants)
 - **One list, one predicate.** Serving and refill read the same urgency-ordered list through the same availability rule, so a word refill considers stocked has rows serving would serve, and a word serving waits on is exactly one refill writes for.
-- **Available** = not reported; every word it cites still exists; of a kind still in use; not already shown in this stream; *rested* (never served, or last answered ≥ 3 days ago) — or merely resting when the word is due. Fit never makes a challenge unavailable (see Difficulty).
+- **Available** = not reported; every word it cites still exists; of a kind still in use; not already shown in this stream; *rested* (never served, or last answered ≥ 3 days ago) — or merely resting when the word was reviewed today. Fit never makes a challenge unavailable (see Difficulty).
 - No challenge is shown twice in one stream (this also keeps a word re-queued minutes after a miss from getting the same sentence back).
 - A word a refill asked for is never asked for again until something of it is served; a batch that fails or is cancelled gives its words back.
 - At most one generation runs at a time; there is at most one refill claim in flight.
-- Due-first is load-bearing: freshly written challenges never outrank due reviews.
+- A word served this stream moves behind the words not yet served, so the stream walks the whole list rather than staying on one word.
 - An unanswered challenge was never stamped, so it simply returns in the next stream.
 - Practice never introduces a word. New vocabulary arrives only through add-words (check, assistant, conversation, reading).
 
 Session summary
-- "Practice done" with *correct + almost / answered*, accuracy % (same ratio), **words strengthened** (distinct words practised that were not new), **day streak**, and a **New words** list (words drilled for the first time in this stream, with reading unless readings are Off). Confetti; a two-leaf mark at ≥ 80% accuracy, one leaf below.
+- "Practice done" with *correct + almost / answered*, accuracy % (same ratio), **words strengthened** (distinct words practised that were not new), **day streak**, and a **New words** list (words learnt in Review today, one `read` review so far, used here, with reading unless readings are Off). Confetti; a two-leaf mark at ≥ 80% accuracy, one leaf below.
 - Match rounds count as answers in the counter and summary (correct, or almost if any mismatch).
 - On reaching the summary the device triggers a sync push.
 
 Open questions
-- The stream never ends on its own while anything is writable: review-ahead continues indefinitely and, with a key, keeps spending tokens on words far from due. Should review-ahead be bounded (a daily goal, a session length, "caught up" stop)?
+- The stream never ends on its own while anything is writable: with a key it keeps spending tokens on the whole learnt list. Should it be bounded (a daily goal, a session length, a "done" stop)?
 - A fresh learner's first stream with a key typically opens on a wait (~45 s) because nothing has been written yet; onboarding does not pre-write.
 - The summary shows the same ratio twice (score and accuracy), and both include free match rounds, which can never be wrong.
 - An overturned answer counts as correct in the summary but stays `wrong` in the result history and the Activity page.
@@ -227,7 +222,7 @@ Open questions
 Purpose: grade instantly and locally, show the right answer, and let the learner dispute a grade.
 
 Behaviour
-- Every reviewing challenge has a **Skip** button until answered. Skip is a `wrong` answer in every respect (FSRS Again, the challenge type reads harder); the banner says "Skipped — the answer was:".
+- Every reviewing challenge has a **Skip** button until answered. Skip is a `wrong` answer in every respect (the challenge type reads harder); the banner says "Skipped — the answer was:".
 - On commit a **feedback banner** slides up:
   - Headline: "Correct!", "Almost — we counted it.", "Not quite.", "N of M blanks correct." (a multi-blank answer with some right), or "Accepted — your answer counts." after an overturn.
   - Detail: "Correct form: …" (almost, showing the closest accepted form), "Answer: …" (wrong), "Also fine: …" (overturned); the answer's reading underneath unless readings are Off.
@@ -239,17 +234,15 @@ Behaviour
 - **Overturn**: if the explain call agrees a `wrong` answer should have counted, the banner repaints green and the answer counts as `correct` (or `almost` where a blank was almost).
 
 Rules
-- Verdict → FSRS grade: wrong → Again, almost → Hard, correct → Good. Never Easy; response time never infers a grade.
-- A multi-blank answer reviews each word with its own blank's verdict; the overall verdict is the worst blank.
-- An overturn *replaces* the answer's review (the card is refolded as if that grade had been given at the answer's instant); it never stacks a second review.
-- An overturn replaces each wrong word's Again with Good, and the difficulty model learns the answer as a success. The stored result keeps what was answered.
+- An answer files its result and serve stamp and never a card review: only Review and the writing screen grade cards.
+- A multi-blank answer's overall verdict is the worst blank.
+- An overturn re-verdicts the answer and nothing else: the difficulty model learns it as a success. The stored result keeps what was answered.
 - The dispute is judged against what the learner's screen actually showed (visible bank/tiles, whether the native line was shown); without the native line, any correct answer to what was visible counts.
 - Match rounds never touch any card or rating; they are logged only.
 - Response time is recorded but never graded on (it only sets the refill pace).
 
 Open questions
 - An overturn does not add the learner's answer to the challenge's accepted answers, so the same answer is graded wrong again next time the row is served.
-- `almost` is auto-Hard with no way for the learner to say "that was fine".
 - Explain is offered on match rounds (a locally built drill) and in mock mode (where it never overturns).
 - The banner component has a "Finish" label path for a last challenge that the stream never uses.
 
@@ -315,7 +308,7 @@ Purpose: estimate the chance the learner answers a challenge right, learned from
 
 Concept
 - **Prediction**: chance of a right answer = sigmoid(*word* − *challenge* − *slope* × (length − middle of the kind's lengths)).
-  - The **word side** is read off the spaced-repetition card's stability: scale · ln(1 + stability) + base, two numbers every word shares; no number per word. A challenge about several words uses their average.
+  - The **word side** is read off the stability of the card the kind exercises (typed translation exercises `recall`, every other kind `read`; `read` while that card has no review): scale · ln(1 + stability) + base, two numbers every word shares; no number per word. A challenge about several words uses their average.
   - The **challenge side** is one rating per kind and help level; nothing is written per kind.
   - Each kind has a **length slope**. A row's length is the length it was **asked** to be written at (measured from its shape only for rows without that record).
 - **Margins**: every rating has a margin, how sure it is. Answers shrink it; a challenge rating's widens again with days unanswered, never past where it started.
@@ -323,7 +316,7 @@ Concept
 - **Aim** (profile): Easier / Normal / Harder = a target chance of 0.90 / 0.80 / 0.70 (shown to the learner as "about 9 / 8 / 7 in 10 right"). Changing it takes effect on the next pick; nothing is rebuilt.
 
 Serving
-- **Memory picks which word; the ratings pick which challenge.**
+- **The list picks which word; the ratings pick which challenge.**
 - Among the word's available challenges at every help level, each challenge rating is rolled once within its margin, and the option whose rolled chance is nearest the target is served. A well-known rating is taken only where it fits; an unsure one now and then rolls into reach and is corrected by its answer.
 - Fit never makes a challenge unavailable; it only orders them. The roll is seeded per stream position, so the same position picks the same.
 
@@ -342,31 +335,34 @@ Open questions
 
 ---
 
-### Spaced repetition (review scheduling)
+### Review and spaced repetition
 
-Purpose: decide *when* each word comes back.
+Purpose: decide *when* each card comes back, and grade it. The contract is `docs/cards.md`.
 
 Behaviour
-- FSRS-6 with default parameters, desired retention 0.9, maximum interval 100 years.
+- **Cards**: one per template and subject — `read` (term → reading, meaning), `recall` (meaning → term), `listen` (audio → term) per word, `write` per Han character (Chinese only). A word without a term or a meaning has none.
+- **Entering**: `read` enters when the word is added; `recall` once `read` is 7 days stable, `listen` at 3 days, `write` once some word holding the character is 7 days stable on `read`. Thresholds and retention are settings per template (any template can be off); a card's status overrides the rule: `active` (added now) or `suspended` (never shown). A card with a review stays in.
+- **The Review tab** (in the main navigation, between Today and Practice) has two decks: **Words** (`read`, `recall`, `listen`) and **Writing** (the writing screen, Chinese only), each showing due and new counts.
+- **The Words deck**: learning steps due now, then reviews due (lowest recall chance first), then new cards up to 20 a day (`read` by when the word was added first, then cards a rule or *Add now* entered, strongest `read` first). Once one of a word's cards is reviewed today its other cards are buried until tomorrow. The front shows; **Show answer** (Space) turns it; **Again / Hard / Good / Easy** (1–4) grade it, each with the interval it would give; **Undo** reverts this session's last review and puts its card back on the front. A `listen` card whose audio cannot play is skipped for the session. When only a learning step later today is left, the page says when and brings it.
+- FSRS-6 with default parameters per template, desired retention 0.9 by default, maximum interval 100 years.
 - Card states: **New → Learning → Review**, and **Relearning** after a lapse.
   - Learning steps: 1 min, 10 min. Again → back to 1 min; Hard → ~6 min (midway); Good → next step, then graduate to the model's interval; Easy → graduate immediately.
   - Relearning step: 10 min after Again on a Review card (counts a lapse).
   - Review intervals are whole days with Hard < Good < Easy enforced (each at least a day apart).
-- A word is **due** when its due time is at or before now. A newly added word is due immediately.
-- Every answer to a reviewing challenge files one review per cited word at the answer's instant; the card is derived by folding that word's whole review log.
-- Shown numbers per word: **due**, **recall chance** (retrievability, by whole elapsed days), and **strength** = log-scaled stability (30 days = mature) × recall chance.
+- A card is **due** when its due time is at or before now; a card never reviewed is new, not due.
+- A card's state is the fold of its own reviews in time order. Shown numbers per card: **due**, **recall chance** (retrievability, by whole elapsed days), and **strength** = log-scaled stability (30 days = mature) × recall chance. A card with 8 or more lapses is a **leech**, flagged and never suspended by itself.
 
 Rules
 - One scheduler implementation; screens only read derived numbers.
-- Reviews can be *replaced* (overturn) — the card refolds from the log, never compensates.
-- **Strength is display only**: the strength bar, the garden's sprouting/growing/rooted beds, the reader's colours, and the match-round "early word" threshold. It never decides what is served or how hard.
-- Early review (review-ahead) is graded like any review; FSRS simply banks a smaller gain.
+- Only Review and the writing screen grade cards. Practice, the reader, the assistant, the extension and the garden read them.
+- **Strength is display only**: the strength bar, the garden's sprouting/growing/rooted beds, the reader's colours, and the match-round "early word" threshold — all read off `read`. It never decides what is served or how hard.
+- Old reviews from practice, reading and imports fold as legacy `read` reviews, and old character practices as `write` reviews.
 - Numbers are snapshots as of the last read; a page left open across a due time needs a refetch.
 
 Open questions
-- **No daily limit on new words**: every added word is due on arrival, so a 40-word check run puts 40 new words at the front of the queue alongside reviews (older additions first, since due = introduction time).
-- FSRS parameters are never personalised from the learner's history, although the difficulty model is.
-- Day boundaries for intervals are UTC calendar days, while streaks and activity use local days.
+- FSRS parameters are never personalised from the learner's history, although the difficulty model is; legacy reviews are flagged so a fitter can skip them.
+- Day boundaries for intervals are UTC calendar days, while the daily new limit, burying, streaks and activity use local days.
+- Review settings (thresholds, retention, daily limits) have no screen yet.
 
 ---
 
@@ -377,7 +373,7 @@ Purpose: turn "these words need challenges" into stored challenges, using the le
 Behaviour
 - Triggered two ways, both as a background task titled "New lesson" (or "New lesson · {topic}") in the task tray with steps (checking what's missing, building prompts, requesting, validating, saving), cancellable, surviving navigation:
   1. **The stream's refill**, automatically, for the next few words that have nothing.
-  2. **The learner's press** on the Practice screen, for the whole collection, with an optional topic.
+  2. **The learner's press** on the Practice screen, for every learnt word, with an optional topic.
 - What is sent: native and target language, the derived level, the optional topic, the learner's "About me" (≤ 500 chars), the **whole vocabulary as terms** (so sentences can be built from words the learner already knows), and per request a list of {word, meaning, length}. Each kind is one request of up to 6 words (configurable), 3 in flight.
 - **Level** is derived from library size: < 150 words beginner, < 600 elementary, < 2000 intermediate, else advanced.
 - Result: "N challenges added", plus "— M requests failed" when some requests returned nothing usable even after one corrective retry. Failed words simply still want challenges.
@@ -407,29 +403,29 @@ Behaviour
 - Home and onboarding treat "no key" as "no model" (no word check offered) — but the developer flag counts as a model.
 
 Open questions
-- **Mock lesson content is fixed Spanish or Mandarin sentences merely tagged with the learner's word**, so a keyless learner of French who presses the button gets Spanish sentences that do not contain their word, stored in the pool and graded into their real cards. Should keyless users be able to write mock lessons at all?
+- **Mock lesson content is fixed Spanish or Mandarin sentences merely tagged with the learner's word**, so a keyless learner of French who presses the button gets Spanish sentences that do not contain their word, stored in the pool and answered as real practice. Should keyless users be able to write mock lessons at all?
 - Keyless users can never get words via the word check (Home sends them to Settings), yet the Practice screen advertises free mock lessons once words exist.
 
 ---
 
 ### Words page ("Garden")
 
-Purpose: full transparency into every word and its schedule — *why* this word is due and that one not.
+Purpose: full transparency into every word and its cards — *why* this card is due and that one not — and where a card's status is set.
 
 Behaviour
-- Summary tiles that double as filters: Words, Due now, New, Learning, Review, Relearning.
-- Search over term, meaning and reading; sort by due date (default, ascending — the stream's order), strength, recall chance, stability, difficulty (FSRS), reviews, lapses, accuracy, first seen, alphabetical; direction toggle.
-- Each row: term with reading (always shown here, whatever the readings setting), a readout of the active sort (strength bar for strength/alphabetical; coloured red < 0.5, amber < 0.85, green above), and a speak button.
-- Opening a row shows state, due ("in 3 d" / "2 h overdue"), stability, FSRS difficulty, recall chance, interval, reviews, lapses, accuracy (share of reviews graded Good or better), first seen, last review, strength bar, notes, and the last 40 review grades as coloured ticks. Several rows may be open, at most one per visual grid row.
+- A **Card** selector (Read, Recall, Listen; Read by default) sets which card every tile, filter, sort and row readout reads.
+- Summary tiles that double as filters: Words, Due now, Leeches, New, Learning, Review, Relearning.
+- Search over term, meaning and reading; sort by due date (default, ascending; a card never reviewed last), strength, recall chance, stability, reviews, lapses, first seen, alphabetical; direction toggle.
+- Each row: term with reading (always shown here, whatever the readings setting), a readout of the active sort (strength bar for strength/alphabetical; coloured red < 0.5, amber < 0.85, green above), the card's state, and a speak button.
+- Opening a row shows the word's cards side by side — each with its state, leech and suspended tags, due ("in 3 d" / "2 h overdue"), stability, recall chance, reviews, lapses, last review and strength bar — and **Add now** (a card not entered yet), **Suspend** and **Unsuspend**; then when the word was first seen and its notes. Several rows may be open, at most one per visual grid row.
 - **Forget** a word: at the bottom of an opened row behind an explicit confirm ("removes its progress and review history. There is no undo."). 
 - A "How to read this page" glossary.
 
 Rules
-- Forgetting deletes the word's card and history everywhere; every challenge citing it (including multi-word passages shared with other words) becomes unplayable.
-- The only write on this page is forgetting.
+- Forgetting deletes the word, its cards and their reviews everywhere; every challenge citing it (including multi-word passages shared with other words) becomes unplayable. A `write` card belongs to its character and stays.
+- The writes on this page are a card's status and forgetting.
 
 Open questions
-- Empty state says "Your first session writes the first entry" and links to Practice, but practice never adds words. It should point to the word check / assistant.
 - No way to edit a word (term, meaning, reading, notes) here; only the assistant can.
 - Strength colour thresholds (0.5 / 0.85) differ from Home's garden beds (0.15 / 0.45).
 
@@ -461,19 +457,18 @@ Purpose: look back at the days the learner showed up.
 Behaviour
 - **Streak card**: current day streak, longest streak, active days, total answers.
 - **Calendar**: one Monday-first month at a time; back/forward (not past the current month), "Today" to return. Cell shade (5 levels) is relative to the busiest day in the visible month; a cell's number is its activity total. Future days are disabled.
-- **Day detail**: answers with % right (correct + almost), a correct/almost/wrong bar, and counts of words reviewed, looked up and added.
-- **Month summary**: active days, answers with % right, words reviewed, words explored (lookups), words planted (added).
+- **Day detail**: answers with % right (correct + almost), a correct/almost/wrong bar, and counts of cards reviewed, words looked up and words added.
+- **Month summary**: active days, answers with % right, cards reviewed, words explored (lookups), words planted (added).
 
 Rules
-- A day is any local day with an answer, a review, a lookup or a word added.
-- Activity total per day = answers + distinct words reviewed + lookups + words added.
-- "Words reviewed" per day counts distinct words still in the library.
+- A day is any local day with an answer, a card review, a lookup or a word added.
+- Activity total per day = answers + card reviews + lookups + words added.
+- "Reviewed" per day counts card reviews — a word card's only while its word is still in the library — and character writes.
 - **Streak** = consecutive active days counted back from the most recent active day, tolerating gaps of up to two inactive days. Longest streak uses the same tolerance.
 
 Open questions
 - The streak is anchored to the last active day, not today: a learner inactive for a month still sees their old streak. And a gap of two missed days does not break it. Both look accidental for a "day streak".
 - Looking up a word or adding one counts as a streak day, the same as practising.
-- Month "words reviewed" sums per-day distinct counts, so one word reviewed on five days counts five.
 - Answers include match rounds (never wrong) and overturned answers stay `wrong`, so "% right" differs from what session summaries showed.
 
 ---
@@ -487,13 +482,15 @@ Everything reached from **Explore**: the Media section (texts to read, listen to
 **Purpose:** the hub for meeting new language in context, as opposed to drilling words the learner already has.
 
 Behaviour:
-- Explore is a primary destination in the app's main navigation. It shows four doors, each with a title and one line of copy:
+- Explore is a primary destination in the app's main navigation. It shows five doors, each with a title and one line of copy:
   1. **Check what you know** (its intro links to the starter mode, "New to the language?").
   2. **Have a conversation** (goes to conversation mode).
   3. **Read or watch** (goes to Media).
-  4. **Ask the assistant** (goes to the chat).
+  4. **Read a textbook** (goes to the page viewer).
+  5. **Ask the assistant** (goes to the chat).
+- Writing characters is not here: it is Review's Writing deck.
 - Home links into these features from three places:
-  - The recommendation card. With an empty garden and no API key, it points to Settings and offers "or import a text". With an empty garden and a key, it offers "Check what you know". When nothing is due, it offers "Explore something new".
+  - The recommendation card. With an empty garden and no API key, it points to Settings and offers "or import a text". With an empty garden and a key, it offers "Check what you know". When nothing is due or new in Review and no word is learnt, it offers "Explore something new".
   - A "continue" list of the three most recent conversations and texts.
   - An "All activities" link.
 - The reader (`/read/<id>`) and an open conversation (`/converse/<id>`) are
@@ -529,7 +526,7 @@ Behaviour:
 - **What the model is given:**
   - the learner's languages and their free-text "about me";
   - the vocabulary as bare terms: garden terms plus any legacy *known* marks, trimmed, deduplicated and capped at 400;
-  - up to 12 **focus** words with their meanings, drawn from the words most overdue for review;
+  - up to 12 **focus** words with their meanings, drawn from the words whose `read` card is most overdue;
   - the optional topic;
   - the level.
 - **What the model must write:**
@@ -613,7 +610,7 @@ Open questions:
 
 ### The reader
 
-**Purpose:** read one text a page at a time, with every word one tap from "what is this?". The colouring and readings reflect what the app knows *today* about each word. Reading is also review for the garden words in the text.
+**Purpose:** read one text a page at a time, with every word one tap from "what is this?". The colouring and readings reflect what the app knows *today* about each word.
 
 #### Word segmentation and status
 - **Segmentation.** The browser's built-in word segmentation is the base. On top of that, the learner's garden terms and legacy known terms win by greedy longest match. So 自行车 stays one tappable word once the learner holds it, even though the segmenter would split it.
@@ -698,36 +695,26 @@ Open questions:
 - **Listen** (paged view only) reads the current page's pieces aloud in order, synthesising ahead to avoid gaps between pieces. Pressing it again (Stop) cuts playback off.
 - It is disabled, with a tooltip pointing to Settings, when speech is off. Speech stops when the page turns or the learner leaves.
 
-#### Reading as review
-- **A tap on a tracked word is an "Again" review.** This happens only once for that word on this page, and not when the word's last grade today is already Again.
-- **Not looking a word up counts as "Good", but only at one explicit moment:** the learner presses Next page or Finished reading, then confirms in the panel.
-  - The confirm card states what will be written: "N words read without a lookup count as remembered", plus the looked-up count, or "Nothing new to count on this page".
-  - Every tracked word on that page that was not tapped *on that page*, and has not already had a Good today, then gets one Good.
-- **Two guards, two purposes:**
-  - The per-page "tapped" set lets a word looked up on page one and read fine on page three graduate from relearning.
-  - "Not already Good today" stops a word that appears on every page from collecting a Good per page.
-- Grade state is worked out from each card's own most recent grade today, so it survives a reload and agrees with drill sessions: a word failed in this morning's drill arrives already counted as forgotten.
-- On the last page, a receipt replaces the button. It totals every page confirmed in this open, e.g. "12 garden words read fine · 1 forgotten", or "every garden word here was already reviewed today".
-- Plain and known words are never graded. Reading does not affect the streak or the daily count.
+#### Reading grades nothing
+- The reader reads card memory and never writes it: colours and statuses come from each word's `read` card. Memory is graded in Review.
+- A tap records a lookup (`wordLookedUp`) and nothing else. Next page and Previous page only turn the page; the last page has no button and no receipt.
+- Reading does not affect the streak or the daily count beyond its lookups.
 
 #### Delete
 - **Delete** (header) confirms in the panel and removes the text on every device.
 - A text deleted elsewhere opens as "This text is gone".
 
 Rules:
-- The reader owns every write: lookups, reviews, adds, unmarks and deletes.
+- The reader owns every write: lookups, adds, unmarks, recordings and deletes.
 - A tap is free. Only explicit buttons cost money.
 - The text column stays at reading width whatever the screen size. Extra width buys the panel a page of its own, never a longer line.
 
 Open questions:
 - The legend reads "new / growing / known", but the card uses the garden's bed names (sprouting / growing / rooted). The legend has no swatch for
-  *rooted*. Its "known" swatch is a dotted grey line, the same texture used for "counted as forgotten", while legacy-known words actually carry no mark.
+  *rooted*. Its "known" swatch is a dotted grey line, while legacy-known words actually carry no mark.
 - **Only Mandarin shows readings in the prose.** Japanese, Korean, Russian and every other non-Latin language show none, even for tracked words with a stored reading. The card does show the stored reading.
-- **Homograph fallback can grade the wrong card.** Suppose the learner holds only 长 *cháng* and the text uses 长 *zhǎng*. The occurrence still resolves to the *cháng* card, reads as tracked, and is graded Again or Good.
-- **There is no lemmatisation.** In spaced languages, an inflected form ("comí" vs "comer") does not match the tracked word. It shows as plain, is never graded, and "Add" files the inflected surface form as a separate card.
-- **"Once per day" is approximate.** The Again guard only checks whether the
-  *last* grade today is Again. A word graded Good earlier today (say, in a drill) and then tapped gets Again. A word graded Again, then Good, can get a second Again.
-- Turning pages by editing `?p=` or using Previous page grades nothing, which is by design for Previous. A learner can also skip grading entirely by leaving without pressing the button.
+- **Homograph fallback can colour from the wrong card.** Suppose the learner holds only 长 *cháng* and the text uses 长 *zhǎng*. The occurrence still resolves to the *cháng* word and reads as tracked.
+- **There is no lemmatisation.** In spaced languages, an inflected form ("comí" vs "comer") does not match the tracked word. It shows as plain, and "Add" files the inflected surface form as a separate word.
 - Lookups and translations are paid for again on every open, because nothing is cached. The "word looked up" facts are recorded but nothing reads them.
 - A tracked word's card has no actions: no editing of its meaning, no removal.
 - The learner cannot look up a multi-word span or select a phrase.
@@ -743,7 +730,7 @@ Behaviour:
 - A text with a recording (a file or YouTube) and at least one timed segment opens in the follow view by default.
   - **Read as text** switches to the paged view; **Follow the video** switches back.
   - The view lives in the URL (`?view=text`), and switching resets the page number.
-- **Following, the "page" is the segment being spoken.** Annotation, tapping, the card, lookups and lapse grading all work exactly as in the paged view.
+- **Following, the "page" is the segment being spoken.** Annotation, tapping, the card and lookups all work exactly as in the paged view.
 - **Current line rule:**
   - The current line is the segment whose start ≤ clock < end; failing that, the last segment to have started. So in a silence the last line stays up.
   - Where cues overlap, one still running beats a later one already over. Of two running, the later start wins.
@@ -778,7 +765,7 @@ Behaviour:
   - Leaving the follow view leaves fullscreen.
   - The control is not offered where element fullscreen does not exist (iPhone Safari).
 - **Translate line** sits under the current line and translates that one segment, pausing playback. The next line starts untranslated, and returning to a line shows its answer again.
-- **The clock grades nothing.** The finish row, the Goods and the receipt exist only in the paged view. Listen and the page-level Translate are not shown while following.
+- The page row exists only in the paged view. Listen and the page-level Translate are not shown while following.
 - **Native player controls stay on** (scrubbing, volume). The app adds only line-level operations.
 - **Position is never stored:** a recording always opens at 0.
 
@@ -793,8 +780,6 @@ Behaviour:
 - With both a link and a file, YouTube plays. **Play from file**, under the line controls, plays the file instead; it is remembered per text on this device only. A file already picked in this tab plays without asking.
 
 Open questions:
-- The follow view grades only lapses (taps). Reading or watching a whole video never credits a Good.
-- The `tapped` set never resets in the follow view, because the page never changes there. That is harmless today only because nothing in the follow view grades Good.
 - Fullscreen's F key works only as lowercase `f` and only when focus is not on a button. The letter shortcuts work with a button focused.
 - There is no playlist support, no start offset from a `t=` link, and no way to attach or replace a recording after import.
 
@@ -885,12 +870,12 @@ Every change goes through the store's repositories, so every change is an event 
   - **Deduplication is by card**, against the list and within the batch. Same spelling plus readings that do not tell the two apart counts as the same card. A word with *no* reading collides with every card of that spelling, and so does an existing card without a reading.
   - Duplicates are skipped and reported, never treated as errors.
   - This is **the only route by which vocabulary enters the garden**. The reader's Add, Check what you know and conversation mode all use it.
-- **list_words** takes an optional query (matched against term, meaning and reading) and a limit (default 50, maximum 200). It returns term, meaning, reading, notes and review count, plus the total.
+- **list_words** takes an optional query (matched against term, meaning and reading) and a limit (default 50, maximum 200). It returns term, meaning, reading, notes and the `read` card's review count, plus the total.
 - **update_word** changes the term, meaning, reading or notes of one word, named by its exact term plus, for homographs, its reading.
   - Omitted fields stay as they are; an empty string clears the reading or notes.
-  - It never touches the schedule or review history.
+  - It never touches a card or its reviews.
   - It refuses an edit that would make the word collide with another card.
-- **remove_word** removes one word (and its review history) by exact term plus reading for homographs. This is irreversible. The prompt forbids it unless the learner explicitly confirmed that word in this conversation.
+- **remove_word** removes one word (and its cards' reviews) by exact term plus reading for homographs. This is irreversible. The prompt forbids it unless the learner explicitly confirmed that word in this conversation.
 - **Errors go back to the model.** An ambiguous homograph without a reading, a missing word, bad arguments or an unknown tool is returned to the model as an error result that it can read and recover from. Only a store failure ends the turn.
 - **Non-Latin targets:** the prompt requires a reading on every word added.
 
@@ -985,7 +970,7 @@ Open questions:
 - Revealed translations are not remembered. A failed, unsent message is lost on leaving the page.
 - There is no delete or rename from inside a conversation, and no title. The shelf shows the setting and home shows the topic.
 - **Corrections of capitals and punctuation only.** For Latin-script targets these survive as corrections, even though the prompt scopes corrections to grammar and spelling. Punctuation sticks to its word in the diff, so a comma marks the whole word as changed.
-- Conversation grades nothing. Tracked words the learner uses correctly get no review credit, and only *new* words are ever recorded.
+- Conversation grades nothing, as everything outside Review: tracked words the learner uses correctly move no card, and only *new* words are ever recorded.
 - **Two devices continuing the same conversation at once.** Both write the same exchange index, one exchange is kept and the other is silently lost.
 - Dictation behaves differently by host. In a browser, interim words stream into the composer. The desktop recognizer delivers one final transcript.
 
@@ -1072,12 +1057,13 @@ What the learner's data is, where it lives, how it survives and moves between de
 #### What the learner's data consists of
 
 - **The event log** is the source of truth. Each entry records one thing that happened: an id, a type, the moment it happened (`at`), the device it happened on, and a payload. Kinds of fact:
-  - Vocabulary: a word or grammar item added, edited (a patch of its fields), deleted, reviewed (one graded review), or re-graded.
+  - Vocabulary: a word or grammar item added, edited (a patch of its fields) or deleted.
+  - Cards: a card reviewed (one graded review), a review undone, a card's status set, the review settings set. Older logs also hold word reviews and re-grades and character practices, which fold as card reviews.
   - Challenge pool: a generated challenge added, served, reported (permanently excluded); an answer logged; an answer overturned after a successful dispute.
   - Profile: the whole language profile replaced.
   - Reading: a text added or deleted; a word marked; a word looked up.
   - Conversation: a role-play started, a turn added, a conversation deleted.
-- **Derived state**, always rebuilt from the log and never synced or exported as such: each word's spaced-repetition card and schedule (due date, retrievability, a display-only strength), the difficulty model's ratings, per-day activity, the text library, conversation transcripts.
+- **Derived state**, always rebuilt from the log and never synced or exported as such: each card's spaced-repetition state and schedule (due date, retrievability, a display-only strength), the difficulty model's ratings, per-day activity, the text library, conversation transcripts.
 - **Device-local state**, which is not learner data and never enters the log, sync or export: the LLM API key, endpoint, model and generation settings, display and speech preferences, the sync phrase and switch, the last sync outcome, token-usage counters, the device id, and the cached voice and recognizer models and audio clips.
 
 #### Behaviour
@@ -1090,10 +1076,10 @@ What the learner's data is, where it lives, how it survives and moves between de
 #### Guarantees and invariants
 
 - **Append-only.** Facts are never edited in place. A correction is a new fact (re-grade, patch, tombstone, overturn).
-- **Deterministic derivation.** The same set of events gives the same derived state, whatever order the events arrived in. Overwrite facts use last-write-wins by `at`. Item patches fold per field in `(at, device)` order. Learned difficulty numbers are replayed in `(at, id)` order and must come out bit-identical whichever way they were computed. A small set of documented cases depends on log order (a serve or report that arrives before its challenge, a re-grade that arrives before the review it replaces).
+- **Deterministic derivation.** The same set of events gives the same derived state, whatever order the events arrived in. Overwrite facts use last-write-wins by `at`. Item patches fold per field in `(at, device)` order. Learned difficulty numbers are replayed in `(at, id)` order and must come out bit-identical whichever way they were computed. A small set of documented cases depends on log order (a serve or report that arrives before its challenge, a legacy re-grade that arrives before the review it replaces). A card review and its undo agree in either order.
 - **Idempotent.** An event id already in the log is never applied a second time.
 - **Total.** Applying an event never fails. A fact that cannot apply yet (a review for a word not yet added, a patch before its add) is kept and takes effect when its prerequisite arrives.
-- **Tombstones win.** A deleted word and its reviews are gone for good. A later add with the same id is ignored.
+- **Tombstones win.** A deleted word, its cards and their reviews are gone for good. A later add with the same id is ignored.
 - **Forward compatibility.** An event this build does not understand (unknown type, or a newer payload shape) is still stored, pushed, pulled and exported unchanged. It is only skipped when derived state is built. An older device must never be where newer facts get lost.
 - **Payloads only grow.** Stored shapes take new optional fields only. Every row ever written must still parse. A renamed field is read under its old name too.
 - **Content-derived ids.** Any id that crosses devices comes from synced content, never from something device-local.
@@ -1153,7 +1139,7 @@ What the learner's data is, where it lives, how it survives and moves between de
 #### Open questions
 
 - The web build never requests persistent storage, so the browser may evict OPFS under storage pressure. For a local-first app that is the main data-loss risk. Should the app request persistence, or warn when it is not granted?
-- The device id is half of a review's identity. In a browser it lives in localStorage and Reset wipes it, so the next review carries a new device id. On desktop it is a file that survives Reset. Which behaviour is intended?
+- The device id is half of a legacy review's identity. In a browser it lives in localStorage and Reset wipes it, so the next review carries a new device id. On desktop it is a file that survives Reset. Which behaviour is intended?
 
 ---
 
@@ -1198,10 +1184,10 @@ What the learner's data is, where it lives, how it survives and moves between de
 - **Pairing a second device:**
   - *From onboarding* (a fresh device): enter the phrase. The device runs one sync and enters the app only if a profile came down. Otherwise it says "Nothing there yet — turn sync on for your other device, then try again." Pairing never writes a profile, so a joining device cannot overwrite the real one.
   - *From Settings* (a device that already has data): enter the phrase. If it differs from the current phrase, the learner must confirm ("This device will follow that library instead, and everything on it joins that library."). Following a different library — from Settings, onboarding or anywhere the phrase changes — sends that library everything on this device and pulls it from the start; the two merge.
-- **When sync runs:** at boot (after the first render, never blocking it), when the tab is hidden or becomes visible again, at the end of a practice session, on leaving a text or the page viewer, at the end of or on leaving character writing, and on **Sync now**. Nothing runs on a timer. Every trigger but **Sync now** runs every set-up remote at once — sync first, then Taal, so what another device did reaches the leaderboard on the same trigger. A trigger while a cycle runs queues exactly one more behind it; later ones join that one.
+- **When sync runs:** at boot (after the first render, never blocking it), when the tab is hidden or becomes visible again, at the end of a practice session, on leaving a text or the page viewer, at the end of or on leaving character writing, on leaving Review after a review, and on **Sync now**. Nothing runs on a timer. Every trigger but **Sync now** runs every set-up remote at once — sync first, then Taal, so what another device did reaches the leaderboard on the same trigger. A trigger while a cycle runs queues exactly one more behind it; later ones join that one.
 - **One cycle:** push every unacknowledged local event in pages, then pull everything newer than the stored cursor, applying each page before the cursor moves past it.
 - **Feedback:** Settings shows a live **Connection** check, run on open and on **Check again**, that can tell a refused phrase from an unreachable server. It also shows "Last sync <time> — <message>" for the last cycle, whoever started it.
-- **Conflicts as the learner sees them:** none to resolve. Every fact from every device is kept, reviews from two devices on the same word both count, a deletion wins over any edit, profile and item edits are last-write-wins by when they happened, and the end state is identical on every device once each has synced.
+- **Conflicts as the learner sees them:** none to resolve. Every fact from every device is kept, reviews from two devices on the same card both count, a deletion wins over any edit, profile and item edits are last-write-wins by when they happened, and the end state is identical on every device once each has synced.
 
 #### Guarantees
 
@@ -1494,7 +1480,7 @@ A map from this spec to the current code, for orientation during a rewrite. Not 
 
 - Routes: `src/routes/+page.svelte` (Home), `src/routes/onboarding/` (+ `steps.ts`), `src/routes/explore/check/` (word check, `check.ts`), `src/routes/learn/+page.svelte` (start screen), `src/routes/learn/session/+page.svelte` (stream), `src/routes/learn/*.svelte` (challenge components, `FeedbackBanner`, `ChallengeHost`, `blocks/`), `src/routes/words/`, `src/routes/profile/`, `src/routes/activity/` (+ `calendar.ts`).
 - Frontend logic: `src/lib/session/` (`engine.ts`, `stream.ts`, `serving.ts`), `src/lib/challenges/` (seam, presentation registry, serve/check wrappers), `src/lib/srs/scheduler.ts`, `src/lib/words/view.ts`, `src/lib/llm/` (`mock.ts`, `getBatch`, `getEscalation`, `wordBatch`), `src/lib/tasks/kinds/top-up.ts`, `src/lib/ui/prefs.ts` (readings, listening, recent topics), `src/lib/db/day.ts` (local days, streak).
-- Rust core: `crates/sapling-challenges` (`challenge.rs` union, `grade.rs`/`matcher.rs`, `help.rs`, `serve.rs`, `fits.rs`, `model.rs`, `ratings.rs`, `stream.rs`, `topup.rs`, `pool.rs`, `match_pairs.rs`, `kinds.rs`, `replay.rs`, `research/`; data in `data/kinds.json`, `data/model.json`), `crates/sapling-srs` (FSRS card machine, strength), `crates/sapling-llm` (`lesson.rs`, `wire.rs`, `escalation.rs`, `word_batch.rs`, `lessons/*.json`, `prompts/`), `crates/sapling-db` (`learned.rs` derived ratings, `get_daily_activity`).
+- Rust core: `crates/sapling-challenges` (`challenge.rs` union, `grade.rs`/`matcher.rs`, `help.rs`, `serve.rs`, `fits.rs`, `model.rs`, `ratings.rs`, `stream.rs`, `topup.rs`, `pool.rs`, `match_pairs.rs`, `kinds.rs`, `replay.rs`, `research/`; data in `data/kinds.json`, `data/model.json`), `crates/sapling-srs` (FSRS card machine, strength), `crates/sapling-domain` (`cards/`: the template registry), `crates/sapling-db` (`cards.rs`: the fold, the memory view, the queues), `crates/sapling-llm` (`lesson.rs`, `wire.rs`, `escalation.rs`, `word_batch.rs`, `lessons/*.json`, `prompts/`), `crates/sapling-db` (`learned.rs` derived ratings, `get_daily_activity`).
 - Contracts: `.claude/rules/{session,challenges,llm,data}.md`, `docs/challenge-difficulty.md`, `docs/word-check.md`.
 
 ### Reading, media and conversation

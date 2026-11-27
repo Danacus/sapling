@@ -9,6 +9,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { card } from '$lib/srs/memory.testing';
 
 import type { KnowledgeItem } from '$lib/types';
 import { annotateSentence, lookedUpGloss, termsFor } from './annotate';
@@ -19,8 +20,8 @@ import { tokenizeByTerms } from './tokenize';
 const NOW = Date.UTC(2026, 0, 1);
 
 /**
- * One word as a read returns it. `strength` 0 is a word never scheduled — no
- * derived schedule at all, which is what an item built by hand carries.
+ * One word as a read returns it. `strength` 0 is a word never reviewed — no
+ * cards at all, which is what an item built by hand carries.
  */
 function item(term: string, strength = 0, romanization?: string): KnowledgeItem {
 	return {
@@ -29,10 +30,8 @@ function item(term: string, strength = 0, romanization?: string): KnowledgeItem 
 		term,
 		meaning: `meaning of ${term}`,
 		...(romanization ? { romanization } : {}),
-		fsrsCard: null,
-		...(strength > 0 ? { srs: { due: NOW, retrievability: 1, strength } } : {}),
-		introducedAt: NOW,
-		history: []
+		...(strength > 0 ? { cards: { read: card({ due: NOW, strength }) } } : {}),
+		introducedAt: NOW
 	};
 }
 

@@ -1,7 +1,7 @@
 //! Spaced repetition. The `fsrs` crate supplies the FSRS-6 memory model; this
 //! crate owns the card around it — the New/Learning/Review/Relearning states,
 //! the learning and relearning steps, the hard < good < easy ordering and
-//! lapses — and the numbers a screen reads off a card ([`ItemSrs`]). It knows
+//! lapses — and the numbers a screen reads off a card. It knows
 //! nothing of events or SQL, and reads no clock: every function takes `now`.
 //!
 //! The model computes in `f32`, whose `exp`/`powf` differ slightly between the
@@ -96,7 +96,11 @@ fn model() -> &'static FSRS {
 /// The memory states and intervals for all four grades after `elapsed_days`.
 /// A card whose memory is still zero is one the model has never seen, and
 /// `None` asks the model for initial states rather than a step.
-fn next_states(card: &FsrsCardState, elapsed_days: i64) -> Result<NextStates, String> {
+fn next_states(
+    card: &FsrsCardState,
+    elapsed_days: i64,
+    retention: f32,
+) -> Result<NextStates, String> {
     let memory = if card.stability == 0.0 && card.difficulty == 0.0 {
         None
     } else {
@@ -108,7 +112,7 @@ fn next_states(card: &FsrsCardState, elapsed_days: i64) -> Result<NextStates, St
     // A negative elapsed time means a clock that went backwards between two
     // devices; the forgetting curve has no meaning there, so it reads as "today".
     model()
-        .next_states(memory, DESIRED_RETENTION, elapsed_days.max(0) as u32)
+        .next_states(memory, retention, elapsed_days.max(0) as u32)
         .map_err(|err| {
             format!(
                 "invalid memory state (difficulty {}, stability {}): {err}",
@@ -186,10 +190,11 @@ struct Scheduler {
     current: FsrsCardState,
     review_time: f64,
     elapsed_days: i64,
+    retention: f32,
 }
 
 impl Scheduler {
-    fn new(card: &FsrsCardState, now: f64) -> Scheduler {
+    fn new(card: &FsrsCardState, now: f64, retention: f32) -> Scheduler {
         let interval = match (card.state, card.last_review) {
             (state, Some(last_review)) if state != NEW => date_diff_in_days(last_review, now),
             _ => 0,
@@ -203,11 +208,12 @@ impl Scheduler {
             current,
             review_time: now,
             elapsed_days: interval,
+            retention,
         }
     }
 
     fn review(&self, grade: Grade) -> Result<FsrsCardState, String> {
-        let states = next_states(&self.current, self.elapsed_days)?;
+        let states = next_states(&self.current, self.elapsed_days, self.retention)?;
         match self.last.state {
             NEW => Ok(self.learning(&states, grade, LEARNING)),
             LEARNING | RELEARNING => Ok(self.learning(&states, grade, self.last.state)),
@@ -306,36 +312,35 @@ impl Scheduler {
     }
 }
 
-/// The card after grading `state` at `now`.
+/// The card after grading `state` at `now`, at the default retention.
 pub fn review_card(state: &FsrsCardState, grade: Grade, now: f64) -> Result<FsrsCardState, String> {
-    Scheduler::new(state, now).review(grade)
+    review_card_at(state, grade, now, f64::from(DESIRED_RETENTION))
+}
+
+/// The card after grading `state` at `now`, scheduled for `retention`.
+/// Retention moves intervals only: the memory state is the same at any.
+pub fn review_card_at(
+    state: &FsrsCardState,
+    grade: Grade,
+    now: f64,
+    retention: f64,
+) -> Result<FsrsCardState, String> {
+    Scheduler::new(state, now, retention as f32).review(grade)
+}
+
+/// When each grade, Again to Easy, would make the card due if given at `now`.
+pub fn preview(state: &FsrsCardState, now: f64, retention: f64) -> Result<[f64; 4], String> {
+    let mut out = [0.0; 4];
+    for (slot, grade) in out
+        .iter_mut()
+        .zip([Grade::Again, Grade::Hard, Grade::Good, Grade::Easy])
+    {
+        *slot = review_card_at(state, grade, now, retention)?.due;
+    }
+    Ok(out)
 }
 
 /* ---- The reading side ------------------------------------------------------- */
-
-/// What a screen reads off a card, attached to every item a read returns.
-///
-/// The frontend has no FSRS, so it cannot derive any of this: it gets the
-/// numbers and does arithmetic on them. `due` is the card's own due timestamp,
-/// passed straight through and *not* turned into a boolean here — whether it has
-/// arrived is a comparison against the caller's own `now`, and the session's
-/// `now` is explicit for a reason. The other two are the forgetting curve and
-/// the strength bar, which do need the model and the weights.
-///
-/// **These are computed when the row is fetched**, not when it is looked at. A
-/// page left open across a due date shows the schedule as of its last read until
-/// something refetches; the word list and the home page refetch on navigation.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-pub struct ItemSrs {
-    pub due: f64,
-    pub retrievability: f64,
-    pub strength: f64,
-    /// The card's stability in days, 0 for one never reviewed: what the
-    /// difficulty model reads a word by. Absent on an item built by hand.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub stability: Option<f64>,
-}
 
 /// Stability (in days) treated as "this word is mature" by [`word_strength`].
 const MATURE_STABILITY_DAYS: f64 = 30.0;
@@ -382,16 +387,6 @@ pub fn word_strength(card: &FsrsCardState, now: f64) -> f64 {
     let stability = (card.stability as f64).max(0.0);
     let maturity = (stability.ln_1p() / MATURE_STABILITY_DAYS.ln_1p()).min(1.0);
     maturity * current_retrievability(card, now)
-}
-
-/// The three derived numbers for one card, as of `now`.
-pub fn item_srs(card: &FsrsCardState, now: f64) -> ItemSrs {
-    ItemSrs {
-        due: card.due,
-        retrievability: current_retrievability(card, now),
-        strength: word_strength(card, now),
-        stability: Some(f64::from(card.stability.max(0.0))),
-    }
 }
 
 #[cfg(test)]
@@ -610,7 +605,20 @@ mod tests {
         let fresh = new_card_state(T0);
         assert_eq!(current_retrievability(&fresh, T0), 0.0);
         assert_eq!(word_strength(&fresh, T0), 0.0);
-        assert_eq!(item_srs(&fresh, T0).due, T0);
+    }
+
+    #[test]
+    fn retention_moves_the_interval_and_not_the_memory() {
+        let mut card = review_card(&new_card_state(T0), Grade::Good, T0).unwrap();
+        card = review_card(&card, Grade::Good, T0 + 10.0 * 60_000.0).unwrap();
+        let later = T0 + 5.0 * DAY;
+        let high = review_card_at(&card, Grade::Good, later, 0.95).unwrap();
+        let low = review_card_at(&card, Grade::Good, later, 0.8).unwrap();
+        assert_eq!(high.stability, low.stability);
+        assert!(high.due < low.due);
+        let [again, hard, good, easy] = preview(&card, later, 0.9).unwrap();
+        assert!(again < hard && hard < good && good < easy);
+        assert_eq!(good, review_card(&card, Grade::Good, later).unwrap().due);
     }
 
     #[test]

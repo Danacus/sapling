@@ -17,10 +17,9 @@
 //! `field?: T`, never `T | null`.
 
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::Value;
 use ts_rs::TS;
 
-use sapling_srs::ItemSrs;
+use crate::cards::WordCards;
 
 /// zod's `.optional()`: missing is `None`, present must parse, `null` does not.
 ///
@@ -232,13 +231,8 @@ impl Aim {
 /* Knowledge items                                                             */
 /* -------------------------------------------------------------------------- */
 
-/// One review, as `KnowledgeItem.history` lists it. `grade` is the FSRS
-/// rating, 1–4.
-///
-/// `device` is the reviewing device's stable id, and it is what makes a merged
-/// history dedupe exactly: an entry's identity is `(itemId, at, device)`, so
-/// two devices reviewing the same word in the same millisecond stay two
-/// reviews. Every read attaches it; an item built by hand may leave it out.
+/// One review in a v1/v2 export file's item `history`, which imports as a
+/// legacy `read` review. `grade` is the FSRS rating, 1–4.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct HistoryEntry {
     pub at: f64,
@@ -250,14 +244,6 @@ pub struct HistoryEntry {
     )]
     #[ts(optional)]
     pub device: Option<String>,
-}
-
-/// One review as a time and a grade — what the tick strip shows, and what
-/// `reviewItem` files.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-pub struct GradeEntry {
-    pub at: f64,
-    pub grade: f64,
 }
 
 /// One learnable atom (a word, phrase or grammar point) tracked by the SRS.
@@ -290,56 +276,16 @@ pub struct KnowledgeItem {
     pub notes: Option<String>,
     /// Epoch milliseconds.
     pub introduced_at: f64,
-    /// The stored FSRS card (`FsrsCardState`). Opaque: only the core reads
-    /// inside it, and only the words ledger names its fields. What screens read
-    /// is `srs`.
-    #[serde(default)]
-    #[ts(type = "unknown")]
-    pub fsrs_card: Value,
-    /// The schedule as of the moment this item was read — derived by the core,
-    /// because the frontend runs no FSRS. Every read that returns items attaches
-    /// it; an item built by hand (an argument to `upsertItems`, an import) has
-    /// none, and every reader falls back to "brand new".
+    /// The word's cards, derived by the core as of the read (`docs/cards.md`).
+    /// Every read that hands out a word attaches them; an item built by hand
+    /// (an argument to `upsertItems`) has none.
     #[serde(
         default,
         deserialize_with = "absent_or",
         skip_serializing_if = "Option::is_none"
     )]
     #[ts(optional)]
-    pub srs: Option<ItemSrs>,
-    /// How many reviews there are — a fold the store keeps, so the bulk read
-    /// never carries `history`. Every read attaches it; an item built by hand
-    /// supplies `history` alone.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
-    #[ts(optional)]
-    pub review_count: Option<f64>,
-    /// How many of the reviews were graded Good or better.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
-    #[ts(optional)]
-    pub correct_count: Option<f64>,
-    /// The most recent reviews, oldest first — what the ledger's tick strip
-    /// shows. Only `getAllItems({ withRecentGrades: true })` and `getItem`
-    /// attach it: it is up to `RECENT_GRADES_CAP` entries per item and nothing
-    /// else reads it.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
-    #[ts(optional)]
-    pub recent_grades: Option<Vec<GradeEntry>>,
-    /// Review log, oldest first. `getItem` fills it; `getAllItems` leaves it
-    /// empty.
-    #[serde(default)]
-    pub history: Vec<HistoryEntry>,
+    pub cards: Option<WordCards>,
 }
 
 /* -------------------------------------------------------------------------- */
@@ -423,6 +369,7 @@ pub enum StudyMode {
     Textbook,
     Words,
     Writing,
+    Review,
 }
 
 impl StudyMode {
@@ -434,6 +381,7 @@ impl StudyMode {
             StudyMode::Textbook => "textbook",
             StudyMode::Words => "words",
             StudyMode::Writing => "writing",
+            StudyMode::Review => "review",
         }
     }
 }
@@ -452,7 +400,7 @@ pub struct StudySession {
     pub at: f64,
     pub mode: StudyMode,
     /// Active minutes in the hour, to 0.1 — `0` for practice, words and
-    /// writing, which are counted instead.
+    /// writing, which are counted instead; `review` is its reviews' durations.
     pub minutes: f64,
     /// Challenges answered in the hour — practice only, `0` otherwise.
     pub answers: f64,
@@ -781,7 +729,7 @@ pub struct ConversationDetail {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
+    use serde_json::{json, Value};
 
     #[test]
     fn optional_rejects_null_and_omits_absent() {

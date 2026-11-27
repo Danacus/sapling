@@ -30,6 +30,7 @@
 	import { isMockMode } from '$lib/llm';
 	import { loadRomanizer, type Romanizer } from '$lib/romanize';
 	import { targetTagOf } from '$lib/text';
+	import { reviewsOf } from '$lib/srs';
 	import {
 		SKIP_ANSWER,
 		applyOverturn,
@@ -114,8 +115,8 @@
 	/** Every known item, as of the last pick; what the tokenizer groups around. */
 	let items = $state<KnowledgeItem[]>([]);
 	/**
-	 * Words drilled for the first time in this stream, by id — captured when a
-	 * challenge about them is shown, while their review history is still empty.
+	 * Words new to practice in this stream, by id: learnt in Review today, one
+	 * `read` review so far — captured when a challenge about them is shown.
 	 */
 	let newWords = $state<KnowledgeItem[]>([]);
 
@@ -171,7 +172,6 @@
 	 * answer skipped. Never rejects — a failed write yields an empty set, and
 	 * overturning nothing is the right outcome there.
 	 */
-	let pendingReviewed: Promise<Set<string>> = Promise.resolve(new Set());
 
 	/* Refill ------------------------------------------------------------------ */
 
@@ -434,14 +434,15 @@
 		current = challenge;
 		clipGeneration++;
 		clip = undefined;
-		// The words drilled here for the first time, before this answer gives them a history.
+		// The words just learnt in Review, used here for the first time.
 		if (challengeInfo(challenge.type).reviews) {
 			const seen = new Set(newWords.map((word) => word.id));
 			const first = items.filter(
 				(item) =>
 					challenge.itemIds.includes(item.id) &&
 					!seen.has(item.id) &&
-					(item.reviewCount ?? item.history.length) === 0
+					item.cards?.reviewedToday !== undefined &&
+					reviewsOf(item) === 1
 			);
 			if (first.length > 0) newWords = [...newWords, ...first];
 		}
@@ -507,11 +508,9 @@
 		};
 		findClip(reviewsSrs ? challenge.itemIds : [], served.audio.at(-1));
 
-		// Fire-and-follow: the banner animates now, the write lands underneath it.
-		// The one promise is held twice — as `pendingReviewed` for its value (the
-		// items an overturn may supersede) and as `pendingWrite` for its
-		// completion, which is what the stream awaits before the next pick.
-		pendingReviewed = applyResult(challenge, {
+		// Fire-and-follow: the banner animates now, the write lands underneath it;
+		// the stream awaits `pendingWrite` before the next pick.
+		pendingWrite = applyResult(challenge, {
 			verdict: event.verdict,
 			answerGiven: event.answerGiven,
 			responseMs: event.responseMs,
@@ -520,9 +519,7 @@
 			now: answeredAt
 		}).catch(() => {
 			// A failed write must not eat the stream; the answer is already logged.
-			return new Set<string>();
 		});
-		pendingWrite = pendingReviewed.then(() => undefined);
 		// While the banner is up: do the words ahead want a batch? One takes a while.
 		void pendingWrite.then(() => refill()).catch(() => {});
 	}
@@ -550,18 +547,15 @@
 
 	/**
 	 * The learner disputed a `wrong` grade and the explain call agreed with them
-	 * (`overturn: true`). The answer is undone exactly, as if it had been
-	 * accepted on the spot:
+	 * (`overturn: true`). The answer counts as accepted:
 	 *
 	 * - **Banner**: repaints as accepted (`FeedbackBanner`'s `overturned`).
 	 * - **Summary**: the logged answer flips to what it now counts as —
 	 *   `correct`, or `almost` where a gap was almost — so `sessionSummary`
 	 *   recomputes correct/wrong and accuracy on its own.
-	 * - **SRS and the difficulty model**: `applyOverturn` supersedes each wrong
-	 *   word's `Again` with a `Good` at the answer's own instant and logs the
-	 *   answer as overturned, which the difficulty replay reads as that
-	 *   verdict. Chained *after* the original write, so the review it
-	 *   supersedes is already there. The result row keeps what was answered.
+	 * - **The difficulty model**: `applyOverturn` logs the answer as
+	 *   overturned, which the difficulty replay reads as that verdict. Chained
+	 *   *after* the original write. No card moves: practice reviews nothing.
 	 */
 	function overturnCurrent(): void {
 		const fb = feedback;
@@ -574,12 +568,10 @@
 			answer.challengeId === fb.challenge.id ? { ...answer, verdict } : answer
 		);
 
-		const reviewed = pendingReviewed;
 		pendingWrite = pendingWrite
 			.then(async () => {
 				await applyOverturn(fb.challenge, {
 					answeredAt: fb.answeredAt,
-					reviewed: await reviewed,
 					...(fb.itemVerdicts ? { itemVerdicts: fb.itemVerdicts } : {})
 				});
 			})
@@ -591,8 +583,7 @@
 	/**
 	 * "Skip": an answer event like any other, with the verdict a skip
 	 * honestly deserves. `wrong` counts as a miss in the summary, and
-	 * `applyResult` grades the item FSRS-`Again` — which is exactly "I could not
-	 * produce this" — and the difficulty model reads it as the miss it is, so
+	 * the difficulty model reads it as the miss it is, so
 	 * that challenge type reads harder and the next pick asks less.
 	 */
 	function skipCurrent(): void {

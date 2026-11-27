@@ -55,7 +55,7 @@ fn add_word(core: &CoreHandle, n: u32) {
 }
 
 fn terms(core: &CoreHandle) -> Vec<String> {
-    let mut terms: Vec<String> = on(core, |core| core.get_all_items(false))
+    let mut terms: Vec<String> = on(core, |core| core.get_all_items())
         .into_iter()
         .map(|item| item.term)
         .collect();

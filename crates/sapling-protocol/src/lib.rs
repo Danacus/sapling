@@ -38,22 +38,20 @@
 use std::collections::BTreeMap;
 
 use serde::de::DeserializeOwned;
-use serde::Deserialize;
 use serde_json::Value;
-use ts_rs::TS;
 
 use sapling_challenges::local::CueCandidate;
 use sapling_challenges::ratings::StoredRating;
+use sapling_db::cards::{DeckSummary, ReviewFiled, ReviewQueue};
 use sapling_db::core::LanguageProfile;
-use sapling_db::writing::{WritingCard, WritingCharacter};
-use sapling_db::{AnswerFiled, AnswerRecord, Clip, Core, Error, Result, ReviewOutcome};
-use sapling_domain::events::{
-    parse_payload, CharacterPracticed, EventType, Payload, RawEvent, ResultOverturned,
-};
+use sapling_db::writing::{WritingCard, WritingCharacter, WritingPractice};
+use sapling_db::{Clip, Core, Error, Result};
+use sapling_domain::cards::{CardStatus, ReviewSettings};
+use sapling_domain::events::{parse_payload, EventType, Payload, RawEvent, ResultOverturned};
 use sapling_domain::objects::ContentObject;
 use sapling_domain::types::{
     ChallengeResult, Conversation, ConversationDetail, ConversationExchange, ConversationSummary,
-    DailyActivity, GradeEntry, KnowledgeItem, Profile, ReadingMedia, ReadingText, StudySession,
+    DailyActivity, KnowledgeItem, Profile, ReadingMedia, ReadingText, StudySession,
 };
 use sapling_import::{ImportedSource, MergedTranscript, TranscriptInput};
 
@@ -70,27 +68,6 @@ pub use challenges::{dispatch_challenges, dispatch_challenges_json};
 pub use llm::{dispatch_llm, dispatch_llm_json, LlmFailure};
 pub use sync::{dispatch_sync, dispatch_sync_json};
 pub use taal::{dispatch_taal, dispatch_taal_json};
-
-/// `getAllItems`' options.
-#[derive(Debug, Default, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct AllItemsOptions {
-    /// Attach `recentGrades` to every item — only the words page's tick strip
-    /// draws them.
-    #[serde(default)]
-    #[ts(optional)]
-    pub with_recent_grades: Option<bool>,
-}
-
-/// `reviewItem`'s options.
-#[derive(Debug, Default, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct ReviewOptions {
-    /// Supersede the newest review instead of appending one.
-    #[serde(default)]
-    #[ts(optional)]
-    pub replace_last: Option<bool>,
-}
 
 /// The `i`th argument, `null` when the caller passed fewer.
 fn arg(args: &[Value], i: usize) -> &Value {
@@ -247,22 +224,20 @@ backend! {
     /// agreement — the event *is* the write, and the read tables are what the
     /// materializer makes of the log. Reads never touch `events`.
     ///
-    /// ## Bulk reads are aggregates; the history is per-item
+    /// ## Memory lives in cards
     ///
-    /// `fsrsCard`, `reviewCount`, `correctCount` and `recentGrades` are columns,
-    /// folded forward one review at a time by the materializer, so `getAllItems`
-    /// costs a single `SELECT` and never scans `reviews`. The rows are still
-    /// there — they are what lets one item be refolded exactly when a review
-    /// arrives out of order, and `getItem` attaches them for the one word being
-    /// looked at.
+    /// A word holds no memory; each of its cards (`read`, `recall`, `listen`)
+    /// does, folded by the materializer from its own reviews, and only the
+    /// Review tab and the writing screen grade them (`docs/cards.md`).
     ///
-    /// ## Items carry their derived schedule
+    /// ## Items carry their cards
     ///
-    /// Every read that returns items attaches `srs` — due, retrievability,
-    /// strength — computed by the core against its clock as the row is fetched.
-    /// The window thread has no FSRS to derive them with, which is the point; the
-    /// cost is that they are a snapshot, so a view must refetch to see the
-    /// schedule move.
+    /// Every read that returns items attaches `cards` — each card's state,
+    /// due, retrievability, stability, strength, counts, status and whether it
+    /// has entered — computed by the core against its clock as the row is
+    /// fetched. The window thread has no FSRS to derive them with, which is the
+    /// point; the cost is that they are a snapshot, so a view must refetch to
+    /// see the schedule move.
     ///
     /// Every argument is plain JSON-shaped data: it crosses `postMessage` in the
     /// browser, so there is no place for a function or a `$state` proxy here.
@@ -292,19 +267,13 @@ backend! {
 
         /* ---- Knowledge items -------------------------------------------- */
 
-        /// Every knowledge item the learner has met so far, with an **empty**
-        /// `history`.
-        ///
-        /// This is the hot read — most call sites, session start included — so it
-        /// costs one `SELECT` over `items` and never touches `reviews`.
-        /// `recentGrades` is up to `RECENT_GRADES_CAP` entries (~1 KB) per item and
-        /// only ever drawn by the words page's tick strip, so it is left out unless
-        /// `withRecentGrades` asks for it. `reviewCount` and `correctCount` are
-        /// single numbers and always come along.
-        getAllItems(; opts: AllItemsOptions) -> Vec<KnowledgeItem> {
-            core.get_all_items(opts.and_then(|o| o.with_recent_grades).unwrap_or(false))
+        /// Every knowledge item the learner has met so far, its cards
+        /// attached. The hot read: one `SELECT` over `items` and one over
+        /// `cards`.
+        getAllItems() -> Vec<KnowledgeItem> {
+            core.get_all_items()
         }
-        /// One item, with its whole review history attached.
+        /// One item, its cards attached.
         getItem(id: String) -> KnowledgeItem | undefined {
             core.get_item(&id)
         }
@@ -313,35 +282,57 @@ backend! {
         /// An id the table has never seen emits `itemAdded` (full content); a known
         /// one emits `itemUpdated` (the mutable fields only). That distinction is
         /// what lets another device tell "the learner met a new word" from "the
-        /// learner edited a note". Card and history on the passed items are
-        /// deliberately ignored: reviews arrive through `reviewItem` and the card
-        /// follows from them.
+        /// learner edited a note". Cards on the passed items are ignored: a
+        /// card's memory follows from its reviews alone.
         upsertItems(items: Vec<KnowledgeItem>) {
             core.upsert_items(&items)
         }
-        /// Forgets one word entirely — the item and its whole review history.
+        /// Forgets one word entirely — the item, its cards and their reviews.
         ///
-        /// Safe to call mid-session: pooled challenges keep pointing at the id, and
-        /// `reviewItem` skips items that are no longer there.
+        /// Safe to call mid-session: pooled challenges keep pointing at the id,
+        /// and a challenge about a word that is gone is never served.
         deleteItem(id: String) {
             core.delete_item(&id)
         }
-        /// Folds a review into an item: appends one history entry.
-        ///
-        /// A review is `{at, grade}` and nothing else — the caller has no FSRS to
-        /// compute a card with, and does not need one. `card` is what the review
-        /// folded to, read back after the commit; `prior` is the card as it stood
-        /// before it. `existed` is `false`, and both cards `null`, when the item
-        /// no longer exists.
-        ///
-        /// With `replaceLast`, the entry supersedes the newest one instead of being
-        /// appended — for a review being *recomputed* rather than added (the
-        /// learner re-graded the answer they just gave). The rewind is the core's:
-        /// it refolds the whole log from the introduction, so nothing has to be
-        /// handed back to it. An empty history simply appends.
-        reviewItem(id: String, historyEntry: GradeEntry; opts: ReviewOptions) -> ReviewOutcome {
-            let replace_last = opts.and_then(|o| o.replace_last).unwrap_or(false);
-            core.review_item(&id, historyEntry.at, historyEntry.grade, replace_last)
+
+        /* ---- Cards ------------------------------------------------------ */
+
+        /// Grades one word card (`read:<itemId>`, `recall:…`, `listen:…`)
+        /// Again to Easy (1–4), `durationMs` from front shown to grade (capped
+        /// at a minute). Answers the review's id, which `undoCardReview` names.
+        /// A `write` card is graded by `recordWriting`, never here.
+        reviewCard(card: String, grade: f64, durationMs: f64) -> ReviewFiled {
+            core.review_card(&card, grade, durationMs)
+        }
+        /// Takes one review out of its card's fold, wherever it is.
+        undoCardReview(reviewId: String) {
+            core.undo_card_review(&reviewId)
+        }
+        /// Sets a card's status: `auto` (its template's rule decides),
+        /// `active` (entered now) or `suspended` (never shown).
+        setCardStatus(card: String, status: CardStatus) {
+            core.set_card_status(&card, status)
+        }
+        /// The review settings, every template and deck at its value or
+        /// default.
+        getReviewSettings() -> ReviewSettings {
+            core.get_review_settings()
+        }
+        /// Replaces the review settings whole. A retention that moved refolds
+        /// that template's cards.
+        setReviewSettings(settings: ReviewSettings) {
+            core.set_review_settings(&settings)
+        }
+        /// The Words deck now: learning steps due, then reviews due (lowest
+        /// retrievability first), then new cards up to the daily limit — a
+        /// word reviewed today burying its other cards — with the deck's counts
+        /// and each card's next due per grade.
+        reviewQueue() -> ReviewQueue {
+            core.review_queue()
+        }
+        /// Both decks' due and new counts.
+        reviewDecks() -> Vec<DeckSummary> {
+            core.review_decks()
         }
 
         /* ---- Challenge pool --------------------------------------------- */
@@ -390,17 +381,15 @@ backend! {
 
         /* ---- Results ---------------------------------------------------- */
 
-        /// Files one answered challenge whole, in one transaction: a review
-        /// for each of `itemIds` still there, graded from its verdict (its
-        /// `itemVerdicts` entry, else the result's: wrong → Again, almost →
-        /// Hard, correct → Good), the result row, and the pool's serve stamp
-        /// when the pool holds the challenge. Answers the words it reviewed.
+        /// Files one answered challenge in one transaction: the result row,
+        /// and the pool's serve stamp when the pool holds the challenge.
+        /// Practice files no review: card memory is only read here.
         ///
         /// The stamp lands at *answer* time, which is what makes an early quit
         /// self-cleaning: a challenge shown but never answered was never
         /// stamped.
-        recordAnswer(answer: AnswerRecord) -> AnswerFiled {
-            core.record_answer(&answer)
+        recordAnswer(result: ChallengeResult) {
+            core.record_answer(&result)
         }
         /// Logs one answered challenge's result row alone — `recordAnswer` is
         /// how play files an answer; this is for seeding a log.
@@ -504,7 +493,8 @@ backend! {
         }
         /// Study time per mode (`input`: texts and recordings, `output`:
         /// conversations, `practice`: answers, `textbook`: the page viewer,
-        /// `words`: words added) and whole local hour, for every
+        /// `words`: words added, `writing`: characters written, `review`: word
+        /// card reviews' durations) and whole local hour, for every
         /// hour starting at or after `since`, oldest first. Each `id` is
         /// `{mode}-{hour start}`, the same on every synced device, and every
         /// number is the hour's total. Folded from the base tables at read time.
@@ -531,22 +521,22 @@ backend! {
 
         /* ---- Character writing ------------------------------------------ */
 
-        /// Files one character written in the writing module and answers its
-        /// fold: its own card and the ladder level it is shown at next. Never
-        /// touches a word's card. Refuses anything but one Han character at a
-        /// level from 0 to 3.
-        recordCharacterPractice(practice: CharacterPracticed) -> WritingCharacter {
-            core.record_character_practice(&practice)
+        /// Files one character written as a `write` card review, its grade
+        /// computed from the facts, and answers the review's id. Refuses
+        /// anything but one Han character at a level from 0 to 3.
+        recordWriting(practice: WritingPractice) -> ReviewFiled {
+            core.record_writing(&practice)
         }
-        /// Every character practised so far, by character, each with its card
-        /// and `srs` as of now.
+        /// Every written character, by character, each with its ladder level
+        /// and card memory as of now.
         getCharacters() -> Vec<WritingCharacter> {
             core.get_characters()
         }
-        /// The characters to write now: every due one, soonest first, then up
-        /// to `newLimit` (five by default) never practised, from words at
-        /// least a week stable, strongest word first — each with the
-        /// learner's strongest word holding it as its prompt.
+        /// The Writing deck now: every owed `write` card (learning steps,
+        /// then reviews lowest retrievability first), then new characters up
+        /// to the deck's daily limit and `newLimit` (five by default), from
+        /// words whose `read` card is stable enough, strongest word first —
+        /// each asked inside the strongest word holding it.
         writingSession(; newLimit: usize) -> Vec<WritingCard> {
             core.writing_session(newLimit)
         }
@@ -751,7 +741,7 @@ mod tests {
         assert!(dispatch_json(&core, "getItem", "[]").is_err());
         assert!(dispatch_json(&core, "getItem", "[null]").is_err());
         assert!(dispatch_json(&core, "markWord", "[\"木\"]").is_err());
-        assert!(dispatch_json(&core, "reviewItem", "[\"i\", {\"at\": 1}]").is_err());
+        assert!(dispatch_json(&core, "reviewCard", "[\"read:i\", 3]").is_err());
     }
 
     #[test]

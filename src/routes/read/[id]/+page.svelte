@@ -27,20 +27,14 @@
   word of the annotation knowing about a video. `?view=text` is the way back to
   the paged reader.
 
-  **The clock turns no grades.** Page grading is the learner saying "I have read
-  this", and a video that keeps playing while they look out of the window says
-  nothing at all — so the finish row, the `Good`s and the receipt belong to the
-  paged view only. What a *tap* means is unchanged, because a tap is still real:
-  a lookup on a garden word is still `Again`, in either view.
+  **The reader grades nothing** (`docs/cards.md`): colours and statuses come
+  from each word's `read` card, a tap records a lookup and nothing else, and
+  turning the page writes nothing. Memory is graded in Review.
 
   This page owns every write. `$lib/reading` never touches the database: it is
   handed the vocabulary and hands back words, and adding, unmarking and looking up
   all happen here through the repositories — which is what puts them in the sync
-  log for free. Reading is also review, scoped to the page: a lookup on a garden
-  word is `Again` and confirming the page is `Good` for the rest of its garden
-  words — both governed by the grade the word last got *today*, read back out of
-  the item's own `recentGrades` rather than held in a set here, so the state
-  survives a reload and agrees with the drill.
+  log for free.
 
   The card offers what the word's status leaves open: a tracked word only its
   bed, and any other word **"What does this mean?"** first — a paid lookup sent
@@ -80,12 +74,10 @@
 		getKnownTerms,
 		getProfile,
 		getText,
-		localDay,
 		markWord,
 		recordLookup,
 		recordStudy,
-		setTextMedia,
-		updateItemAfterReview
+		setTextMedia
 	} from '$lib/db';
 	import {
 		crossedPause,
@@ -132,7 +124,6 @@
 		TokenizeFn
 	} from '$lib/reading';
 	import { hasLocalRomanizer, loadRomanizer } from '$lib/romanize';
-	import { Grade } from '$lib/srs';
 	import { syncRemotes } from '$lib/remotes';
 	import { cardKey, targetTagOf, usesInterWordSpaces } from '$lib/text';
 	import { speak, stopSpeaking, ttsAvailable, warmSpeech } from '$lib/tts';
@@ -203,7 +194,6 @@
 	const TRANSLATE_CONCURRENCY = 3;
 	/** Read once — the setting lives in Settings, not mid-text. */
 	const mode = getRomanizationMode();
-	let now = $state(Date.now());
 
 	/** Which word's card is open, by position — so a write refreshes it in place. */
 	let selected = $state<{ line: number; word: number } | null>(null);
@@ -227,13 +217,13 @@
 	let playing = $state(false);
 	/**
 	 * What the side panel holds: a confirmation, or the recording form. One slot
-	 * for all of them — "finished?", "delete?", the recordings — so a
+	 * for all of them — "delete?", the recordings — so a
 	 * confirmation never reshapes the header or lands above the text (facing
 	 * page on a desk, sheet at the foot of a phone). The word card is not one of
 	 * them at ≥48rem, where it is a popover at the word; on a phone it takes the
 	 * same sheet. Opening either closes the other.
 	 */
-	let panel = $state<'finish' | 'delete' | 'recording' | null>(null);
+	let panel = $state<'delete' | 'recording' | null>(null);
 
 	/* The follow view ------------------------------------------------------- */
 
@@ -340,20 +330,6 @@
 	let filmWidth = $state(0);
 	let pickWidth = $state(0);
 	let frameWidth = $state(0);
-
-	/**
-	 * Words tapped on *this page*, by key — cleared whenever the page turns.
-	 *
-	 * Page-scoped on purpose: a word looked up on page one and then read fine on
-	 * page three is exactly the re-encounter reading mode is for, and the `Again`
-	 * put its card into relearning, so the later `Good` is what graduates it. What
-	 * stops the same word collecting a `Good` on every page is not this set but
-	 * the grade it already carries today.
-	 */
-	const tapped = new SvelteSet<string>();
-	/** Set once Finished has written; the panel then shows the receipt. */
-	let finished = $state(false);
-	let summary = $state('');
 
 	const lang = $derived(targetTagOf(profile));
 
@@ -606,33 +582,6 @@
 	 */
 	const showTranscript = $derived(following && wide && panel === null);
 
-	/**
-	 * The grade each garden word last got *today*, by item id — the whole of this
-	 * page's review state, derived rather than kept.
-	 *
-	 * `recentGrades` is oldest-first and the ledger is what everything else reads,
-	 * so taking the last entry of the day here means a lapse in this morning's
-	 * drill and a lookup in this text are the same fact: reading a word you
-	 * already failed today is not a second failure, and a word that appears on
-	 * five pages cannot collect five `Good`s. It also survives a reload, which the
-	 * set it replaces did not. `now` moves on every `refresh()`, so a session held
-	 * open across midnight rolls over on the next write.
-	 */
-	const gradedToday = $derived.by(() => {
-		const today = localDay(now);
-		const out = new Map<string, number>();
-		for (const item of items) {
-			const last = item.recentGrades?.at(-1);
-			if (last && localDay(last.at) === today) out.set(item.id, last.grade);
-		}
-		return out;
-	});
-
-	/** True for a garden word already counted as forgotten today, wherever that happened. */
-	function isLapsed(word: ReadingWord): boolean {
-		return word.itemId !== undefined && gradedToday.get(word.itemId) === Grade.Again;
-	}
-
 	$effect(() => {
 		if (!browser) return;
 
@@ -648,14 +597,7 @@
 			shownTranslations.clear();
 		});
 
-		// `withRecentGrades`: the page's whole review state is folded out of the
-		// last grade each word got today, so the entries have to come along.
-		Promise.all([
-			getProfile(),
-			getText(id),
-			getAllItems({ withRecentGrades: true }),
-			getKnownTerms()
-		])
+		Promise.all([getProfile(), getText(id), getAllItems(), getKnownTerms()])
 			.then(([loadedProfile, loadedText, loadedItems, known]) => {
 				if (cancelled) return;
 				// `undefined` here means the root layout is about to redirect to
@@ -665,7 +607,6 @@
 				profile = loadedProfile;
 				items = loadedItems;
 				knownTerms = known;
-				now = Date.now();
 				loading = false;
 
 				if (!loadedText) {
@@ -972,42 +913,27 @@
 	}
 
 	/**
-	 * Turning a page resets everything scoped to one: what was tapped, the
-	 * checkbox, the receipt, whatever the panel held. Keyed on `pageIndex` alone,
+	 * Turning a page resets everything scoped to one: the open word, whatever
+	 * the panel held. Keyed on `pageIndex` alone,
 	 * so a typed or restored `?p=` resets exactly as the buttons do — the page is
 	 * the state, and the URL is where it lives.
 	 */
 	$effect(() => {
 		void pageIndex;
-		tapped.clear();
-		finished = false;
-		summary = '';
 		selected = null;
 		panel = null;
 		playing = false;
 		stopSpeaking();
 	});
 
-	/**
-	 * Re-reads what a write changed; the roll map survives, so nothing re-rolls.
-	 *
-	 * This is also how a grade becomes visible: the underlines and the status line
-	 * read `recentGrades`, so every `review()` is followed by one of these.
-	 */
+	/** Re-reads what a write changed; the roll map survives, so nothing re-rolls. */
 	async function refresh() {
-		const [loadedItems, known] = await Promise.all([
-			getAllItems({ withRecentGrades: true }),
-			getKnownTerms()
-		]);
+		const [loadedItems, known] = await Promise.all([getAllItems(), getKnownTerms()]);
 		items = loadedItems;
 		knownTerms = known;
-		now = Date.now();
 	}
 
 	function statusLine(word: ReadingWord): string {
-		if (word.status === 'tracked' && isLapsed(word)) {
-			return `Counted as forgotten · ${BEDS[word.maturity ?? 'new']}, back sooner`;
-		}
 		if (word.status === 'tracked') return `In your garden · ${BEDS[word.maturity ?? 'new']}`;
 		if (word.status === 'known') return 'Marked known';
 		return 'Not in your garden';
@@ -1019,7 +945,7 @@
 	}
 
 	/** Opens a confirmation in the panel, in place of whatever word was open. */
-	function confirm(kind: 'finish' | 'delete') {
+	function confirm(kind: 'delete') {
 		selected = null;
 		panel = kind;
 	}
@@ -1119,115 +1045,10 @@
 		// one beat later and having lost something.
 		if (following) player?.pause();
 
-		// A tap is a *lookup* — "I don't understand this, explain" — and it is the
-		// one thing about a reading session that cannot be recovered afterwards.
-		// Once per open, never awaited: a card must not wait on a write.
+		// A tap is a *lookup* — "I don't understand this, explain" — and nothing
+		// else: the reader grades no card. Never awaited: a card must not wait on
+		// a write.
 		void recordLookup(target.text, text.id, target.itemId);
-		// Before the add, so a second tap on the same page is not a second grade:
-		// `gradedToday` only catches up once the write has been read back.
-		const again = target.status === 'tracked' && target.itemId && !tapped.has(target.key);
-		tapped.add(target.key);
-
-		// On a garden word the lookup is also a lapse: recall failed in context,
-		// with the reading often showing — the easiest conditions there are — so
-		// it is graded `Again`, once per *day* rather than once per text open: a
-		// word already lost in this morning's drill is not lost twice. `add_words`
-		// and the drill grade through the same repository call, so this lands in
-		// the ledger as an ordinary review, amendable like any other.
-		if (again && target.itemId && !isLapsed(target)) {
-			void review(target.itemId, Grade.Again).then(refresh);
-		}
-	}
-
-	/** One graded review, exactly as the session engine files one. */
-	function review(itemId: string, grade: Grade): Promise<unknown> {
-		return updateItemAfterReview(itemId, { at: Date.now(), grade });
-	}
-
-	/**
-	 * What confirming this page would do — counted live, so the confirm step can
-	 * say it. Over `pageLines` only: a page is the unit of reading and therefore
-	 * the unit of grading, and the receipt is never totalled across pages.
-	 */
-	const finishPlan = $derived.by(() => {
-		const read = new Map<string, string>();
-		const looked = new Set<string>();
-		for (const line of pageLines) {
-			for (const word of line.words) {
-				if (!word.key) continue;
-				if (word.status === 'tracked' && word.itemId) {
-					// Two separate reasons not to grade a word `Good` here: the learner
-					// looked it up on this page, or it already has a `Good` today from
-					// an earlier page or from the drill. `looked` is only the receipt's
-					// count, so it names the words this page actually lost — a word
-					// tapped and *added* here was never graded and is nobody's failure.
-					if (tapped.has(word.key)) {
-						if (gradedToday.get(word.itemId) === Grade.Again) looked.add(word.itemId);
-					} else if (gradedToday.get(word.itemId) !== Grade.Good) {
-						read.set(word.itemId, word.text);
-					}
-				}
-			}
-		}
-		return { read: [...read.keys()], looked: [...looked] };
-	});
-
-	/**
-	 * What the whole read has counted so far, every page confirmed in this open
-	 * added up — because the receipt appears once, on the last page, and
-	 * "Finished · 0 garden words read fine" for a last page whose words were all
-	 * graded on page one reads as failure when it is the opposite. Sets, so a
-	 * word tapped on two pages is one lapse. Deliberately *not* reset by the
-	 * page-turn effect: it is text-wide, and a plain object because nothing
-	 * renders it until it is folded into `summary`.
-	 */
-	const counted = { read: new Set<string>(), looked: new Set<string>() };
-
-	/**
-	 * Confirming a page: the reading counted, then on to the next one.
-	 *
-	 * Not looking a garden word up is the implicit `Good` — recall in context —
-	 * but only at this explicit moment, never by scrolling past. `plain` words are
-	 * left alone — nobody has said anything about them, and they are as likely to
-	 * be a segmenter's slip as a word.
-	 *
-	 * On the last page this is "Finished reading" and the receipt takes the
-	 * button's place; on any other it is "Next page" and the writing happens
-	 * before the turn, so a page is graded exactly once, when it is left.
-	 */
-	async function finishPage() {
-		if (!text || writing || finished) return;
-		const { read, looked } = finishPlan;
-		const last = lastPage;
-
-		writing = true;
-		pageError = '';
-		try {
-			for (const itemId of read) await review(itemId, Grade.Good);
-			await refresh();
-			for (const itemId of read) counted.read.add(itemId);
-			for (const itemId of looked) counted.looked.add(itemId);
-			if (last) {
-				// The receipt is for the whole read, not the page it happens to sit on.
-				const fine = counted.read.size;
-				const lost = counted.looked.size;
-				const parts =
-					fine === 0 && lost === 0
-						? ['every garden word here was already reviewed today']
-						: [
-								`${fine} garden word${fine === 1 ? '' : 's'} read fine`,
-								...(lost > 0 ? [`${lost} forgotten`] : [])
-							];
-				summary = parts.join(' · ');
-				finished = true;
-			} else {
-				await turnTo(pageIndex + 2);
-			}
-		} catch (cause) {
-			pageError = cause instanceof Error ? cause.message : 'Could not save this page.';
-		} finally {
-			writing = false;
-		}
 	}
 
 	/**
@@ -1479,8 +1300,7 @@
 
 	/** The status and maturity classes the colours hang off. */
 	function wordClass(word: ReadingWord): string {
-		const lapse = isLapsed(word) ? ' w-lapsed' : '';
-		return `w w-${word.status}${word.maturity ? ` w-${word.maturity}` : ''}${lapse}`;
+		return `w w-${word.status}${word.maturity ? ` w-${word.maturity}` : ''}`;
 	}
 
 	const dates = new Intl.DateTimeFormat(undefined, {
@@ -1940,8 +1760,6 @@
 						{#if isYouTube}
 							<p class="hint transport-hint">Keys work until you click the video.</p>
 						{/if}
-						<!-- The paged reader is where a text is *finished* — the receipt and
-						     the page grading live there, and nothing here writes a grade. -->
 						<button type="button" class="reveal" onclick={() => void setView('text')}>
 							Read as text
 						</button>
@@ -1955,27 +1773,18 @@
 				{/if}
 
 				<!-- At the end of the page, because that is where the learner is when
-				     they have read it. The primary action carries the page forward and
-				     confirms in the panel first, because it writes; going *back* writes
-				     nothing, so it is a quiet link beside it. The receipt takes the
-				     button's place on the last page.
-				     Paged view only: a video that keeps playing while the learner looks
-				     out of the window has said nothing about what they remember, so the
-				     clock turns no grades and there is nothing here to confirm. -->
+				     they have read it. Turning writes nothing. -->
 				{#if !following}
 					<div class="finish-row">
 						<p class="page-count">Page {pageIndex + 1} of {pageCount}</p>
 						<div class="finish-actions">
-							{#if finished}
-								<p class="summary" aria-live="polite">Finished · {summary}</p>
-							{:else}
+							{#if !lastPage}
 								<button
 									type="button"
 									class="btn btn-primary finish-btn"
-									class:is-active={panel === 'finish'}
-									onclick={() => confirm('finish')}
+									onclick={() => void turnTo(pageIndex + 2)}
 								>
-									{lastPage ? 'Finished reading' : 'Next page'}
+									Next page
 								</button>
 							{/if}
 							{#if pageIndex > 0}
@@ -1995,62 +1804,7 @@
 			     one slot, whatever it holds. At 48rem the word card is never here;
 			     it is the popover at the word, below. -->
 			<aside class="card-col" class:is-open={panelOpen}>
-				{#if panel === 'finish'}
-					<div class="word-card">
-						<div class="word-head">
-							<div class="word-id">
-								<p class="panel-title">
-									{finished ? 'Counted' : lastPage ? 'Finished reading?' : 'Done with this page?'}
-								</p>
-							</div>
-							<button type="button" class="close" aria-label="Close" onclick={close}>
-								<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
-									<path d="m7 7 10 10M17 7 7 17" />
-								</svg>
-							</button>
-						</div>
-
-						{#if finished}
-							<p class="panel-copy">{summary}</p>
-							<hr class="stitch" />
-							<button type="button" class="btn btn-ghost btn-block" onclick={close}>Close</button>
-						{:else}
-							<!-- One line per fact, and only the facts there are: a page with
-							     nothing read fresh says so instead of leading with a zero. -->
-							{#if finishPlan.read.length === 0 && finishPlan.looked.length === 0}
-								<p class="panel-copy">Nothing new to count on this page.</p>
-							{:else}
-								{#if finishPlan.read.length > 0}
-									<p class="panel-copy">
-										{finishPlan.read.length} word{finishPlan.read.length === 1 ? '' : 's'} read without
-										a lookup count{finishPlan.read.length === 1 ? 's' : ''} as remembered.
-									</p>
-								{/if}
-								{#if finishPlan.looked.length > 0}
-									<p class="panel-copy">
-										{finishPlan.looked.length} you looked up count{finishPlan.looked.length === 1
-											? 's'
-											: ''} as forgotten.
-									</p>
-								{/if}
-							{/if}
-							<hr class="stitch" />
-							<div class="word-actions">
-								<button
-									type="button"
-									class="btn btn-primary"
-									disabled={writing}
-									onclick={() => void finishPage()}
-								>
-									{writing ? 'Saving…' : lastPage ? 'Yes, done' : 'Yes, next page'}
-								</button>
-								<button type="button" class="btn btn-ghost" disabled={writing} onclick={close}>
-									Not yet
-								</button>
-							</div>
-						{/if}
-					</div>
-				{:else if panel === 'recording'}
+				{#if panel === 'recording'}
 					<div class="word-card">
 						<div class="word-head">
 							<div class="word-id">
@@ -2851,14 +2605,6 @@
 		text-underline-offset: 0.22em;
 	}
 
-	/* A garden word looked up in this text: the underline keeps its bed colour
-	   and loses its solidity. A change of texture, not of hue — one more colour
-	   on a page that already carries three would read as an alarm. */
-	.w-tracked.w-lapsed {
-		text-decoration-style: dotted;
-		text-decoration-thickness: 2px;
-	}
-
 	.w-tracked.w-new {
 		text-decoration-color: color-mix(in srgb, var(--accent) 55%, transparent);
 	}
@@ -3014,16 +2760,6 @@
 		align-items: center;
 		flex-wrap: wrap;
 		gap: 0.75rem 1.1rem;
-	}
-
-	.finish-btn.is-active {
-		box-shadow: var(--ring);
-	}
-
-	.summary {
-		margin: 0;
-		color: var(--primary-strong);
-		font-weight: 700;
 	}
 
 	.panel-title {

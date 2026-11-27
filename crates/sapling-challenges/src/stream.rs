@@ -3,8 +3,11 @@
 //! as it is now.
 //!
 //! **One list, one predicate.** [`upcoming`] is the next words in urgency
-//! order — due first, most overdue first, then the rest soonest first — each
-//! with how many rows are [`available`] to it. Serving takes the head: among
+//! order — the words learnt in Review (their `read` card has a review), those
+//! this stream has served least first, then those reviewed today, most recent
+//! first, then the rest lowest `read` retrievability first — each with how
+//! many rows are [`available`] to it.
+//! Practice reads card memory and never writes it (`docs/cards.md`). Serving takes the head: among
 //! its available rows at every help level, the one whose rolled chance is
 //! nearest the aim's target (`ratings.rs`' `Roll`). A head with nothing waits
 //! for a refill while one is running or can be started for it, and only when
@@ -50,13 +53,13 @@ pub const DEFAULT_BATCH_MS: f64 = 45_000.0;
 pub const DEFAULT_PACE_MS: f64 = 15_000.0;
 
 /// The next challenge: its position in the pool, the help level it is served
-/// at, its rolled chance there, and whether its word is due.
+/// at, its rolled chance there, and whether its word was reviewed today.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct Next {
     pub at: usize,
     pub shown: String,
     pub chance: f64,
-    pub due: bool,
+    pub today: bool,
 }
 
 /// One word of the list and how many rows are available to it now.
@@ -65,12 +68,25 @@ pub struct Ahead<'w> {
     pub available: usize,
 }
 
-/// Soonest due first, id breaking the tie so the order ignores store order.
-pub(crate) fn by_urgency(words: &[Word], now: f64) -> Vec<&Word> {
-    let mut sorted: Vec<&Word> = words.iter().filter(|w| w.is_writable()).collect();
+/// The learnt words: those this stream has served least first — practice
+/// moves no card, so this is what carries a stream on from a word it has used
+/// — then reviewed today, most recent first, then lowest `read` retrievability
+/// first, id breaking a tie so the order ignores store order.
+pub(crate) fn by_urgency<'w>(words: &'w [Word], uses: &HashMap<&str, usize>) -> Vec<&'w Word> {
+    let mut sorted: Vec<&Word> = words
+        .iter()
+        .filter(|w| w.is_writable() && w.is_learnt())
+        .collect();
+    let used = |w: &Word| uses.get(w.id.as_str()).copied().unwrap_or(0);
     sorted.sort_by(|a, b| {
-        a.due_at(now)
-            .total_cmp(&b.due_at(now))
+        used(a)
+            .cmp(&used(b))
+            .then_with(|| match (a.reviewed_today(), b.reviewed_today()) {
+                (Some(x), Some(y)) => y.total_cmp(&x),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => a.retrievability().total_cmp(&b.retrievability()),
+            })
             .then_with(|| a.id.cmp(&b.id))
     });
     sorted
@@ -96,8 +112,8 @@ pub(crate) fn seen(
             .iter()
             .map(|w| Evidence {
                 item_id: w.id.clone(),
-                memory: w.memory(),
-                stability: w.stability(),
+                memory: w.memory(kind.template()),
+                stability: w.stability(kind.template()),
             })
             .collect(),
         outcome: 0.0,
@@ -114,13 +130,14 @@ struct Context<'a> {
 
 /// The one predicate: a row may be served to a word now when it is playable,
 /// of an active kind, not spent, not yet served this stream, and rested — or
-/// merely resting, when the word is due. Fit never makes a row unavailable.
-fn available(row: &PoolRow, due: bool, cx: &Context) -> bool {
+/// merely resting, when the word was reviewed today. Fit never makes a row
+/// unavailable.
+fn available(row: &PoolRow, today: bool, cx: &Context) -> bool {
     is_playable(row, &cx.known)
         && kind_of(&row.challenge).is_some_and(|k| k.is_active())
         && !is_spent(row)
         && !cx.served.contains(row.challenge.id())
-        && (due || is_rested(row, cx.now))
+        && (today || is_rested(row, cx.now))
 }
 
 /// Never served (newest first) before served (longest ago first), id last:
@@ -151,9 +168,16 @@ where
 {
     fn new(pool: &'a [Option<PoolRow>], words: &'w [Word], now: f64, served: &'a [String]) -> Self {
         let mut about: HashMap<&str, Vec<usize>> = HashMap::new();
+        let mut uses: HashMap<&str, usize> = HashMap::new();
+        let shown: HashSet<&str> = served.iter().map(String::as_str).collect();
         for (at, row) in pool.iter().enumerate() {
-            for item in row.iter().flat_map(|r| r.challenge.item_ids()) {
+            let Some(row) = row else { continue };
+            let was_shown = shown.contains(row.challenge.id());
+            for item in row.challenge.item_ids() {
                 about.entry(item.as_str()).or_default().push(at);
+                if was_shown {
+                    *uses.entry(item.as_str()).or_default() += 1;
+                }
             }
         }
         Walk {
@@ -165,13 +189,13 @@ where
             },
             about,
             pool,
-            order: by_urgency(words, now),
+            order: by_urgency(words, &uses),
         }
     }
 
     /// The positions of the rows available to `word` now.
     fn rows(&self, word: &Word) -> Vec<usize> {
-        let due = word.is_due(self.cx.now);
+        let today = word.reviewed_today().is_some();
         let mut rows: Vec<usize> = self
             .about
             .get(word.id.as_str())
@@ -181,7 +205,7 @@ where
             .filter(|&at| {
                 self.pool[at]
                     .as_ref()
-                    .is_some_and(|row| available(row, due, &self.cx))
+                    .is_some_and(|row| available(row, today, &self.cx))
             })
             .collect();
         rows.dedup();
@@ -221,7 +245,7 @@ where
             at,
             shown: help.id(),
             chance,
-            due: word.is_due(cx.now),
+            today: word.reviewed_today().is_some(),
         })
     }
 }
@@ -330,7 +354,8 @@ pub fn low_water_mark(pace_ms: Option<f64>, batch_ms: Option<f64>) -> usize {
     ((batch / pace).ceil() as usize + 2).clamp(low, high)
 }
 
-/// Whether a challenge about these words counts towards the next match round.
+/// Whether a challenge about these words counts towards the next match round:
+/// one of them has a `read` strength under [`EARLY_STRENGTH`].
 pub fn is_early(item_ids: &[String], words: &[Word]) -> bool {
     let index = by_id(words);
     item_ids.iter().any(|id| {
@@ -425,7 +450,7 @@ pub(crate) mod tests {
             };
             let row = &pool[next.at].challenge;
             for word in words.iter_mut().filter(|w| row.item_ids().contains(&w.id)) {
-                word.srs.as_mut().unwrap().due = NOW + (100 + shown.len()) as f64 * DAY;
+                *word = crate::topup::tests::word(&word.id, (100 + shown.len()) as f64 * DAY, 0.0);
             }
             shown.push(row.id().to_owned());
         }
@@ -452,7 +477,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn due_words_come_first_most_overdue_first_then_the_words_ahead() {
+    fn words_reviewed_today_come_first_then_the_least_remembered() {
         let words = [
             fresh("a", -DAY),
             fresh("b", -10.0 * DAY),
@@ -466,6 +491,34 @@ pub(crate) mod tests {
             row("c-soon", &["soon"]),
         ];
         assert_eq!(stream(&pool, &words, 9), ["cb", "ca", "c-soon", "c-later"]);
+    }
+
+    /// Practice moves no card, so a word served moves behind the words this
+    /// stream has not served yet.
+    #[test]
+    fn a_word_served_this_stream_moves_behind_the_rest() {
+        let words = [fresh("a", -2.0 * DAY), fresh("b", -DAY)];
+        let pool = rows(&[row("ca", &["a"]), row("ca2", &["a"]), row("cb", &["b"])]);
+        assert_eq!(
+            pool[pick(&pool, &words, &[]).unwrap().at]
+                .as_ref()
+                .unwrap()
+                .challenge
+                .id(),
+            "ca"
+        );
+        let next = pick(&pool, &words, &["ca".into()]).unwrap();
+        assert_eq!(pool[next.at].as_ref().unwrap().challenge.id(), "cb");
+    }
+
+    /// Practice serves only words learnt in Review.
+    #[test]
+    fn a_word_never_reviewed_is_never_served() {
+        let mut unlearnt = fresh("new", -DAY);
+        unlearnt.cards = None;
+        let pool = rows(&[row("c", &["new"])]);
+        assert!(pick(&pool, &[unlearnt.clone()], &[]).is_none());
+        assert!(upcoming(&pool, &[unlearnt], NOW, &[], 5).is_empty());
     }
 
     #[test]
@@ -488,11 +541,11 @@ pub(crate) mod tests {
             ["typed"]
         );
         let next = pick(&rows(&[typed_row("t", &["due"])]), &words, &[]).unwrap();
-        assert!(next.due && ["pick-4", "pick-6", "typed"].contains(&next.shown.as_str()));
+        assert!(next.today && ["pick-4", "pick-6", "typed"].contains(&next.shown.as_str()));
     }
 
     #[test]
-    fn a_due_word_may_take_a_resting_row_but_never_one_this_stream_served() {
+    fn a_word_reviewed_today_may_take_a_resting_row_but_never_one_this_stream_served() {
         let words = [fresh("due", -DAY)];
         let pool = rows(&[
             served(row("yesterday", &["due"]), NOW - DAY),
@@ -502,7 +555,7 @@ pub(crate) mod tests {
         assert_eq!(pick(&pool, &words, &["two-days".into()]).unwrap().at, 0);
         let all = ["two-days".into(), "yesterday".into()];
         assert!(pick(&pool, &words, &all).is_none());
-        // A word not yet due waits out the gap.
+        // A word not reviewed today waits out the gap.
         let ahead = [fresh("ahead", DAY)];
         let pool = [served(row("hot", &["ahead"]), NOW - DAY)];
         assert!(stream(&pool, &ahead, 5).is_empty());

@@ -26,6 +26,8 @@ The theme is a field journal, and a journal on a desk is a **spread**. A narrow 
 
 **The unit is the view state, not the route.** A page holding several screens must offer a way out of each one: `/read`'s library and its open drawer (whose ✕ closes it, as pressing the open header button again does), `/read/[id]`'s paged and follow views, `/learn`'s four phases. Where a phase already has its own way out it keeps it and gets no second control — `/learn` playing has the quit ✕ with its confirm (there is progress to warn about), `/learn` summary has "Back to dashboard", a deleted text has "Back to your media" — but a **`loadError` branch counts as a landable state** and carries a bare `<header class="topbar">` with the link, which is what several routes were missing. A route-level spinner does not: the database is already open by then, and the boot shell in `+layout.svelte` sits above the router with nowhere to navigate to anyway.
 
+The primary destinations in `AppNav` — Today (`/`), Review, Practice, Explore, Garden — are top-level; `/review`'s deck view is one, and its study view (`?deck=words`) carries a `BackLink` to `/review`, which is why the route imports one and sits outside `NO_PARENT`.
+
 **The gate** is `src/routes/back-link.test.ts` — it globs every `+page.svelte`, and each must import `BackLink` or sit in that file's `NO_PARENT` allowlist with a written reason. Adding a route and forgetting the way out of it is a named failure, not a screen people find later on a device with no back button.
 
 ## The vocabulary, all of it in `src/app.css`

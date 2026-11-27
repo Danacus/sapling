@@ -30,21 +30,22 @@ pub const STOCK: usize = 2;
 /// The most wants one top-up writes.
 pub const MAX_TOPUP_WANTS: usize = 24;
 
-/// How many of the words ahead the start screen's figure counts when none is due.
+/// How many of the words ahead the start screen's figure counts when none was
+/// reviewed today.
 pub const UPCOMING: usize = 20;
 
 /// The start screen's figure, read off the list.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct TopUpCoverage {
-    /// The words the figure is about: every due word, or when none is due the
-    /// next `UPCOMING` soonest-due ones.
+    /// The words the figure is about: every word reviewed today, or when none
+    /// was the next `UPCOMING` in the list.
     pub upcoming: usize,
     /// Of those, the words with a row available now.
     pub covered: usize,
     /// What a press would write, after the cap.
     pub wants: usize,
-    /// Whether `upcoming` is the due words.
-    pub due: bool,
+    /// Whether `upcoming` is the words reviewed today.
+    pub today: bool,
 }
 
 /// The length a row of `kind` is written at: the middle of its range.
@@ -172,9 +173,12 @@ pub fn plan_top_up(
 /// The start screen's figure and the press's count, off one list.
 pub fn coverage(pool: &[Option<PoolRow>], words: &[Word], now: f64, judge: Judge) -> TopUpCoverage {
     let list = upcoming(pool, words, now, &[], usize::MAX);
-    let due = list.iter().take_while(|a| a.word.is_due(now)).count();
-    let figure = &list[..if due > 0 {
-        due
+    let today = list
+        .iter()
+        .take_while(|a| a.word.reviewed_today().is_some())
+        .count();
+    let figure = &list[..if today > 0 {
+        today
     } else {
         list.len().min(UPCOMING)
     }];
@@ -190,7 +194,7 @@ pub fn coverage(pool: &[Option<PoolRow>], words: &[Word], now: f64, judge: Judge
             &mut Rng::seeded(0),
         )
         .len(),
-        due: due > 0,
+        today: today > 0,
     }
 }
 
@@ -201,27 +205,38 @@ pub(crate) mod tests {
     use crate::model::Aim;
     use crate::pool::RESERVE_GAP;
     use crate::ratings::Ratings;
+    use crate::word::tests::memory;
     use crate::Challenge;
-    use sapling_srs::ItemSrs;
+    use sapling_domain::cards::WordCards;
     use serde_json::json;
     use std::collections::HashSet;
 
     pub const NOW: f64 = 1_700_000_000_000.0;
     pub const DAY: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
 
-    /// A word due `offset` from now at `strength`; remembered for certain once
-    /// it has any strength, at the new-word memory before.
+    /// A learnt word at `strength`, placed in the list by `offset`: at or
+    /// before now it was reviewed today, the more negative the more recently
+    /// (so first); after now it was not, and the larger the later it comes.
     pub fn word(id: &str, offset: f64, strength: f64) -> Word {
+        let today = offset <= 0.0;
+        let retrievability = if today {
+            if strength > 0.0 {
+                1.0
+            } else {
+                0.0
+            }
+        } else {
+            0.5 + offset / (1000.0 * DAY)
+        };
         Word {
             id: id.into(),
             term: format!("term-{id}"),
             meaning: format!("meaning-{id}"),
             romanization: None,
-            srs: Some(ItemSrs {
-                due: NOW + offset,
-                retrievability: if strength > 0.0 { 1.0 } else { 0.0 },
-                strength,
-                stability: None,
+            cards: Some(WordCards {
+                read: Some(memory(strength, retrievability, 0.0)),
+                reviewed_today: today.then_some(NOW - 1000.0 * DAY - offset),
+                ..WordCards::default()
             }),
         }
     }
@@ -556,7 +571,7 @@ pub(crate) mod tests {
                 upcoming: 1,
                 covered: 1,
                 wants: 0,
-                due: true
+                today: true
             }
         );
         let one = [pooled("r", WireType::Cloze, &["b"], None)];
@@ -568,7 +583,7 @@ pub(crate) mod tests {
                 upcoming: 3,
                 covered: 2,
                 wants: 2 * STOCK,
-                due: true
+                today: true
             }
         );
         assert_eq!(
@@ -577,7 +592,7 @@ pub(crate) mod tests {
                 upcoming: 20,
                 covered: 0,
                 wants: MAX_TOPUP_WANTS,
-                due: true
+                today: true
             }
         );
     }
@@ -587,7 +602,7 @@ pub(crate) mod tests {
         let mut words = overdue(3);
         words.push(word("later", 2.0 * DAY, 0.0));
         let due = figure(&[], &words);
-        assert_eq!((due.upcoming, due.due), (3, true));
+        assert_eq!((due.upcoming, due.today), (3, true));
 
         let ahead: Vec<Word> = (0..25)
             .map(|i| word(&format!("w{i}"), (i + 1) as f64 * DAY, 0.0))
@@ -598,7 +613,7 @@ pub(crate) mod tests {
                 upcoming: UPCOMING,
                 covered: 0,
                 wants: MAX_TOPUP_WANTS,
-                due: false
+                today: false
             }
         );
         assert_eq!(
@@ -607,7 +622,7 @@ pub(crate) mod tests {
                 upcoming: 0,
                 covered: 0,
                 wants: 0,
-                due: false
+                today: false
             }
         );
     }

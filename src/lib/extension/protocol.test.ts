@@ -201,8 +201,6 @@ describe('listTerms', () => {
 		term,
 		meaning: `${term}-meaning`,
 		introducedAt: 0,
-		fsrsCard: null,
-		history: [],
 		...extra
 	});
 

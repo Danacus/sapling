@@ -1,0 +1,288 @@
+{
+	"meta": {
+		"deviceId": "fixture-device",
+		"now": 1710244800000,
+		"orderFree": true,
+		"note": "Cards from two devices, in either arrival order: a word's `read` reviews folding into one card; a `recall` review and the undo that takes it out (either may arrive first) and an undo naming a review never filed (inert); a `write` card from a review with the writer's facts; `cardStatusSet` last-writer-wins by `(at, device, event id)` — a tie in one millisecond the later device wins, an older suspension losing to a newer `auto`; `reviewSettingsSet` last-writer-wins whole, the older one (listen off) losing and the newer recall retention refolding nothing it has not got; a deleted word taking its card and a review arriving after the delete; a review of a word the log never adds (folded, never shown); and a review today, so the deck buries that word's siblings."
+	},
+	"events": [
+		{
+			"seq": 1,
+			"id": "add-w-book",
+			"type": "itemAdded",
+			"at": 1710061200000,
+			"device": "dev-a",
+			"payload": {
+				"id": "w-book",
+				"kind": "vocab",
+				"term": "书",
+				"meaning": "book",
+				"romanization": "shū",
+				"introducedAt": 1710061200000
+			}
+		},
+		{
+			"seq": 2,
+			"id": "add-w-student",
+			"type": "itemAdded",
+			"at": 1710061200000,
+			"device": "dev-a",
+			"payload": {
+				"id": "w-student",
+				"kind": "vocab",
+				"term": "学生",
+				"meaning": "student",
+				"romanization": "xuésheng",
+				"introducedAt": 1710061200000
+			}
+		},
+		{
+			"seq": 3,
+			"id": "add-w-old",
+			"type": "itemAdded",
+			"at": 1710061200000,
+			"device": "dev-a",
+			"payload": {
+				"id": "w-old",
+				"kind": "vocab",
+				"term": "旧",
+				"meaning": "old",
+				"introducedAt": 1710061200000
+			}
+		},
+		{
+			"seq": 4,
+			"id": "r-book-1",
+			"type": "cardReviewed",
+			"at": 1710064800000,
+			"device": "dev-a",
+			"payload": {
+				"card": "read:w-book",
+				"grade": 3,
+				"durationMs": 4000
+			}
+		},
+		{
+			"seq": 5,
+			"id": "r-book-2",
+			"type": "cardReviewed",
+			"at": 1710147600000,
+			"device": "dev-a",
+			"payload": {
+				"card": "read:w-book",
+				"grade": 4,
+				"durationMs": 4000
+			}
+		},
+		{
+			"seq": 6,
+			"id": "r-book-recall",
+			"type": "cardReviewed",
+			"at": 1710234000000,
+			"device": "dev-b",
+			"payload": {
+				"card": "recall:w-book",
+				"grade": 1,
+				"durationMs": 4000
+			}
+		},
+		{
+			"seq": 7,
+			"id": "u-book-recall",
+			"type": "cardReviewUndone",
+			"at": 1710234005000,
+			"device": "dev-b",
+			"payload": {
+				"reviewId": "r-book-recall"
+			}
+		},
+		{
+			"seq": 8,
+			"id": "u-ghost",
+			"type": "cardReviewUndone",
+			"at": 1710234000000,
+			"device": "dev-b",
+			"payload": {
+				"reviewId": "r-never-filed"
+			}
+		},
+		{
+			"seq": 9,
+			"id": "r-student-1",
+			"type": "cardReviewed",
+			"at": 1710064800000,
+			"device": "dev-a",
+			"payload": {
+				"card": "read:w-student",
+				"grade": 4,
+				"durationMs": 4000
+			}
+		},
+		{
+			"seq": 10,
+			"id": "r-student-2",
+			"type": "cardReviewed",
+			"at": 1710147600000,
+			"device": "dev-a",
+			"payload": {
+				"card": "read:w-student",
+				"grade": 4,
+				"durationMs": 4000
+			}
+		},
+		{
+			"seq": 11,
+			"id": "r-write",
+			"type": "cardReviewed",
+			"at": 1710234000000,
+			"device": "dev-a",
+			"payload": {
+				"card": "write:学",
+				"grade": 3,
+				"durationMs": 9000,
+				"level": 2,
+				"mistakes": 0,
+				"hinted": false,
+				"itemId": "w-student",
+				"word": "学生"
+			}
+		},
+		{
+			"seq": 12,
+			"id": "s-listen-a",
+			"type": "cardStatusSet",
+			"at": 1710234000000,
+			"device": "dev-a",
+			"payload": {
+				"card": "listen:w-book",
+				"status": "active"
+			}
+		},
+		{
+			"seq": 13,
+			"id": "s-listen-b",
+			"type": "cardStatusSet",
+			"at": 1710234000000,
+			"device": "dev-b",
+			"payload": {
+				"card": "listen:w-book",
+				"status": "suspended"
+			}
+		},
+		{
+			"seq": 14,
+			"id": "s-recall-1",
+			"type": "cardStatusSet",
+			"at": 1710147600000,
+			"device": "dev-a",
+			"payload": {
+				"card": "recall:w-student",
+				"status": "suspended"
+			}
+		},
+		{
+			"seq": 15,
+			"id": "s-recall-2",
+			"type": "cardStatusSet",
+			"at": 1710147601000,
+			"device": "dev-a",
+			"payload": {
+				"card": "recall:w-student",
+				"status": "auto"
+			}
+		},
+		{
+			"seq": 16,
+			"id": "set-new",
+			"type": "reviewSettingsSet",
+			"at": 1710147600000,
+			"device": "dev-a",
+			"payload": {
+				"templates": {
+					"recall": {
+						"entry": 7,
+						"retention": 0.85
+					}
+				},
+				"decks": {
+					"words": {
+						"newPerDay": 10
+					}
+				}
+			}
+		},
+		{
+			"seq": 17,
+			"id": "set-old",
+			"type": "reviewSettingsSet",
+			"at": 1710061200000,
+			"device": "dev-b",
+			"payload": {
+				"templates": {
+					"listen": {
+						"entry": "off",
+						"retention": 0.9
+					}
+				}
+			}
+		},
+		{
+			"seq": 18,
+			"id": "r-old",
+			"type": "cardReviewed",
+			"at": 1710064800000,
+			"device": "dev-a",
+			"payload": {
+				"card": "read:w-old",
+				"grade": 3,
+				"durationMs": 4000
+			}
+		},
+		{
+			"seq": 19,
+			"id": "del-old",
+			"type": "itemDeleted",
+			"at": 1710068400000,
+			"device": "dev-a",
+			"payload": {
+				"itemId": "w-old"
+			}
+		},
+		{
+			"seq": 20,
+			"id": "r-old-late",
+			"type": "cardReviewed",
+			"at": 1710072000000,
+			"device": "dev-b",
+			"payload": {
+				"card": "read:w-old",
+				"grade": 3,
+				"durationMs": 4000
+			}
+		},
+		{
+			"seq": 21,
+			"id": "r-unknown",
+			"type": "cardReviewed",
+			"at": 1710064800000,
+			"device": "dev-a",
+			"payload": {
+				"card": "read:w-unknown",
+				"grade": 3,
+				"durationMs": 4000
+			}
+		},
+		{
+			"seq": 22,
+			"id": "r-book-today",
+			"type": "cardReviewed",
+			"at": 1710241200000,
+			"device": "dev-a",
+			"payload": {
+				"card": "read:w-book",
+				"grade": 3,
+				"durationMs": 70000
+			}
+		}
+	]
+}

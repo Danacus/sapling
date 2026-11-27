@@ -4,25 +4,22 @@
 //! already in `events` is never materialised twice. Everything here is total —
 //! a rule that cannot apply returns instead of failing — because the
 //! alternative is an import or a sync page that stops halfway. The one thing
-//! that does fail is a card the scheduler cannot fold.
+//! that does fail is a card the scheduler cannot fold (`cards.rs`).
 
 use serde_json::{json, Value};
 
+use crate::cards;
 use crate::learned;
-use crate::schema::{
-    review_key, ACTIVE_PROFILE_KEY, DDL, DERIVED_SCHEMA_VERSION, DERIVED_TABLES, RECENT_GRADES_CAP,
-};
-use crate::sql::{Error, Param, Result, Row, Sql};
-use crate::writing;
+use crate::schema::{ACTIVE_PROFILE_KEY, DDL, DERIVED_SCHEMA_VERSION, DERIVED_TABLES};
+use crate::sql::{Param, Result, Row, Sql};
 use sapling_domain::day::LocalDay;
 use sapling_domain::events::{
     typed_event, ChallengeAdded, ChallengeReported, ChallengeServed, ConversationDeleted,
-    ItemAdded, ItemDeleted, ItemReviewed, ItemUpdated, Payload, RawEvent, ResultOverturned,
-    ReviewAmended, Studied, SyncEvent, TextAdded, TextDeleted, TextMediaSet, TextRevised,
-    WordLookedUp, WordMarked, PATCHABLE_COLUMNS, PROFILE_ID, SCOPED_EVENT_TYPE,
+    ItemAdded, ItemDeleted, ItemUpdated, Payload, RawEvent, ResultOverturned, Studied, SyncEvent,
+    TextAdded, TextDeleted, TextMediaSet, TextRevised, WordLookedUp, WordMarked, PATCHABLE_COLUMNS,
+    PROFILE_ID, SCOPED_EVENT_TYPE,
 };
 use sapling_domain::types::{ChallengeResult, Conversation, ConversationExchange, Profile};
-use sapling_srs::{new_card_state, review_card, FsrsCardState, Grade, GOOD};
 
 // The challenge types this build knows how to play are the stored union's own
 // members; an unknown type costs one skipped row and the event stays in the log
@@ -39,45 +36,6 @@ pub const LOG_ORDER: &str = "seq IS NULL, seq, rowid";
 pub struct Materializer<'a> {
     pub sql: &'a dyn Sql,
     pub day: &'a dyn LocalDay,
-}
-
-struct ReviewFold {
-    at: f64,
-    grade: f64,
-}
-
-fn folds(rows: &[Row]) -> Result<Vec<ReviewFold>> {
-    rows.iter()
-        .map(|row| {
-            Ok(ReviewFold {
-                at: row.f64("at")?,
-                grade: row.f64("grade")?,
-            })
-        })
-        .collect()
-}
-
-/// The bulk-read aggregates every `items` row carries: `(correctCount, recentGrades)`.
-fn aggregates(rows: &[ReviewFold]) -> (i64, String) {
-    let correct = rows.iter().filter(|row| row.grade >= GOOD).count() as i64;
-    let recent: Vec<Value> = rows
-        .iter()
-        .skip(rows.len().saturating_sub(RECENT_GRADES_CAP))
-        .map(|row| json!({ "at": row.at, "grade": row.grade }))
-        .collect();
-    (correct, Value::Array(recent).to_string())
-}
-
-fn card_json(card: &FsrsCardState) -> Result<String> {
-    Ok(serde_json::to_string(card)?)
-}
-
-fn parse_card(text: &str) -> Result<FsrsCardState> {
-    Ok(serde_json::from_str(text)?)
-}
-
-fn scheduler_error(message: String) -> Error {
-    Error(message)
 }
 
 impl<'a> Materializer<'a> {
@@ -101,44 +59,6 @@ impl<'a> Materializer<'a> {
         Ok(!self.sql.query(sql, params)?.is_empty())
     }
 
-    fn write_fold(&self, item_id: &str, introduced_at: f64, rows: &[ReviewFold]) -> Result<()> {
-        let mut card = new_card_state(introduced_at);
-        for row in rows {
-            let grade = Grade::from_f64(row.grade).map_err(scheduler_error)?;
-            card = review_card(&card, grade, row.at).map_err(scheduler_error)?;
-        }
-        let (correct_count, recent_grades) = aggregates(rows);
-        self.sql.exec(
-            "UPDATE items
-		 SET fsrsCard = ?, reviewCount = ?, correctCount = ?, recentGrades = ?, lastReviewedAt = ?
-		 WHERE id = ?",
-            &[
-                Param::text(card_json(&card)?),
-                Param::Integer(rows.len() as i64),
-                Param::Integer(correct_count),
-                Param::text(recent_grades),
-                Param::opt_number(rows.last().map(|row| row.at)),
-                Param::text(item_id),
-            ],
-        )
-    }
-
-    /// Replays an item's reviews from a fresh card. The fold order is `(at, device)`.
-    fn refold(&self, item_id: &str) -> Result<()> {
-        let item = self.sql.query(
-            "SELECT introducedAt FROM items WHERE id = ?",
-            &[Param::text(item_id)],
-        )?;
-        let Some(item) = item.first() else {
-            return Ok(());
-        };
-        let rows = self.sql.query(
-            "SELECT at, grade FROM reviews WHERE itemId = ? ORDER BY at, device",
-            &[Param::text(item_id)],
-        )?;
-        self.write_fold(item_id, item.f64("introducedAt")?, &folds(&rows)?)
-    }
-
     fn item_added(&self, p: &ItemAdded) -> Result<()> {
         if self.exists(
             "SELECT 1 FROM tombstones WHERE itemId = ?",
@@ -150,8 +70,8 @@ impl<'a> Materializer<'a> {
             return Ok(());
         }
         self.sql.exec(
-            "INSERT INTO items (id, kind, term, meaning, romanization, notes, introducedAt, fsrsCard)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO items (id, kind, term, meaning, romanization, notes, introducedAt)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)",
             &[
                 Param::text(&p.id),
                 Param::text(p.kind.as_str()),
@@ -160,20 +80,11 @@ impl<'a> Materializer<'a> {
                 Param::opt_text(p.romanization.as_deref()),
                 Param::opt_text(p.notes.as_deref()),
                 Param::number(p.introduced_at),
-                Param::text(card_json(&new_card_state(p.introduced_at))?),
             ],
         )?;
+        // A word's cards fold whether or not it has arrived; reads show them
+        // once it has.
         learned::on_item_changed(self.sql, &p.id)?;
-
-        // Reviews that arrived before their item are kept, inert; this is where
-        // they start counting.
-        let rows = self.sql.query(
-            "SELECT at, grade FROM reviews WHERE itemId = ? ORDER BY at, device",
-            &[Param::text(&p.id)],
-        )?;
-        if !rows.is_empty() {
-            self.write_fold(&p.id, p.introduced_at, &folds(&rows)?)?;
-        }
 
         // Patches that arrived before their item wait in the log; this is where
         // they apply. The row was just written from the add, so no reset is needed.
@@ -181,80 +92,6 @@ impl<'a> Materializer<'a> {
             self.apply_patch(at, &patch)?;
         }
         Ok(())
-    }
-
-    fn item_reviewed(&self, p: &ItemReviewed) -> Result<()> {
-        let id = review_key(&p.item_id, p.at, &p.device);
-        if self.exists("SELECT 1 FROM reviews WHERE id = ?", &[Param::text(&id)])? {
-            return Ok(());
-        }
-        self.sql.exec(
-            "INSERT INTO reviews (id, itemId, at, grade, device) VALUES (?, ?, ?, ?, ?)",
-            &[
-                Param::text(&id),
-                Param::text(&p.item_id),
-                Param::number(p.at),
-                Param::number(p.grade),
-                Param::text(&p.device),
-            ],
-        )?;
-        learned::on_review(self.sql, p.at)?;
-
-        let item = self.sql.query(
-            "SELECT fsrsCard, lastReviewedAt, recentGrades FROM items WHERE id = ?",
-            &[Param::text(&p.item_id)],
-        )?;
-        let Some(item) = item.first() else {
-            return Ok(());
-        };
-
-        // Strictly newest reviews fold onto the stored card; a tie refolds, because
-        // two devices reviewing in the same millisecond order by device, not arrival.
-        let last_reviewed_at = item.opt_f64("lastReviewedAt")?;
-        if last_reviewed_at.is_none_or(|last| p.at > last) {
-            let grade = Grade::from_f64(p.grade).map_err(scheduler_error)?;
-            let card = review_card(&parse_card(item.text("fsrsCard")?)?, grade, p.at)
-                .map_err(scheduler_error)?;
-            let mut recent: Vec<Value> = serde_json::from_str(item.text("recentGrades")?)?;
-            recent.push(json!({ "at": p.at, "grade": p.grade }));
-            let recent = recent.split_off(recent.len().saturating_sub(RECENT_GRADES_CAP));
-            self.sql.exec(
-                "UPDATE items
-			 SET fsrsCard = ?, reviewCount = reviewCount + 1, correctCount = correctCount + ?,
-			     recentGrades = ?, lastReviewedAt = ?
-			 WHERE id = ?",
-                &[
-                    Param::text(card_json(&card)?),
-                    Param::Integer(if p.grade >= GOOD { 1 } else { 0 }),
-                    Param::text(Value::Array(recent).to_string()),
-                    Param::number(p.at),
-                    Param::text(&p.item_id),
-                ],
-            )
-        } else {
-            self.refold(&p.item_id)
-        }
-    }
-
-    fn review_amended(&self, p: &ReviewAmended) -> Result<()> {
-        learned::on_review(self.sql, p.replaces.map_or(p.at, |r| r.min(p.at)))?;
-        if let Some(replaces) = p.replaces {
-            self.sql.exec(
-                "DELETE FROM reviews WHERE id = ?",
-                &[Param::text(review_key(&p.item_id, replaces, &p.device))],
-            )?;
-        }
-        self.sql.exec(
-            "INSERT OR REPLACE INTO reviews (id, itemId, at, grade, device) VALUES (?, ?, ?, ?, ?)",
-            &[
-                Param::text(review_key(&p.item_id, p.at, &p.device)),
-                Param::text(&p.item_id),
-                Param::number(p.at),
-                Param::number(p.grade),
-                Param::text(&p.device),
-            ],
-        )?;
-        self.refold(&p.item_id)
     }
 
     /// The `itemUpdated` rows the log holds for one item, in fold order `(at, device)`.
@@ -388,10 +225,7 @@ impl<'a> Materializer<'a> {
             "INSERT OR IGNORE INTO tombstones (itemId) VALUES (?)",
             std::slice::from_ref(&id),
         )?;
-        self.sql.exec(
-            "DELETE FROM reviews WHERE itemId = ?",
-            std::slice::from_ref(&id),
-        )?;
+        cards::on_word_deleted(self.sql, &p.item_id)?;
         self.sql
             .exec("DELETE FROM items WHERE id = ?", std::slice::from_ref(&id))
     }
@@ -752,8 +586,8 @@ impl<'a> Materializer<'a> {
         }
         match &event.payload {
             Payload::ItemAdded(p) => self.item_added(p),
-            Payload::ItemReviewed(p) => self.item_reviewed(p),
-            Payload::ReviewAmended(p) => self.review_amended(p),
+            Payload::ItemReviewed(p) => cards::on_legacy_reviewed(self.sql, p),
+            Payload::ReviewAmended(p) => cards::on_legacy_amended(self.sql, p),
             Payload::ItemUpdated(p) => self.item_updated(event.at, p),
             Payload::ItemDeleted(p) => self.item_deleted(p),
             Payload::ChallengeAdded(p) => self.challenge_added(p),
@@ -773,8 +607,12 @@ impl<'a> Materializer<'a> {
             Payload::TextRevised(p) => self.text_revised(event, p),
             Payload::TextMediaSet(p) => self.text_media_set(event, p),
             Payload::CharacterPracticed(p) => {
-                writing::on_practice(self.sql, &event.id, event.at, p)
+                cards::on_character_practiced(self.sql, &event.id, event.at, p)
             }
+            Payload::CardReviewed(p) => cards::on_reviewed(self.sql, &event.id, event.at, p),
+            Payload::CardReviewUndone(p) => cards::on_undone(self.sql, p),
+            Payload::CardStatusSet(p) => cards::on_status(self.sql, event, p),
+            Payload::ReviewSettingsSet(p) => cards::on_settings(self.sql, event, p),
             // Logged and synced for the relay's object bookkeeping; nothing
             // reads a textbook.
             Payload::TextbookAdded(_) | Payload::TextbookDeleted(_) => Ok(()),

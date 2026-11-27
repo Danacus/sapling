@@ -6,11 +6,17 @@
 
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { addText, cuesFor, getPool, saveProfile, upsertItems } from '$lib/db';
+import { addText, cuesFor, getPool, reviewCard, saveProfile, upsertItems } from '$lib/db';
 import { setBackendForTesting } from '$lib/db/backend';
 import { makeTestBackend } from '$lib/db/backend.testing';
 import type { Challenge, KnowledgeItem, Profile } from '$lib/types';
 import { generateChallenges } from './engine';
+
+/** Adds words and learns each in Review, once: practice serves no other. */
+async function learn(items: KnowledgeItem[]): Promise<void> {
+	await upsertItems(items);
+	for (const item of items) await reviewCard(`read:${item.id}`, 3, 0);
+}
 
 const NOW = 1_700_000_000_000;
 const DAY = 24 * 60 * 60 * 1000;
@@ -32,16 +38,14 @@ function word(term: string, i: number): KnowledgeItem {
 		kind: 'vocab',
 		term,
 		meaning: `meaning of ${term}`,
-		introducedAt: NOW - 10 * DAY,
-		fsrsCard: null,
-		history: []
+		introducedAt: NOW - 10 * DAY
 	};
 }
 
 beforeEach(async () => {
 	setBackendForTesting(await makeTestBackend('generate-test', () => NOW));
 	await saveProfile(profile);
-	await upsertItems(TERMS.map(word));
+	await learn(TERMS.map(word));
 	await addText({
 		id: 't',
 		title: 'Episode',

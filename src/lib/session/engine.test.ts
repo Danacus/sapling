@@ -15,6 +15,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { ChallengeRow } from '$lib/db';
 import { challengeOf } from '$lib/db';
 import { loadWasmCore } from '$lib/db/backend.testing';
+import { card } from '$lib/srs/memory.testing';
 import { getBatch, isMockMode } from '$lib/llm';
 import type { ProgressStep, Want } from '$lib/llm';
 import type {
@@ -57,30 +58,36 @@ function profile(overrides: Partial<Profile> = {}): Profile {
 }
 
 /**
- * An item due `dueOffset` ms from `NOW` (negative = overdue), at strength 0 —
- * a word FSRS has no curve for yet, so it reads the new-word memory and no
- * stability.
+ * A word learnt in Review, placed in practice's list by `offset` (ms from
+ * `NOW`): at or before now it was reviewed today, the more negative the more
+ * recently, so first; after now it was not, and the larger the later it comes.
+ * At strength 0 its memory is the new-word memory and it has no stability.
  */
-function item(
-	id: string,
-	dueOffset: number,
-	history: KnowledgeItem['history'] = []
-): KnowledgeItem {
+function item(id: string, offset: number): KnowledgeItem {
+	const today = offset <= 0;
 	return {
 		id,
 		kind: 'vocab',
 		term: `term-${id}`,
 		meaning: `meaning-${id}`,
-		fsrsCard: null,
-		srs: { due: NOW + dueOffset, retrievability: 0, strength: 0 },
 		introducedAt: NOW - 10 * DAY,
-		history
+		cards: {
+			read: card({
+				retrievability: today ? 0 : 0.5 + offset / (1000 * DAY),
+				strength: 0,
+				stability: 0
+			}),
+			...(today ? { reviewedToday: NOW - 1000 * DAY - offset } : {})
+		}
 	};
 }
 
 /** The same word at a given strength, remembered for certain — display, and early or not for match rounds. */
 function atStrength(word: KnowledgeItem, strength: number): KnowledgeItem {
-	return { ...word, srs: { ...word.srs!, retrievability: 1, strength } };
+	return {
+		...word,
+		cards: { ...word.cards, read: card({ ...word.cards?.read, retrievability: 1, strength }) }
+	};
 }
 
 /** A pooled challenge; defaults to freshly generated and never served. */
@@ -187,7 +194,7 @@ describe('nextPick', () => {
 
 		const first = nextPick(pool, items, NOW)!;
 		expect(first.challenge.id).toBe('cb');
-		expect(first.due).toBe(true);
+		expect(first.today).toBe(true);
 		const only = nextPick(pool, [items[0]], NOW)!;
 		expect(only.challenge).toEqual(challengeOf(pool[0]));
 		expect(only.challenge).not.toHaveProperty('topic');
@@ -200,8 +207,7 @@ describe('nextPick', () => {
 
 	it('never skips the most urgent word, even when another has something', () => {
 		const items = [item('a', -DAY), item('b', -10 * DAY)];
-		const pool = [row('ca', ['a']), row('cb', ['b'])];
-		expect(nextPick(pool, items, NOW, { served: ['cb'] })).toBeNull();
+		expect(nextPick([row('ca', ['a'])], items, NOW)).toBeNull();
 	});
 
 	it('serves a new word a typed cloze rather than nothing: fit only orders', () => {
@@ -236,7 +242,8 @@ describe('refill', () => {
 		const pool = [row('ca', ['a']), row('ca2', ['a'])];
 		const ids = (wants: { item: { id: string } }[]) => [...new Set(wants.map((w) => w.item.id))];
 		expect(ids(planTopUp(pool, items, NOW, { limit: 2 }))).toEqual(['b']);
-		expect(ids(planTopUp(pool, items, NOW, { limit: 2, served: ['ca'] }))).toEqual(['a', 'b']);
+		// Served this stream, `a` moves behind the words not yet served.
+		expect(ids(planTopUp(pool, items, NOW, { limit: 2, served: ['ca'] }))).toEqual(['b', 'c']);
 		expect(ids(planTopUp(pool, items, NOW))).toEqual(['b', 'c']);
 		expect(ids(planTopUp(pool, items, NOW, { asked: ['b'] }))).toEqual(['c']);
 	});
@@ -593,10 +600,7 @@ describe('session walkthrough (mock batch, no database)', () => {
 			// Reviewed: the word goes to the back of the line, still new to the model.
 			for (const id of challenge.itemIds) {
 				const at = items.findIndex((i) => i.id === id);
-				items[at] = {
-					...items[at],
-					srs: { ...items[at].srs!, due: NOW + (100 + llmAnswered) * DAY }
-				};
+				items[at] = item(id, (100 + llmAnswered) * DAY);
 			}
 		}
 

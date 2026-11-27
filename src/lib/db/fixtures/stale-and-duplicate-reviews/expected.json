@@ -1,80 +1,50 @@
 {
-	"getAllItems": {
-		"lean": [
-			{
-				"id": "item-r",
-				"kind": "vocab",
-				"term": "r",
-				"meaning": "are",
-				"introducedAt": 1710061200000,
-				"fsrsCard": {
-					"due": 1710063600000,
-					"stability": 0.24668919,
-					"difficulty": 7.591834,
-					"elapsed_days": 0,
-					"scheduled_days": 0,
-					"learning_steps": 1,
-					"reps": 3,
-					"lapses": 0,
-					"state": 1,
-					"last_review": 1710063000000
-				},
-				"srs": {
+	"getAllItems": [
+		{
+			"id": "item-r",
+			"kind": "vocab",
+			"term": "r",
+			"meaning": "are",
+			"introducedAt": 1710061200000,
+			"cards": {
+				"read": {
+					"state": "learning",
 					"due": 1710063600000,
 					"retrievability": 0.7132530212402344,
+					"stability": 0.24668918550014496,
 					"strength": 0.04579695197923794,
-					"stability": 0.24668918550014496
-				},
-				"reviewCount": 3,
-				"correctCount": 1,
-				"history": []
-			}
-		],
-		"withRecentGrades": [
-			{
-				"id": "item-r",
-				"kind": "vocab",
-				"term": "r",
-				"meaning": "are",
-				"introducedAt": 1710061200000,
-				"fsrsCard": {
-					"due": 1710063600000,
-					"stability": 0.24668919,
-					"difficulty": 7.591834,
-					"elapsed_days": 0,
-					"scheduled_days": 0,
-					"learning_steps": 1,
-					"reps": 3,
+					"reviews": 3,
 					"lapses": 0,
-					"state": 1,
-					"last_review": 1710063000000
+					"status": "auto",
+					"entered": true,
+					"leech": false,
+					"lastReview": 1710063000000
 				},
-				"srs": {
-					"due": 1710063600000,
-					"retrievability": 0.7132530212402344,
-					"strength": 0.04579695197923794,
-					"stability": 0.24668918550014496
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
 				},
-				"reviewCount": 3,
-				"correctCount": 1,
-				"recentGrades": [
-					{
-						"at": 1710061800000,
-						"grade": 1
-					},
-					{
-						"at": 1710062400000,
-						"grade": 2
-					},
-					{
-						"at": 1710063000000,
-						"grade": 3
-					}
-				],
-				"history": []
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				}
 			}
-		]
-	},
+		}
+	],
 	"getItem": {
 		"item-nope": null,
 		"item-r": {
@@ -83,57 +53,43 @@
 			"term": "r",
 			"meaning": "are",
 			"introducedAt": 1710061200000,
-			"fsrsCard": {
-				"due": 1710063600000,
-				"stability": 0.24668919,
-				"difficulty": 7.591834,
-				"elapsed_days": 0,
-				"scheduled_days": 0,
-				"learning_steps": 1,
-				"reps": 3,
-				"lapses": 0,
-				"state": 1,
-				"last_review": 1710063000000
-			},
-			"srs": {
-				"due": 1710063600000,
-				"retrievability": 0.7132530212402344,
-				"strength": 0.04579695197923794,
-				"stability": 0.24668918550014496
-			},
-			"reviewCount": 3,
-			"correctCount": 1,
-			"recentGrades": [
-				{
-					"at": 1710061800000,
-					"grade": 1
+			"cards": {
+				"read": {
+					"state": "learning",
+					"due": 1710063600000,
+					"retrievability": 0.7132530212402344,
+					"stability": 0.24668918550014496,
+					"strength": 0.04579695197923794,
+					"reviews": 3,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false,
+					"lastReview": 1710063000000
 				},
-				{
-					"at": 1710062400000,
-					"grade": 2
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
 				},
-				{
-					"at": 1710063000000,
-					"grade": 3
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
 				}
-			],
-			"history": [
-				{
-					"at": 1710061800000,
-					"grade": 1,
-					"device": "dev-a"
-				},
-				{
-					"at": 1710062400000,
-					"grade": 2,
-					"device": "dev-a"
-				},
-				{
-					"at": 1710063000000,
-					"grade": 3,
-					"device": "dev-a"
-				}
-			]
+			}
 		}
 	},
 	"getPool": [],
@@ -148,7 +104,7 @@
 			"correct": 0,
 			"almost": 0,
 			"wrong": 0,
-			"reviewed": 1,
+			"reviewed": 3,
 			"lookups": 0,
 			"added": 1
 		}
@@ -169,6 +125,116 @@
 	"missingObjects": [],
 	"getCharacters": [],
 	"writingSession": [],
+	"getReviewSettings": {
+		"templates": {
+			"read": {
+				"entry": 0,
+				"retention": 0.9
+			},
+			"recall": {
+				"entry": 7,
+				"retention": 0.9
+			},
+			"listen": {
+				"entry": 3,
+				"retention": 0.9
+			},
+			"write": {
+				"entry": 7,
+				"retention": 0.9
+			}
+		},
+		"decks": {
+			"words": {
+				"newPerDay": 20
+			},
+			"writing": {
+				"newPerDay": 5
+			}
+		}
+	},
+	"reviewQueue": {
+		"due": 1,
+		"new": 0,
+		"cards": [
+			{
+				"card": "read:item-r",
+				"template": "read",
+				"queue": "learning",
+				"item": {
+					"id": "item-r",
+					"kind": "vocab",
+					"term": "r",
+					"meaning": "are",
+					"introducedAt": 1710061200000,
+					"cards": {
+						"read": {
+							"state": "learning",
+							"due": 1710063600000,
+							"retrievability": 0.7132530212402344,
+							"stability": 0.24668918550014496,
+							"strength": 0.04579695197923794,
+							"reviews": 3,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false,
+							"lastReview": 1710063000000
+						},
+						"recall": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						},
+						"listen": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						}
+					}
+				},
+				"front": [
+					"term"
+				],
+				"back": [
+					"reading",
+					"meaning",
+					"notes",
+					"audio"
+				],
+				"intervals": [
+					1710244860000,
+					1710245160000,
+					1710417600000,
+					1710590400000
+				]
+			}
+		]
+	},
+	"reviewDecks": [
+		{
+			"deck": "words",
+			"due": 1,
+			"new": 0
+		},
+		{
+			"deck": "writing",
+			"due": 0,
+			"new": 0
+		}
+	],
 	"clipsFor": {
 		"r": []
 	},

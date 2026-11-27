@@ -1,17 +1,17 @@
 <!--
-  Character writing, Chinese only: the characters the core hands out
-  (`writingSession` — due ones first, then a few new ones from week-stable
-  words), one at a time, each blanked inside a word the learner knows, with its
-  reading from the local romanizer and the word's meaning. The core decides the
-  level and grades the outcome; this page draws it and files each practice as
-  it finishes. Nothing here touches a word's card. The remotes run when the
-  session ends and when the page is left, so the practice reaches sync and
-  Taal (as `writing` study time) as leaving a text does.
+  The Writing deck, Chinese only: the `write` cards the core hands out
+  (`writingSession` — owed ones first, then a few new ones from words whose
+  `read` card is a week stable), one at a time, each blanked inside a word the
+  learner knows, with its reading from the local romanizer and the word's
+  meaning. The core decides the level and grades the outcome from its facts;
+  this page draws it and files each one as a card review as it finishes. The
+  remotes run when the session ends and when the page is left, so the practice
+  reaches sync and Taal (as `writing` study time) as leaving a text does.
 -->
 <script lang="ts">
 	import { browser } from '$app/environment';
 
-	import { getProfile, recordCharacterPractice, writingSession } from '$lib/db';
+	import { getProfile, recordWriting, writingSession } from '$lib/db';
 	import { syncRemotes } from '$lib/remotes';
 	import { loadRomanizer, type Romanizer } from '$lib/romanize';
 	import { primarySubtag, targetTagOf } from '$lib/text';
@@ -30,6 +30,8 @@
 	let phase = $state<'write' | 'unavailable' | 'feedback' | 'done'>('write');
 	let saveError = $state('');
 	let written = $state(0);
+	/** When the current card was shown: a review's duration runs from here. */
+	let shownAt = Date.now();
 	/** Whether this visit filed anything — read on leaving, so not `$state`. */
 	let filedAny = false;
 
@@ -52,6 +54,7 @@
 				]);
 				if (cancelled) return;
 				cards = session;
+				shownAt = Date.now();
 				romanizer = loaded;
 				if (session.length === 0) phase = 'done';
 			}
@@ -76,13 +79,14 @@
 		if (!card) return;
 		saveError = '';
 		try {
-			await recordCharacterPractice({
+			await recordWriting({
 				character: card.character,
 				level: card.level,
 				mistakes: outcome.mistakes,
 				hinted: outcome.hinted,
 				itemId: card.prompt.itemId,
-				word: card.prompt.word
+				word: card.prompt.word,
+				durationMs: Date.now() - shownAt
 			});
 			written += 1;
 			filedAny = true;
@@ -101,6 +105,7 @@
 		}
 		index += 1;
 		phase = 'write';
+		shownAt = Date.now();
 	}
 </script>
 
@@ -110,9 +115,9 @@
 
 <main class="shell shell-wide">
 	<header class="topbar ll-rise">
-		<BackLink href="/explore" label="Back to explore" />
+		<BackLink href="/review" label="Back to review" />
 		<div class="identity">
-			<p class="eyebrow">Explore</p>
+			<p class="eyebrow">Review</p>
 			<h1>Write characters</h1>
 		</div>
 		{#if cards.length > 0 && phase !== 'done'}
@@ -136,11 +141,11 @@
 			{:else}
 				<h2>Nothing to write right now</h2>
 				<p>
-					Characters come from words you have known for at least a week. Keep practising your words
+					Characters come from words you have known for at least a week. Keep reviewing your words
 					and they will turn up here.
 				</p>
 			{/if}
-			<a class="btn" href="/explore">Back to Explore</a>
+			<a class="btn" href="/review">Back to Review</a>
 		</section>
 	{:else if card}
 		<div class="task">

@@ -4,7 +4,7 @@
 	import { listProfiles, setActiveProfile } from '$lib/db';
 	import type { LanguageProfile } from '$lib/db';
 
-	type Destination = 'today' | 'practice' | 'explore' | 'garden';
+	type Destination = 'today' | 'review' | 'practice' | 'explore' | 'garden';
 
 	interface NavItem {
 		id: Destination;
@@ -14,6 +14,7 @@
 
 	const ITEMS: NavItem[] = [
 		{ id: 'today', label: 'Today', href: '/' },
+		{ id: 'review', label: 'Review', href: '/review' },
 		{ id: 'practice', label: 'Practice', href: '/learn' },
 		{ id: 'explore', label: 'Explore', href: '/explore' },
 		{ id: 'garden', label: 'Garden', href: '/words' }
@@ -54,6 +55,7 @@
 
 	const active = $derived.by((): Destination | undefined => {
 		if (path === '/' || path.startsWith('/activity')) return 'today';
+		if (path.startsWith('/review') || path.startsWith('/write')) return 'review';
 		if (path.startsWith('/learn')) return 'practice';
 		if (
 			path.startsWith('/explore') ||
@@ -90,6 +92,10 @@
 						{#if item.id === 'today'}
 							<svg viewBox="0 0 24 24"
 								><path d="M4.5 11.2 12 5l7.5 6.2" /><path d="M6.7 10v9h10.6v-9" /></svg
+							>
+						{:else if item.id === 'review'}
+							<svg viewBox="0 0 24 24"
+								><path d="M7.4 4.8h11.2v12.4H7.4z" /><path d="M5.4 7.2v12h10.8" /></svg
 							>
 						{:else if item.id === 'practice'}
 							<svg viewBox="0 0 24 24"
@@ -242,7 +248,7 @@
 
 	.destinations {
 		display: grid;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
+		grid-template-columns: repeat(5, minmax(0, 1fr));
 		gap: 0.2rem;
 	}
 

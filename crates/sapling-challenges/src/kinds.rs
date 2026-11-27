@@ -5,6 +5,8 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use sapling_domain::cards::Template;
+
 use crate::help::Step;
 use crate::types::TYPE_SOURCES;
 use crate::{Challenge, Direction};
@@ -85,6 +87,10 @@ impl WireType {
     pub fn words(self) -> usize {
         self.kind_spec().words
     }
+    /// The card template the kind exercises: its word side reads that card.
+    pub fn template(self) -> Template {
+        self.kind_spec().template
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -104,6 +110,7 @@ pub struct KindSpec {
     pub can_listen: bool,
     pub local: bool,
     pub words: usize,
+    pub template: Template,
 }
 
 #[derive(Deserialize)]
@@ -129,6 +136,12 @@ struct KindData {
     local: bool,
     #[serde(default = "one")]
     words: usize,
+    #[serde(default = "read")]
+    template: Template,
+}
+
+fn read() -> Template {
+    Template::Read
 }
 
 fn one() -> usize {
@@ -161,6 +174,7 @@ fn specs() -> &'static [KindSpec] {
                     can_listen: kind.can_listen,
                     local: kind.local,
                     words: kind.words,
+                    template: kind.template,
                 });
             }
         }
@@ -241,6 +255,14 @@ mod tests {
                 .filter(|kind| kind.is_local())
                 .collect::<Vec<_>>(),
             [WireType::CueCloze]
+        );
+        let recall: Vec<WireType> = WireType::ALL
+            .into_iter()
+            .filter(|kind| kind.template() == Template::Recall)
+            .collect();
+        assert_eq!(
+            recall,
+            [WireType::TranslateToNative, WireType::TranslateToTarget]
         );
         for kind in active_kinds() {
             let [shortest, longest] = kind.lengths().unwrap();

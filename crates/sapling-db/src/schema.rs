@@ -20,17 +20,41 @@ CREATE INDEX IF NOT EXISTS events_item_updated_item_id
 CREATE INDEX IF NOT EXISTS events_item_added_id
   ON events(json_extract(payload, '$.id')) WHERE type = 'itemAdded';
 
+-- Content only: a word holds no memory, its cards do.
 CREATE TABLE IF NOT EXISTS items (
   id TEXT PRIMARY KEY, kind TEXT, term TEXT, meaning TEXT, romanization TEXT, notes TEXT,
-  introducedAt INTEGER, fsrsCard TEXT NOT NULL, reviewCount INTEGER NOT NULL DEFAULT 0,
-  correctCount INTEGER NOT NULL DEFAULT 0, recentGrades TEXT NOT NULL DEFAULT '[]',
-  lastReviewedAt INTEGER, updatedAt INTEGER NOT NULL DEFAULT 0);
+  introducedAt INTEGER, updatedAt INTEGER NOT NULL DEFAULT 0);
 
-CREATE TABLE IF NOT EXISTS reviews (
-  id TEXT PRIMARY KEY, itemId TEXT NOT NULL, at INTEGER NOT NULL, grade INTEGER NOT NULL,
-  device TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS reviews_item ON reviews(itemId, at);
-CREATE INDEX IF NOT EXISTS reviews_at ON reviews(at);
+-- Cards (`cards.rs`, `docs/cards.md`). One row per folded review: a
+-- `cardReviewed`'s event id, or a legacy `itemReviewed`'s `review_key`.
+CREATE TABLE IF NOT EXISTS cardReviews (
+  id TEXT PRIMARY KEY, card TEXT NOT NULL, template TEXT NOT NULL, subject TEXT NOT NULL,
+  at REAL NOT NULL, grade INTEGER NOT NULL, durationMs REAL NOT NULL, legacy INTEGER NOT NULL,
+  facts TEXT);
+CREATE INDEX IF NOT EXISTS cardReviews_card ON cardReviews(card, at, id);
+CREATE INDEX IF NOT EXISTS cardReviews_subject ON cardReviews(subject);
+CREATE INDEX IF NOT EXISTS cardReviews_at ON cardReviews(at);
+-- The time of every word-card review not undone, kept when its word is
+-- deleted (or was never added): study time a leaderboard was handed must not
+-- shrink, as `studied` spans are kept.
+CREATE TABLE IF NOT EXISTS reviewTime (
+  id TEXT PRIMARY KEY, at REAL NOT NULL, durationMs REAL NOT NULL);
+-- Every undone review, so one that arrives after its undo stays out.
+CREATE TABLE IF NOT EXISTS cardUndos (reviewId TEXT PRIMARY KEY);
+-- Per card with any review, the fold of its reviews in `(at, id)` order.
+CREATE TABLE IF NOT EXISTS cards (
+  id TEXT PRIMARY KEY, template TEXT NOT NULL, subject TEXT NOT NULL, fsrsCard TEXT NOT NULL,
+  reviews INTEGER NOT NULL, firstReviewAt REAL NOT NULL, lastReviewAt REAL NOT NULL,
+  lastReviewId TEXT NOT NULL, level INTEGER);
+CREATE INDEX IF NOT EXISTS cards_subject ON cards(subject);
+-- The winning `cardStatusSet` per card, by `(at, device, eventId)`.
+CREATE TABLE IF NOT EXISTS cardStatuses (
+  card TEXT PRIMARY KEY, template TEXT NOT NULL, subject TEXT NOT NULL, status TEXT NOT NULL,
+  at REAL NOT NULL, device TEXT NOT NULL, eventId TEXT NOT NULL);
+-- The winning `reviewSettingsSet`, whole.
+CREATE TABLE IF NOT EXISTS reviewSettings (
+  id INTEGER PRIMARY KEY, settings TEXT NOT NULL, at REAL NOT NULL, device TEXT NOT NULL,
+  eventId TEXT NOT NULL);
 
 CREATE TABLE IF NOT EXISTS challenges (
   id TEXT PRIMARY KEY, content TEXT NOT NULL, generatedAt INTEGER NOT NULL, topic TEXT,
@@ -123,17 +147,6 @@ CREATE TABLE IF NOT EXISTS conversationTurns (
 
 CREATE TABLE IF NOT EXISTS conversationTombstones (conversationId TEXT PRIMARY KEY);
 
--- Character writing (`writing.rs`), apart from every word table: one row per
--- `characterPracticed`, and per character the fold of its practices in
--- `(at, event id)` order — its own FSRS card and ladder level.
-CREATE TABLE IF NOT EXISTS characterPractices (
-  id TEXT PRIMARY KEY, character TEXT NOT NULL, at REAL NOT NULL, level INTEGER NOT NULL,
-  mistakes INTEGER NOT NULL, hinted INTEGER NOT NULL, itemId TEXT NOT NULL, word TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS characterPractices_character ON characterPractices(character, at, id);
-CREATE TABLE IF NOT EXISTS characters (
-  character TEXT PRIMARY KEY, fsrsCard TEXT NOT NULL, reviewCount INTEGER NOT NULL,
-  level INTEGER NOT NULL, lastPractisedAt REAL NOT NULL, lastEventId TEXT NOT NULL);
-
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 ";
 
@@ -172,11 +185,9 @@ pub const MISSING_OBJECTS: &str = "
 /// choosing Japanese on a phone must not switch a laptop away from Spanish.
 pub const ACTIVE_PROFILE_KEY: &str = "activeProfile";
 
-/// How many recent reviews `items.recentGrades` keeps.
-pub const RECENT_GRADES_CAP: usize = 40;
-
-/// Identity of one review: `(itemId, at, device)` — not the event id, so two
-/// devices that recorded the same review collapse to one row.
+/// Identity of one legacy review (`itemReviewed`, `reviewAmended`):
+/// `(itemId, at, device)` — not the event id, so the same review recorded
+/// twice collapses to one row and an amendment can name the one it replaces.
 ///
 /// The string is what every device has to agree on, and `at` is a whole
 /// millisecond: `f64`'s `Display` prints it without a fraction
@@ -246,7 +257,12 @@ pub fn review_key(item_id: &str, at: f64, device: &str) -> String {
 /// Bumped for 19 when character writing arrived (`characterPractices`,
 /// `characters`): an older build logged and skipped every
 /// `characterPracticed` it was sent.
-pub const DERIVED_SCHEMA_VERSION: u32 = 19;
+///
+/// Bumped for 20 when memory moved into cards: `cards`, `cardReviews`,
+/// `reviewTime`, `cardUndos`, `cardStatuses` and `reviewSettings` arrived, every legacy
+/// review and character practice folds into them, and `items`, `reviews`,
+/// `characters` and `characterPractices` lost or dropped their memory.
+pub const DERIVED_SCHEMA_VERSION: u32 = 20;
 
 /// Every read table the materializer owns; `events`, `meta` and `objects`
 /// survive a rebuild.
@@ -254,11 +270,17 @@ pub const DERIVED_SCHEMA_VERSION: u32 = 19;
 /// `daily` (answers per local day) used to be one of these and is gone: the
 /// activity read folds the base tables at read time instead, since a day is
 /// made of reviews, lookups and added words as much as of answers. So were
-/// `textbooks` and `textbookTombstones`. A database from before still carries
-/// those tables; nothing reads or drops them.
-pub const DERIVED_TABLES: [&str; 21] = [
+/// `textbooks` and `textbookTombstones`, and `reviews`, `characters` and
+/// `characterPractices`. A database from before still carries those tables;
+/// nothing reads or drops them.
+pub const DERIVED_TABLES: [&str; 24] = [
     "items",
-    "reviews",
+    "cardReviews",
+    "reviewTime",
+    "cardUndos",
+    "cards",
+    "cardStatuses",
+    "reviewSettings",
     "challenges",
     "results",
     "overturns",
@@ -276,8 +298,6 @@ pub const DERIVED_TABLES: [&str; 21] = [
     "conversationTombstones",
     "difficultyParts",
     "difficultyFold",
-    "characterPractices",
-    "characters",
 ];
 
 #[cfg(test)]

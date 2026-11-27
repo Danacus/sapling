@@ -1,0 +1,635 @@
+{
+	"getAllItems": [
+		{
+			"id": "w-book",
+			"kind": "vocab",
+			"term": "书",
+			"meaning": "book",
+			"romanization": "shū",
+			"introducedAt": 1710061200000,
+			"cards": {
+				"read": {
+					"state": "review",
+					"due": 1711702800000,
+					"retrievability": 1,
+					"stability": 16.66957664489746,
+					"strength": 0.8363002411068529,
+					"reviews": 3,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false,
+					"lastReview": 1710234000000
+				},
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				},
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				},
+				"reviewedToday": 1710234000000
+			}
+		},
+		{
+			"id": "w-student",
+			"kind": "vocab",
+			"term": "学生",
+			"meaning": "student",
+			"romanization": "xuésheng",
+			"introducedAt": 1710061200000,
+			"cards": {
+				"read": {
+					"state": "review",
+					"due": 1710756000000,
+					"retrievability": 0.9678133726119995,
+					"stability": 8.295599937438965,
+					"strength": 0.6283598697483453,
+					"reviews": 1,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false,
+					"lastReview": 1710064800000
+				},
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				},
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				}
+			}
+		}
+	],
+	"getItem": {
+		"w-book": {
+			"id": "w-book",
+			"kind": "vocab",
+			"term": "书",
+			"meaning": "book",
+			"romanization": "shū",
+			"introducedAt": 1710061200000,
+			"cards": {
+				"read": {
+					"state": "review",
+					"due": 1711702800000,
+					"retrievability": 1,
+					"stability": 16.66957664489746,
+					"strength": 0.8363002411068529,
+					"reviews": 3,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false,
+					"lastReview": 1710234000000
+				},
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				},
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				},
+				"reviewedToday": 1710234000000
+			}
+		},
+		"w-student": {
+			"id": "w-student",
+			"kind": "vocab",
+			"term": "学生",
+			"meaning": "student",
+			"romanization": "xuésheng",
+			"introducedAt": 1710061200000,
+			"cards": {
+				"read": {
+					"state": "review",
+					"due": 1710756000000,
+					"retrievability": 0.9678133726119995,
+					"stability": 8.295599937438965,
+					"strength": 0.6283598697483453,
+					"reviews": 1,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false,
+					"lastReview": 1710064800000
+				},
+				"recall": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				},
+				"listen": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				}
+			}
+		}
+	},
+	"getPool": [],
+	"poolSize": 0,
+	"getChallengesByIds": [],
+	"recentResults": [],
+	"getRatings": [],
+	"getDailyActivity": [
+		{
+			"day": "2024-03-10",
+			"count": 0,
+			"correct": 0,
+			"almost": 0,
+			"wrong": 0,
+			"reviewed": 2,
+			"lookups": 0,
+			"added": 2
+		},
+		{
+			"day": "2024-03-11",
+			"count": 0,
+			"correct": 0,
+			"almost": 0,
+			"wrong": 0,
+			"reviewed": 2,
+			"lookups": 0,
+			"added": 0
+		},
+		{
+			"day": "2024-03-12",
+			"count": 0,
+			"correct": 0,
+			"almost": 0,
+			"wrong": 0,
+			"reviewed": 2,
+			"lookups": 0,
+			"added": 0
+		}
+	],
+	"studySessions": [
+		{
+			"id": "words-1710061200000",
+			"at": 1710061200000,
+			"mode": "words",
+			"minutes": 0,
+			"answers": 0,
+			"words": 2,
+			"characters": 0
+		},
+		{
+			"id": "writing-1710147600000",
+			"at": 1710147600000,
+			"mode": "writing",
+			"minutes": 0,
+			"answers": 0,
+			"words": 0,
+			"characters": 1
+		},
+		{
+			"id": "review-1710234000000",
+			"at": 1710234000000,
+			"mode": "review",
+			"minutes": 0.1,
+			"answers": 0,
+			"words": 0,
+			"characters": 0
+		},
+		{
+			"id": "writing-1710234000000",
+			"at": 1710234000000,
+			"mode": "writing",
+			"minutes": 0,
+			"answers": 0,
+			"words": 0,
+			"characters": 1
+		}
+	],
+	"getTexts": [],
+	"getText": {},
+	"missingObjects": [],
+	"getCharacters": [
+		{
+			"character": "学",
+			"level": 0,
+			"memory": {
+				"state": "learning",
+				"due": 1710234060000,
+				"retrievability": 1,
+				"stability": 0.3753948211669922,
+				"strength": 0.0928194584276737,
+				"reviews": 2,
+				"lapses": 0,
+				"status": "auto",
+				"entered": true,
+				"leech": false,
+				"lastReview": 1710234000000
+			}
+		}
+	],
+	"writingSession": [
+		{
+			"character": "学",
+			"level": 0,
+			"isNew": false,
+			"prompt": {
+				"itemId": "w-student",
+				"word": "学生",
+				"meaning": "student"
+			}
+		},
+		{
+			"character": "书",
+			"level": 0,
+			"isNew": true,
+			"prompt": {
+				"itemId": "w-book",
+				"word": "书",
+				"meaning": "book"
+			}
+		},
+		{
+			"character": "生",
+			"level": 0,
+			"isNew": true,
+			"prompt": {
+				"itemId": "w-student",
+				"word": "学生",
+				"meaning": "student"
+			}
+		}
+	],
+	"getReviewSettings": {
+		"templates": {
+			"read": {
+				"entry": 0,
+				"retention": 0.9
+			},
+			"recall": {
+				"entry": 7,
+				"retention": 0.9
+			},
+			"listen": {
+				"entry": 3,
+				"retention": 0.9
+			},
+			"write": {
+				"entry": 7,
+				"retention": 0.9
+			}
+		},
+		"decks": {
+			"words": {
+				"newPerDay": 20
+			},
+			"writing": {
+				"newPerDay": 5
+			}
+		}
+	},
+	"reviewQueue": {
+		"due": 0,
+		"new": 2,
+		"cards": [
+			{
+				"card": "recall:w-student",
+				"template": "recall",
+				"queue": "new",
+				"item": {
+					"id": "w-student",
+					"kind": "vocab",
+					"term": "学生",
+					"meaning": "student",
+					"romanization": "xuésheng",
+					"introducedAt": 1710061200000,
+					"cards": {
+						"read": {
+							"state": "review",
+							"due": 1710756000000,
+							"retrievability": 0.9678133726119995,
+							"stability": 8.295599937438965,
+							"strength": 0.6283598697483453,
+							"reviews": 1,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false,
+							"lastReview": 1710064800000
+						},
+						"recall": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						},
+						"listen": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						}
+					}
+				},
+				"front": [
+					"meaning"
+				],
+				"back": [
+					"term",
+					"reading",
+					"audio"
+				],
+				"intervals": [
+					1710244860000,
+					1710245160000,
+					1710245400000,
+					1710936000000
+				]
+			},
+			{
+				"card": "listen:w-student",
+				"template": "listen",
+				"queue": "new",
+				"item": {
+					"id": "w-student",
+					"kind": "vocab",
+					"term": "学生",
+					"meaning": "student",
+					"romanization": "xuésheng",
+					"introducedAt": 1710061200000,
+					"cards": {
+						"read": {
+							"state": "review",
+							"due": 1710756000000,
+							"retrievability": 0.9678133726119995,
+							"stability": 8.295599937438965,
+							"strength": 0.6283598697483453,
+							"reviews": 1,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false,
+							"lastReview": 1710064800000
+						},
+						"recall": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						},
+						"listen": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						}
+					}
+				},
+				"front": [
+					"audio"
+				],
+				"back": [
+					"term",
+					"reading",
+					"meaning"
+				],
+				"intervals": [
+					1710244860000,
+					1710245160000,
+					1710245400000,
+					1710936000000
+				]
+			}
+		]
+	},
+	"reviewDecks": [
+		{
+			"deck": "words",
+			"due": 0,
+			"new": 2
+		},
+		{
+			"deck": "writing",
+			"due": 1,
+			"new": 2
+		}
+	],
+	"clipsFor": {
+		"书": [],
+		"学生": []
+	},
+	"getKnownTerms": [],
+	"getConversations": [],
+	"getConversation": {},
+	"exportData": {
+		"version": 4,
+		"exportedAt": 1710244800000,
+		"events": [
+			{
+				"id": "add-w-book",
+				"type": "itemAdded",
+				"at": 1710061200000,
+				"device": "dev-a",
+				"payload": {
+					"id": "w-book",
+					"kind": "vocab",
+					"term": "书",
+					"meaning": "book",
+					"romanization": "shū",
+					"introducedAt": 1710061200000
+				}
+			},
+			{
+				"id": "e-rev-1",
+				"type": "itemReviewed",
+				"at": 1710064800000,
+				"device": "dev-a",
+				"payload": {
+					"device": "dev-a",
+					"at": 1710064800000,
+					"itemId": "w-book",
+					"grade": 1
+				}
+			},
+			{
+				"id": "e-amend",
+				"type": "reviewAmended",
+				"at": 1710064805000,
+				"device": "dev-a",
+				"payload": {
+					"device": "dev-a",
+					"at": 1710064800000,
+					"itemId": "w-book",
+					"grade": 3,
+					"replaces": 1710064800000
+				}
+			},
+			{
+				"id": "e-rev-2",
+				"type": "itemReviewed",
+				"at": 1710147600000,
+				"device": "dev-b",
+				"payload": {
+					"device": "dev-b",
+					"at": 1710147600000,
+					"itemId": "w-book",
+					"grade": 4
+				}
+			},
+			{
+				"id": "e-rev-dup",
+				"type": "itemReviewed",
+				"at": 1710147600000,
+				"device": "dev-b",
+				"payload": {
+					"device": "dev-b",
+					"at": 1710147600000,
+					"itemId": "w-book",
+					"grade": 4
+				}
+			},
+			{
+				"id": "add-w-student",
+				"type": "itemAdded",
+				"at": 1710061200000,
+				"device": "dev-a",
+				"payload": {
+					"id": "w-student",
+					"kind": "vocab",
+					"term": "学生",
+					"meaning": "student",
+					"romanization": "xuésheng",
+					"introducedAt": 1710061200000
+				}
+			},
+			{
+				"id": "e-rev-3",
+				"type": "itemReviewed",
+				"at": 1710064800000,
+				"device": "dev-a",
+				"payload": {
+					"device": "dev-a",
+					"at": 1710064800000,
+					"itemId": "w-student",
+					"grade": 4
+				}
+			},
+			{
+				"id": "p-1",
+				"type": "characterPracticed",
+				"at": 1710147600000,
+				"device": "dev-a",
+				"payload": {
+					"character": "学",
+					"level": 0,
+					"mistakes": 0,
+					"hinted": false,
+					"itemId": "w-student",
+					"word": "学生"
+				}
+			},
+			{
+				"id": "p-2",
+				"type": "characterPracticed",
+				"at": 1710234000000,
+				"device": "dev-b",
+				"payload": {
+					"character": "学",
+					"level": 1,
+					"mistakes": 0,
+					"hinted": true,
+					"itemId": "w-student",
+					"word": "学生"
+				}
+			},
+			{
+				"id": "r-new",
+				"type": "cardReviewed",
+				"at": 1710234000000,
+				"device": "dev-a",
+				"payload": {
+					"card": "read:w-book",
+					"grade": 3,
+					"durationMs": 4000
+				}
+			}
+		],
+		"objects": {}
+	},
+	"pendingEvents": [],
+	"getPullCursor": 0
+}

@@ -48,7 +48,7 @@ describe('sendChatMessage', () => {
 		const items = await backend.getAllItems();
 		expect(items.map((item) => item.term).sort()).toEqual(['gato', 'hola']);
 		expect(items[0].introducedAt).toBe(1_700_000_000_000);
-		expect(items[0].srs).toBeDefined();
+		expect(items[0].cards?.read?.entered).toBe(true);
 
 		const again = await sendChatMessage([], 'Hola = hi', profile, { tools });
 		expect(again.actions[0].summary).toBe('Nothing added: 1 word already in the list');

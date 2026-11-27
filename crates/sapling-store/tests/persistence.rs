@@ -15,7 +15,7 @@
 //! it means several pool threads can be inside the handle at once.
 //!
 //! One field of an item cannot be compared against `expected.json` here and is
-//! stripped: `srs`, the schedule the core derives from the card **at read
+//! stripped: `cards`, the memory the core derives from each card **at read
 //! time**. The fixtures pin a clock (`meta.now`) and this host owns the system
 //! one — as a host should — so the forgetting curve read on the day the suite
 //! runs is not the one blessed in 2024. What is checked instead is the fact
@@ -73,55 +73,42 @@ fn integral(value: Value) -> Value {
     }
 }
 
-/// `getAllItems`, both ways, sorted by id — the shape `expected.json` records.
+/// `getAllItems`, sorted by id — the shape `expected.json` records.
 fn all_items(core: &CoreHandle) -> Value {
-    let of = |recent: bool| {
-        let mut rows = on(core, "getAllItems", move |core| core.get_all_items(recent))
-            .as_array()
-            .expect("getAllItems is an array")
-            .clone();
-        rows.sort_by(|a, b| {
-            a["id"]
-                .as_str()
-                .unwrap_or("")
-                .cmp(b["id"].as_str().unwrap_or(""))
-        });
-        Value::Array(rows)
-    };
-    json!({ "lean": of(false), "withRecentGrades": of(true) })
+    let mut rows = on(core, "getAllItems", move |core| core.get_all_items())
+        .as_array()
+        .expect("getAllItems is an array")
+        .clone();
+    rows.sort_by(|a, b| {
+        a["id"]
+            .as_str()
+            .unwrap_or("")
+            .cmp(b["id"].as_str().unwrap_or(""))
+    });
+    Value::Array(rows)
 }
 
-/// The same reads with every item's clock-dependent `srs` taken off — see the
+/// The same read with every item's clock-dependent `cards` taken off — see the
 /// module note for why it cannot be compared against a blessed file. Applied to
 /// both sides, since `expected.json` records the fixture clock's answer.
 fn without_derived(mut items: Value) -> Value {
-    for rows in items
-        .as_object_mut()
-        .expect("both read shapes")
-        .values_mut()
-    {
-        for row in rows.as_array_mut().expect("an array of items") {
-            row.as_object_mut().expect("an item").remove("srs");
-        }
+    for row in items.as_array_mut().expect("an array of items") {
+        row.as_object_mut().expect("an item").remove("cards");
     }
     items
 }
 
-/// Every item's `(id, srs)`, from the lean read — what the module note says is
-/// checked instead of a blessed value.
+/// Every item's `(id, cards)` — what the module note says is checked instead
+/// of a blessed value.
 fn derived(items: &Value) -> Vec<(String, Value)> {
-    items["lean"]
+    items
         .as_array()
         .expect("an array of items")
         .iter()
         .map(|row| {
-            let srs = row["srs"].clone();
-            assert!(srs.is_object(), "every item read carries its derived srs");
-            assert_eq!(
-                srs["due"], row["fsrsCard"]["due"],
-                "srs.due is the card's own due, passed straight through"
-            );
-            (row["id"].as_str().unwrap_or_default().to_owned(), srs)
+            let cards = row["cards"].clone();
+            assert!(cards.is_object(), "every item read carries its cards");
+            (row["id"].as_str().unwrap_or_default().to_owned(), cards)
         })
         .collect()
 }
