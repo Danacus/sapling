@@ -29,12 +29,6 @@
 
 	import { durationOf, formatInterval, GRADES, gradeForKey, nextCard } from './review';
 
-	const TEMPLATE_NAMES: Record<string, string> = {
-		read: 'Read',
-		recall: 'Recall',
-		listen: 'Listen'
-	};
-
 	const studying = $derived(page.url.searchParams.get('deck') === 'words');
 
 	let loading = $state(true);
@@ -225,7 +219,6 @@
 		{:else if current}
 			{@const back = revealed}
 			<section class="card flashcard ll-rise" aria-live="polite">
-				<p class="template">{TEMPLATE_NAMES[current.template] ?? current.template}</p>
 				{#if shows(current, 'term', back)}
 					{@const tokens = itemReadingTokens(current.item, romanizer)}
 					<p class="term" {lang}>
@@ -400,15 +393,6 @@
 		min-height: 14rem;
 		justify-content: center;
 		text-align: center;
-	}
-
-	.template {
-		margin: 0;
-		color: var(--text-muted);
-		font-size: 0.72rem;
-		font-weight: 700;
-		letter-spacing: 0.12em;
-		text-transform: uppercase;
 	}
 
 	.term {
