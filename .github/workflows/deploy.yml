@@ -358,12 +358,13 @@ jobs:
       # reruns when its inputs changed. On an exact cache hit the script is
       # "fresh", the checkout's `jniLibs` is empty, and the APK ships without
       # speech — which is how the first run after a cache save failed. Dropping
-      # the script's output from the restored `target` makes it rerun; the
-      # archive it needs stays cached in `sherpa-onnx-prebuilt/`, so it costs
-      # seconds and no download.
+      # the crate's fingerprint (and the script's output) from the restored
+      # `target` makes it rerun — the output alone does not, cargo trusts the
+      # fingerprint; the archive it needs stays cached in
+      # `sherpa-onnx-prebuilt/`, so it costs seconds and no download.
       - name: Build the release APK
         run: |
-          rm -rf crates/sapling-desktop/target/aarch64-linux-android/release/build/sherpa-onnx-sys-*
+          rm -rf crates/sapling-desktop/target/aarch64-linux-android/release/{build,.fingerprint}/sherpa-onnx-sys-*
           nix develop -c bash -c 'set -x; PATH="$RUSTUP_BIN:$PATH" pnpm desktop:android'
 
       # Speech's own gate, both directions — the voice and the recognizer run on
