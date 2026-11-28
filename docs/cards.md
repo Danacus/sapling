@@ -12,14 +12,14 @@ The model is Anki's: a subject is a note, a template is a card type, a card is o
 
 | Template | Subject | Front | Back | Graded by |
 |---|---|---|---|---|
-| `read` | word | the term in its script, nothing else | reading, meaning, notes; audio plays; context | the learner, Again/Hard/Good/Easy |
+| `read` | word | the term in its script; context's line, the word marked | reading, meaning, notes; audio plays; context heard | the learner, Again/Hard/Good/Easy |
 | `recall` | word | the meaning | term, reading; audio plays; context | the learner |
 | `listen` | word | audio only (replayable) | term, reading, meaning; context | the learner |
 | `write` | Han character (Chinese only) | the writing ladder (`docs/writing.md`) | the word revealed | the writer: `grade_of` from the practice's facts |
 
 A word without a term or a meaning has no cards (a read attaches an empty `cards`). `ItemKind` plays no part: every word gets the same templates. Readings on a face are the local romanizer's, inside the word, as everywhere.
 
-**Context** is the word heard in a real recording: one subtitle cue holding it from the learner's imported YouTube videos (`clipsFor`, `docs/video-clips.md` §5), picked at random from the best tier, shown as "Heard in" the video's title with the cue's line — read by the local romanizer as a whole line, the word kept as one token — and played with its own recording only when the learner presses Play. It is looked up when the card comes to the front and shown only on the back — a sentence on the front would let the learner answer from context and inflate the grade. With no such cue, or a player that fails, the face shows nothing. `write` has none.
+**Context** is the word heard in a real recording: one subtitle cue holding it from the learner's imported YouTube videos (`clipsFor`, `docs/video-clips.md` §5), picked at random from the best tier, shown as "Heard in" the video's title with the cue's line — read by the local romanizer as a whole line, the word kept as one token — and played with its own recording only when the learner presses Play. On a `read` card it is a sentence card's sentence, as in Anki: the front shows the cue's line alone under the term, the word marked and no reading, and the back turns it into "Heard in" with the line's reading and the recording. Recognising a word in a sentence is the reading the app is for, and FSRS fits whatever the learner reviews under; a learner who got a word only from its sentence grades it Hard or Again. On `recall` and `listen` it stays on the back, since the line would hold the answer. **One clip per term for the session**: the first time a card holding the word comes up (or is asked ahead, for the next few in the queue) one is picked, and every later showing — front and back, after an undo, a sibling — is that one, so the sentence on the front is the one heard on the back. With no such cue the face shows nothing; with a player that fails, the back keeps the line and drops the recording. `write` has none.
 
 Audio that fails degrades silently. A `listen` card whose audio cannot play on this device is skipped for the session, not graded.
 

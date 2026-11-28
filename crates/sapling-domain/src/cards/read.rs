@@ -10,12 +10,8 @@ pub const SPEC: TemplateSpec = TemplateSpec {
     retention: 0.9,
     new_per_day: 20,
     graded_by: GradedBy::Learner,
-    front: &[Face::Term],
-    back: &[
-        Face::Reading,
-        Face::Meaning,
-        Face::Notes,
-        Face::Audio,
-        Face::Context,
-    ],
+    // The context sentence is on the front (the word marked in it), as a
+    // sentence card is in Anki; its recording and reading wait for the back.
+    front: &[Face::Term, Face::Context],
+    back: &[Face::Reading, Face::Meaning, Face::Notes, Face::Audio],
 };

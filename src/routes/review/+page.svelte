@@ -12,9 +12,12 @@
   the front. A `listen` card whose audio cannot play here is skipped for the
   session, not graded. `?deck=words` is the study view; without it, the decks.
 
-  A word card's back can hold the word heard in one of the learner's imported
-  videos (`clipsFor`), looked up while the front shows and played only on a
-  press, so the back's own audio is unchanged.
+  A word card can hold the word heard in one of the learner's imported videos
+  (`clipsFor`): on a `read` front, the cue's line with the word marked; on a
+  back, "Heard in" with the line's reading and its recording, played only on a
+  press, so the back's own audio is unchanged. One clip per term for the
+  session (`clipPicker`), looked up ahead for the next cards, so the front's
+  sentence is the back's and an undo shows it again.
 -->
 <script lang="ts">
 	import { browser } from '$app/environment';
@@ -30,6 +33,7 @@
 		undoCardReview
 	} from '$lib/db';
 	import { syncRemotes } from '$lib/remotes';
+	import { tokenizeByTerms } from '$lib/reading/tokenize';
 	import { itemReadingTokens, loadRomanizer, type Romanizer } from '$lib/romanize';
 	import { primarySubtag, targetTagOf } from '$lib/text';
 	import { speak, ttsAvailable } from '$lib/tts';
@@ -39,7 +43,15 @@
 	import SpeakButton from '$lib/ui/SpeakButton.svelte';
 	import Spinner from '$lib/ui/Spinner.svelte';
 
-	import { durationOf, formatInterval, GRADES, gradeForKey, nextCard, pickClip } from './review';
+	import {
+		clipPicker,
+		durationOf,
+		formatInterval,
+		GRADES,
+		gradeForKey,
+		markTerm,
+		nextCard
+	} from './review';
 
 	const studying = $derived(page.url.searchParams.get('deck') === 'words');
 
@@ -63,9 +75,11 @@
 	let saveError = $state('');
 	let shownAt = Date.now();
 	let filedAny = false;
-	/** The current card's `context` face; a failed player hides it. */
+	/** The current card's `context` face; a failed player hides the recording. */
 	let clip = $state<Clip | undefined>(undefined);
 	let clipFailed = $state(false);
+	/** Each term's one clip this session, front and back alike. */
+	const clipOf = clipPicker((term) => clipsFor([term]));
 	/** Drops a lookup answered after its card has left the front. */
 	let clipGeneration = 0;
 
@@ -135,18 +149,29 @@
 		return () => clearTimeout(timer);
 	});
 
+	function hasContext(card: QueuedCard): boolean {
+		return card.front.includes('context') || card.back.includes('context');
+	}
+
 	/** A failure is no clip. */
 	function findClip(card: QueuedCard): void {
 		const generation = ++clipGeneration;
 		clip = undefined;
 		clipFailed = false;
-		if (!card.back.includes('context')) return;
-		clipsFor([card.item.term])
-			.then((found) => {
-				if (generation === clipGeneration) clip = pickClip(found);
-			})
-			.catch(() => {});
+		if (!hasContext(card)) return;
+		void clipOf(card.item.term).then((found) => {
+			if (generation === clipGeneration) clip = found;
+		});
 	}
+
+	// The next cards' clips, asked ahead, so a sentence on a front is there
+	// when the card is rather than a moment after.
+	$effect(() => {
+		if (!studying || !queue) return;
+		for (const card of queue.cards.slice(0, 3)) {
+			if (hasContext(card)) void clipOf(card.item.term);
+		}
+	});
 
 	function reveal() {
 		if (!current || revealed) return;
@@ -291,7 +316,17 @@
 				{#if back && shows(current, 'notes', true) && current.item.notes}
 					<p class="notes">{current.item.notes}</p>
 				{/if}
-				{#if back && shows(current, 'context', true) && clip && !clipFailed}
+				{#if clip && shows(current, 'context', back) && (!back || clipFailed)}
+					{@const tokens = romanizer
+						? romanizer.tokenize(clip.text, [current.item.term])
+						: tokenizeByTerms(clip.text, [current.item.term])}
+					<!-- The line alone: its reading and recording are the back's. -->
+					<p class="cue" {lang}>
+						{#each markTerm(tokens, current.item.term) as token, index (index)}{#if token.marked}<mark
+									>{token.text}</mark
+								>{:else}{token.text}{/if}{/each}
+					</p>
+				{:else if back && clip && shows(current, 'context', true)}
 					<div class="context">
 						<HeardClip
 							{clip}
@@ -489,6 +524,21 @@
 		color: var(--text-muted);
 		font-size: 0.9rem;
 		max-width: var(--measure);
+	}
+
+	.cue {
+		margin: 0;
+		max-width: var(--measure);
+		font-size: 1.15rem;
+		line-height: 1.5;
+	}
+
+	.cue mark {
+		padding: 0 0.1em;
+		border-radius: 0.2em;
+		background: color-mix(in srgb, var(--accent) 22%, transparent);
+		color: inherit;
+		font-weight: 700;
 	}
 
 	/* A bounded column of its own: the stage's width is a share of it. */

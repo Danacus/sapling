@@ -50,7 +50,9 @@ pub enum Face {
     Notes,
     Audio,
     /// A subtitle cue from an imported video holding the word, with its recording.
-    /// Back only: a sentence on the front would grade the context, not the word.
+    /// On a front it is the cue's line alone, the word marked; the back adds the
+    /// recording and the line's reading. Only `read` has it on the front: on
+    /// `recall` or `listen` the line would hold the answer.
     Context,
 }
 

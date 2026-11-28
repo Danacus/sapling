@@ -2,7 +2,15 @@ import { describe, expect, it } from 'vitest';
 
 import type { Clip, QueuedCard } from '$lib/types';
 
-import { durationOf, formatInterval, gradeForKey, nextCard, pickClip } from './review';
+import {
+	clipPicker,
+	durationOf,
+	formatInterval,
+	gradeForKey,
+	markTerm,
+	nextCard,
+	pickClip
+} from './review';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -63,5 +71,46 @@ describe('the review screen', () => {
 		expect(pickClip(found, () => 0.5)?.textId).toBe('b');
 		expect(pickClip(found, () => 0.999)?.textId).toBe('c');
 		expect(pickClip([], () => 0.5)).toBeUndefined();
+	});
+
+	it('picks one clip per term and answers it again, front, back and after an undo', async () => {
+		const found = ['a', 'b', 'c'].map((textId): Clip => ({
+			textId,
+			title: textId,
+			videoId: 'v',
+			start: 0,
+			end: 1,
+			text: textId
+		}));
+		const asked: string[] = [];
+		let draw = 0;
+		const pick = clipPicker(
+			async (term) => {
+				asked.push(term);
+				return found;
+			},
+			() => [0.5, 0.999][draw++ % 2]
+		);
+		const first = await pick('猫');
+		expect(first?.textId).toBe('b');
+		expect((await pick('猫'))?.textId).toBe('b');
+		expect(asked).toEqual(['猫']);
+		expect((await pick('狗'))?.textId).toBe('c');
+	});
+
+	it('reads a failed lookup as no clip', async () => {
+		const pick = clipPicker(async () => {
+			throw new Error('gone');
+		});
+		expect(await pick('猫')).toBeUndefined();
+	});
+
+	it('marks the tokens that spell the word, whatever their case', () => {
+		const tokens = [
+			{ text: 'I ', reading: null },
+			{ text: 'Gato', reading: null },
+			{ text: ' and a gatos', reading: null }
+		];
+		expect(markTerm(tokens, 'gato').map((t) => t.marked)).toEqual([false, true, false]);
 	});
 });

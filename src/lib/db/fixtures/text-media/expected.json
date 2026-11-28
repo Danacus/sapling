@@ -318,14 +318,14 @@
 					}
 				},
 				"front": [
-					"term"
+					"term",
+					"context"
 				],
 				"back": [
 					"reading",
 					"meaning",
 					"notes",
-					"audio",
-					"context"
+					"audio"
 				],
 				"intervals": [
 					1710244860000,

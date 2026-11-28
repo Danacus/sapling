@@ -611,14 +611,14 @@
 					}
 				},
 				"front": [
-					"term"
+					"term",
+					"context"
 				],
 				"back": [
 					"reading",
 					"meaning",
 					"notes",
-					"audio",
-					"context"
+					"audio"
 				],
 				"intervals": [
 					1711728060000,
@@ -676,14 +676,14 @@
 					}
 				},
 				"front": [
-					"term"
+					"term",
+					"context"
 				],
 				"back": [
 					"reading",
 					"meaning",
 					"notes",
-					"audio",
-					"context"
+					"audio"
 				],
 				"intervals": [
 					1711728600000,

@@ -1,11 +1,14 @@
 /**
  * The Review tab's pure bookkeeping (`docs/cards.md`): what the next card is
  * given what this session skipped or holds back, the label a grade button
- * carries, the keys a review answers to and which of the found clips the back
- * plays. The core decides the queue; this only reads it.
+ * carries, the keys a review answers to, which of the found clips a card
+ * shows and where the word sits in its line. The core decides the queue; this
+ * only reads it.
  */
 
+import type { RomanizedToken } from '$lib/romanize';
 import { Grade } from '$lib/srs';
+import { termKey } from '$lib/text';
 import type { Clip, QueuedCard } from '$lib/types';
 
 /** The longest a review counts for, front to grade (the core caps it too). */
@@ -64,4 +67,40 @@ export function pickClip(
 	random: () => number = Math.random
 ): Clip | undefined {
 	return found[Math.floor(random() * found.length)];
+}
+
+/**
+ * One clip per term for the session: the first ask looks it up and picks
+ * (`pickClip`), every later ask answers the same pick. So the sentence a
+ * front shows is the one "Heard in" plays on the back, and again after an
+ * undo; a failed lookup is no clip, and is kept as that.
+ */
+export function clipPicker(
+	lookup: (term: string) => Promise<readonly Clip[]>,
+	random: () => number = Math.random
+): (term: string) => Promise<Clip | undefined> {
+	const picks = new Map<string, Promise<Clip | undefined>>();
+	return (term) => {
+		let pick = picks.get(term);
+		if (!pick) {
+			pick = lookup(term).then(
+				(found) => pickClip(found, random),
+				() => undefined
+			);
+			picks.set(term, pick);
+		}
+		return pick;
+	};
+}
+
+/**
+ * A line's tokens with the word's own marked — every token that spells
+ * `term` (`termKey`), the line's tokenizer having kept the term one token.
+ */
+export function markTerm(
+	tokens: readonly RomanizedToken[],
+	term: string
+): { text: string; marked: boolean }[] {
+	const key = termKey(term);
+	return tokens.map((token) => ({ text: token.text, marked: termKey(token.text) === key }));
 }
