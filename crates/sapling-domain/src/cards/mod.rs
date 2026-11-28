@@ -49,6 +49,9 @@ pub enum Face {
     Meaning,
     Notes,
     Audio,
+    /// A subtitle cue from an imported video holding the word, with its recording.
+    /// Back only: a sentence on the front would grade the context, not the word.
+    Context,
 }
 
 /// When a template's card enters, by default.

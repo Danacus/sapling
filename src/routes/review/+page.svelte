@@ -11,23 +11,35 @@
   `reviewCard`; Undo reverts this session's last one and puts its card back on
   the front. A `listen` card whose audio cannot play here is skipped for the
   session, not graded. `?deck=words` is the study view; without it, the decks.
+
+  A word card's back can hold the word heard in one of the learner's imported
+  videos (`clipsFor`), looked up while the front shows and played only on a
+  press, so the back's own audio is unchanged.
 -->
 <script lang="ts">
 	import { browser } from '$app/environment';
 	import { page } from '$app/state';
 
-	import { getProfile, reviewCard, reviewDecks, reviewQueue, undoCardReview } from '$lib/db';
+	import HeardClip from '$lib/challenges/blocks/HeardClip.svelte';
+	import {
+		clipsFor,
+		getProfile,
+		reviewCard,
+		reviewDecks,
+		reviewQueue,
+		undoCardReview
+	} from '$lib/db';
 	import { syncRemotes } from '$lib/remotes';
 	import { itemReadingTokens, loadRomanizer, type Romanizer } from '$lib/romanize';
 	import { primarySubtag, targetTagOf } from '$lib/text';
 	import { speak, ttsAvailable } from '$lib/tts';
-	import type { DeckSummary, Face, QueuedCard, ReviewQueue } from '$lib/types';
+	import type { Clip, DeckSummary, Face, QueuedCard, ReviewQueue } from '$lib/types';
 	import BackLink from '$lib/ui/BackLink.svelte';
 	import RubyText from '$lib/ui/RubyText.svelte';
 	import SpeakButton from '$lib/ui/SpeakButton.svelte';
 	import Spinner from '$lib/ui/Spinner.svelte';
 
-	import { durationOf, formatInterval, GRADES, gradeForKey, nextCard } from './review';
+	import { durationOf, formatInterval, GRADES, gradeForKey, nextCard, pickClip } from './review';
 
 	const studying = $derived(page.url.searchParams.get('deck') === 'words');
 
@@ -51,6 +63,11 @@
 	let saveError = $state('');
 	let shownAt = Date.now();
 	let filedAny = false;
+	/** The current card's `context` face; a failed player hides it. */
+	let clip = $state<Clip | undefined>(undefined);
+	let clipFailed = $state(false);
+	/** Drops a lookup answered after its card has left the front. */
+	let clipGeneration = 0;
 
 	const current = $derived(queue ? nextCard(queue.cards, skipped, restored) : undefined);
 	const words = $derived(decks.find((d) => d.deck === 'words'));
@@ -103,6 +120,7 @@
 		if (!card || !studying) return;
 		revealed = false;
 		shownAt = Date.now();
+		findClip(card);
 		if (card.front.includes('audio')) {
 			if (ttsAvailable(lang)) void speak(card.item.term, lang);
 			else skipped = new Set([...skipped, card.card]);
@@ -116,6 +134,19 @@
 		const timer = setTimeout(() => void load(), Math.max(1000, later - Date.now()));
 		return () => clearTimeout(timer);
 	});
+
+	/** A failure is no clip. */
+	function findClip(card: QueuedCard): void {
+		const generation = ++clipGeneration;
+		clip = undefined;
+		clipFailed = false;
+		if (!card.back.includes('context')) return;
+		clipsFor([card.item.term])
+			.then((found) => {
+				if (generation === clipGeneration) clip = pickClip(found);
+			})
+			.catch(() => {});
+	}
 
 	function reveal() {
 		if (!current || revealed) return;
@@ -176,6 +207,15 @@
 		}
 	}
 
+	// A click into the clip's player (a cross-origin iframe) takes the keyboard
+	// with it; hand it back so Space and 1–4 still answer. Clicks keep working.
+	function onblur() {
+		setTimeout(() => {
+			const active = document.activeElement;
+			if (active instanceof HTMLIFrameElement) active.blur();
+		});
+	}
+
 	/** The word's reading, the local romanizer's inside the word where there is one. */
 	function readingOf(card: QueuedCard): string {
 		const tokens = itemReadingTokens(card.item, romanizer);
@@ -191,7 +231,7 @@
 	}
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} {onblur} />
 
 <svelte:head>
 	<title>Sapling · Review</title>
@@ -239,6 +279,19 @@
 				{/if}
 				{#if back && shows(current, 'notes', true) && current.item.notes}
 					<p class="notes">{current.item.notes}</p>
+				{/if}
+				{#if back && shows(current, 'context', true) && clip && !clipFailed}
+					<div class="context">
+						<HeardClip
+							{clip}
+							showText
+							tokens={shows(current, 'reading', true)
+								? romanizer?.tokenize(clip.text, [current.item.term])
+								: null}
+							{lang}
+							onfail={() => (clipFailed = true)}
+						/>
+					</div>
 				{/if}
 			</section>
 
@@ -424,6 +477,15 @@
 		color: var(--text-muted);
 		font-size: 0.9rem;
 		max-width: var(--measure);
+	}
+
+	/* A bounded column of its own: the stage's width is a share of it. */
+	.context {
+		width: min(100%, 18rem);
+		margin-top: 0.4rem;
+		padding-top: 0.8rem;
+		border-top: 1px solid var(--border);
+		text-align: left;
 	}
 
 	.key {

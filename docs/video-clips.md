@@ -76,7 +76,8 @@ sit consistently off their kind.
    the banner shows and, on Play, plays the padded span and pauses at its end
    (`media/span.ts`). A failed player leaves the banner as it was. It settles
    playback — load time, ads, framing, whether it is worth hearing — before
-   anything permanent is written.
+   anything permanent is written. The Review tab's word cards show the same
+   block on the back (`context`, `docs/cards.md`) for the card's term alone.
 2. **Cues as sources** (no stored change). `sources` in `BatchArgs` and the
    prompt line of §4; the banner's read already prefers a cue whose
    normalised text equals the challenge's sentence (step 1), so a lesson

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import type { QueuedCard } from '$lib/types';
+import type { Clip, QueuedCard } from '$lib/types';
 
-import { durationOf, formatInterval, gradeForKey, nextCard } from './review';
+import { durationOf, formatInterval, gradeForKey, nextCard, pickClip } from './review';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -47,5 +47,21 @@ describe('the review screen', () => {
 		expect(durationOf(0, 5_000)).toBe(5_000);
 		expect(durationOf(0, 5 * MINUTE)).toBe(MINUTE);
 		expect(durationOf(10, 0)).toBe(0);
+	});
+
+	it('picks one of the found clips at random, and nothing from nothing', () => {
+		const clip = (textId: string): Clip => ({
+			textId,
+			title: 'A video',
+			videoId: 'v',
+			start: 0,
+			end: 1_000,
+			text: 'a line'
+		});
+		const found = [clip('a'), clip('b'), clip('c')];
+		expect(pickClip(found, () => 0)?.textId).toBe('a');
+		expect(pickClip(found, () => 0.5)?.textId).toBe('b');
+		expect(pickClip(found, () => 0.999)?.textId).toBe('c');
+		expect(pickClip([], () => 0.5)).toBeUndefined();
 	});
 });

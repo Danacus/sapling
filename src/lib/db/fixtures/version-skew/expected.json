@@ -298,7 +298,8 @@
 					"reading",
 					"meaning",
 					"notes",
-					"audio"
+					"audio",
+					"context"
 				],
 				"intervals": [
 					1710244860000,
@@ -362,7 +363,8 @@
 					"reading",
 					"meaning",
 					"notes",
-					"audio"
+					"audio",
+					"context"
 				],
 				"intervals": [
 					1710244860000,

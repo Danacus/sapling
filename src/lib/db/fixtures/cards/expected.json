@@ -434,7 +434,8 @@
 				"back": [
 					"term",
 					"reading",
-					"audio"
+					"audio",
+					"context"
 				],
 				"intervals": [
 					1710244860000,
@@ -498,7 +499,8 @@
 				"back": [
 					"term",
 					"reading",
-					"meaning"
+					"meaning",
+					"context"
 				],
 				"intervals": [
 					1710244860000,

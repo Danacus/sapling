@@ -11,5 +11,5 @@ pub const SPEC: TemplateSpec = TemplateSpec {
     new_per_day: 20,
     graded_by: GradedBy::Learner,
     front: &[Face::Meaning],
-    back: &[Face::Term, Face::Reading, Face::Audio],
+    back: &[Face::Term, Face::Reading, Face::Audio, Face::Context],
 };

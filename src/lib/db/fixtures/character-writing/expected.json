@@ -601,7 +601,8 @@
 					"reading",
 					"meaning",
 					"notes",
-					"audio"
+					"audio",
+					"context"
 				],
 				"intervals": [
 					1711728060000,
@@ -665,7 +666,8 @@
 					"reading",
 					"meaning",
 					"notes",
-					"audio"
+					"audio",
+					"context"
 				],
 				"intervals": [
 					1711728600000,
@@ -728,7 +730,8 @@
 				"back": [
 					"term",
 					"reading",
-					"audio"
+					"audio",
+					"context"
 				],
 				"intervals": [
 					1711728060000,
@@ -791,7 +794,8 @@
 				"back": [
 					"term",
 					"reading",
-					"meaning"
+					"meaning",
+					"context"
 				],
 				"intervals": [
 					1711728060000,
@@ -854,7 +858,8 @@
 				"back": [
 					"term",
 					"reading",
-					"audio"
+					"audio",
+					"context"
 				],
 				"intervals": [
 					1711728060000,
@@ -917,7 +922,8 @@
 				"back": [
 					"term",
 					"reading",
-					"meaning"
+					"meaning",
+					"context"
 				],
 				"intervals": [
 					1711728060000,

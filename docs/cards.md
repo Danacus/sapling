@@ -12,12 +12,14 @@ The model is Anki's: a subject is a note, a template is a card type, a card is o
 
 | Template | Subject | Front | Back | Graded by |
 |---|---|---|---|---|
-| `read` | word | the term in its script, nothing else | reading, meaning, notes; audio plays | the learner, Again/Hard/Good/Easy |
-| `recall` | word | the meaning | term, reading; audio plays | the learner |
-| `listen` | word | audio only (replayable) | term, reading, meaning | the learner |
+| `read` | word | the term in its script, nothing else | reading, meaning, notes; audio plays; context | the learner, Again/Hard/Good/Easy |
+| `recall` | word | the meaning | term, reading; audio plays; context | the learner |
+| `listen` | word | audio only (replayable) | term, reading, meaning; context | the learner |
 | `write` | Han character (Chinese only) | the writing ladder (`docs/writing.md`) | the word revealed | the writer: `grade_of` from the practice's facts |
 
 A word without a term or a meaning has no cards (a read attaches an empty `cards`). `ItemKind` plays no part: every word gets the same templates. Readings on a face are the local romanizer's, inside the word, as everywhere.
+
+**Context** is the word heard in a real recording: one subtitle cue holding it from the learner's imported YouTube videos (`clipsFor`, `docs/video-clips.md` §5), picked at random from the best tier, shown as "Heard in" the video's title with the cue's line — read by the local romanizer as a whole line, the word kept as one token — and played with its own recording only when the learner presses Play. It is looked up when the card comes to the front and shown only on the back — a sentence on the front would let the learner answer from context and inflate the grade. With no such cue, or a player that fails, the face shows nothing. `write` has none.
 
 Audio that fails degrades silently. A `listen` card whose audio cannot play on this device is skipped for the session, not graded.
 
@@ -54,7 +56,7 @@ There is no daily review limit.
 
 ### A review
 
-- The front shows. **Show answer** (space) turns it over. **Again / Hard / Good / Easy** (keys 1–4) grades it. Each button shows the interval it would give, as the core computes it. Again and Good are the large buttons.
+- The front shows. **Show answer** (space) turns it over. **Again / Hard / Good / Easy** (keys 1–4) grades it. Each button shows the interval it would give, as the core computes it. Again and Good are the large buttons. The keys keep working after a click into the context face's player.
 - A grade files one `cardReviewed`. Its duration is from front shown to grade, capped at 60 s.
 - **Undo** reverts the last review of this session (`cardReviewUndone`), and the card comes back to the front.
 - A `write` card is reviewed on the writing screen. It files `cardReviewed` with the practice's facts, and Rust computes the grade from those facts.

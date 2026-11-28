@@ -20,7 +20,7 @@
 	import { motionMs } from '$lib/ui/motion';
 	import { speak } from '$lib/tts';
 	import type { Challenge, Clip, Feedback, Served, Verdict } from '$lib/types';
-	import ClipStage from '$lib/challenges/blocks/ClipStage.svelte';
+	import HeardClip from '$lib/challenges/blocks/HeardClip.svelte';
 	import { getRomanizationMode } from '$lib/prefs';
 	import SpeakButton from '$lib/ui/SpeakButton.svelte';
 	import Spinner from '$lib/ui/Spinner.svelte';
@@ -327,13 +327,7 @@
 
 		{#if clip && !clipFailed}
 			<div class="heard">
-				<p class="heard-title">Heard in: <span>{clip.title}</span></p>
-				<ClipStage
-					videoId={clip.videoId}
-					start={clip.start}
-					end={clip.end}
-					onfail={() => (clipFailed = true)}
-				/>
+				<HeardClip {clip} onfail={() => (clipFailed = true)} />
 			</div>
 		{/if}
 
@@ -551,18 +545,6 @@
 	.heard {
 		margin-top: 0.85rem;
 		padding-left: 2.8rem;
-	}
-
-	.heard-title {
-		margin: 0 0 0.4rem;
-		font-size: 0.8rem;
-		color: var(--text-muted);
-		overflow-wrap: anywhere;
-	}
-
-	.heard-title span {
-		color: var(--text);
-		font-weight: 700;
 	}
 
 	.explain {

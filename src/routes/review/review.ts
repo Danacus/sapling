@@ -1,12 +1,12 @@
 /**
  * The Review tab's pure bookkeeping (`docs/cards.md`): what the next card is
  * given what this session skipped or holds back, the label a grade button
- * carries, and the keys a review answers to. The core decides the queue; this
- * only reads it.
+ * carries, the keys a review answers to and which of the found clips the back
+ * plays. The core decides the queue; this only reads it.
  */
 
 import { Grade } from '$lib/srs';
-import type { QueuedCard } from '$lib/types';
+import type { Clip, QueuedCard } from '$lib/types';
 
 /** The longest a review counts for, front to grade (the core caps it too). */
 export const MAX_DURATION_MS = 60_000;
@@ -53,4 +53,15 @@ export function formatInterval(due: number, now: number): string {
 /** Front shown to grade, capped at a minute. */
 export function durationOf(shownAt: number, gradedAt: number): number {
 	return Math.min(MAX_DURATION_MS, Math.max(0, gradedAt - shownAt));
+}
+
+/**
+ * One of `clipsFor`'s best tier, at random, so the same word is heard in
+ * different places; `undefined` when nothing was found.
+ */
+export function pickClip(
+	found: readonly Clip[],
+	random: () => number = Math.random
+): Clip | undefined {
+	return found[Math.floor(random() * found.length)];
 }
