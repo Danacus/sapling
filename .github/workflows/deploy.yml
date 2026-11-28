@@ -34,6 +34,11 @@
 # pregenerated bindings and runs no bindgen. It does download k2-fsa's Android
 # libraries, into the `target/` this job already caches. Like `desktop`, it runs
 # alongside `build` and gates nothing: the site does not ship in an APK.
+# Every APK is versioned `MAJOR.MINOR.<commits on HEAD>` — MAJOR.MINOR bumped by
+# hand in `crates/sapling-desktop/tauri.conf.json`, the rest counted here, and
+# the count is also the versionCode — and on a push to `main` a properly signed
+# one is published as a GitHub **prerelease** `v<version>` (the last ten kept),
+# which is what Obtainium follows (docs/desktop.md, "Versions and releases").
 #
 # `appimage`: the same crate once more, as a Linux AppImage, uploaded as a
 # workflow artifact and gating nothing — the nix package in `flake.nix` is the
@@ -208,8 +213,37 @@ jobs:
 
   android:
     runs-on: ubuntu-latest
+    # `write` for the prerelease at the end, and for nothing else. The workflow
+    # default stays `read` for every other job.
+    permissions:
+      contents: write
     steps:
+      # Full history, because the version is the commit count — a shallow clone
+      # counts 1 — and because the release notes are the log since the last
+      # `v*` tag, which this also fetches.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      # MAJOR.MINOR is the hand-bumped part, read off `tauri.conf.json` (its
+      # patch is ignored); PATCH and the versionCode are the number of commits
+      # on HEAD, which only grows on `main` and so never asks a phone for a
+      # downgrade, across minor bumps included. The overrides reach Tauri as one
+      # more `--config`, merged over the file, in the APK step.
+      - name: Work out the version
+        run: |
+          set -eu
+          base=$(jq -r .version crates/sapling-desktop/tauri.conf.json)
+          [[ "$base" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "tauri.conf.json's version must be MAJOR.MINOR.PATCH, got '$base'." >&2
+            exit 1
+          }
+          count=$(git rev-list --count HEAD)
+          version="${base%.*}.$count"
+          echo "SAPLING_VERSION=$version" >> "$GITHUB_ENV"
+          echo "SAPLING_ANDROID_CONFIG=$(jq -nc --arg v "$version" --argjson c "$count" \
+            '{version: $v, bundle: {android: {versionCode: $c}}}')" >> "$GITHUB_ENV"
+          echo "Sapling $version (versionCode $count)"
 
       - uses: cachix/install-nix-action@v31
 
@@ -372,7 +406,7 @@ jobs:
             src=$(find crates/sapling-desktop/target/sherpa-onnx-prebuilt -path "*jniLibs/arm64-v8a/$so" -print -quit 2>/dev/null || true)
             if [ -n "$src" ]; then cp -v "$src" "$jni/"; fi
           done
-          nix develop -c bash -c 'set -x; PATH="$RUSTUP_BIN:$PATH" pnpm desktop:android'
+          nix develop -c bash -c 'set -x; PATH="$RUSTUP_BIN:$PATH" pnpm desktop:android --config "$SAPLING_ANDROID_CONFIG"'
 
       # Speech's own gate, both directions — the voice and the recognizer run on
       # these same two libraries, so the recognition model needed nothing added
@@ -423,6 +457,52 @@ jobs:
           name: sapling-android-apk
           path: crates/sapling-desktop/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
           if-no-files-found: error
+
+      # The same APK as a prerelease, for Obtainium (docs/desktop.md). Pushes to
+      # `main` only, and only when it carries the real key: a debug-signed APK
+      # cannot update an installed one, so publishing it would only strand
+      # whoever followed it. A re-run of a published commit finds its tag and
+      # stops. The release is created through the API (`gh`), so the tag is
+      # made on GitHub at `GITHUB_SHA`; nothing is pushed from here. Pruning
+      # keeps the newest ten `v*` prereleases and deletes the rest with their
+      # tags — anything that is not a prerelease is never touched.
+      - name: Publish the prerelease
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HAS_RELEASE_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        run: |
+          set -eu
+          if [ "$HAS_RELEASE_KEY" != true ]; then
+            echo "No ANDROID_KEYSTORE_BASE64, so this APK is debug-signed and is not published."
+            exit 0
+          fi
+          tag="v$SAPLING_VERSION"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag is already published (a re-run); nothing to do."
+            exit 0
+          fi
+          asset="$RUNNER_TEMP/sapling-$SAPLING_VERSION.apk"
+          cp crates/sapling-desktop/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk "$asset"
+          notes="$RUNNER_TEMP/notes.md"
+          prev=$(git describe --tags --abbrev=0 --match 'v*' HEAD 2> /dev/null || true)
+          {
+            echo "Built from ${GITHUB_SHA::12}."
+            echo
+            if [ -n "$prev" ]; then
+              git log --no-merges --max-count=50 --format='- %s' "$prev..HEAD"
+            else
+              git log -1 --format='- %s'
+            fi
+          } > "$notes"
+          gh release create "$tag" "$asset" \
+            --prerelease --target "$GITHUB_SHA" \
+            --title "Sapling $SAPLING_VERSION" --notes-file "$notes"
+          gh release list --limit 200 --json tagName,isPrerelease \
+            --jq '.[] | select(.isPrerelease and (.tagName | startswith("v"))) | .tagName' |
+            tail -n +11 |
+            while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
 
   appimage:
     # Pinned, not `ubuntu-latest`: an AppImage runs on any glibc at least as

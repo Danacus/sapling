@@ -800,6 +800,41 @@ The step before that upload is `apksigner verify --print-certs` over the same
 file, so an APK that came out unsigned fails CI and the log always names the
 certificate that signed the one it hands out.
 
+### Versions and releases
+
+**A version is `MAJOR.MINOR.N`, where N is the number of commits on HEAD.**
+MAJOR.MINOR is bumped by hand, in `crates/sapling-desktop/tauri.conf.json`'s
+`version` (its patch digit is ignored; leave it `0`) — whenever a build feels
+like it deserves a new name, and never because something requires it. The
+`Work out the version` step reads it, counts `git rev-list --count HEAD` (the
+checkout is `fetch-depth: 0` for that reason), and hands the APK step one more
+`--config` that Tauri merges over the file:
+
+```json
+{ "version": "0.1.57", "bundle": { "android": { "versionCode": 57 } } }
+```
+
+**The versionCode is the count alone**, not Tauri's default
+`major·10⁶ + minor·10³ + patch`, so a minor bump changes the name and nothing
+else. Android refuses to install an APK whose versionCode is lower than the
+installed one, and the count only grows on `main` — which is why `main` is never
+force-pushed. A pull request's APK counts its merge commit and can be ahead of
+the `main` build that follows a squash merge; a phone that installed one sits
+out a build or two until `main` catches up.
+
+**On a push to `main`, the APK becomes a GitHub prerelease** `v<version>`, with
+`sapling-<version>.apk` attached and the commit subjects since the previous `v*`
+tag as its notes. Only an APK signed with the real key is published — a
+debug-signed one could not update anything — and a re-run of a published commit
+finds its tag and does nothing. The step keeps the newest ten `v*` prereleases
+and deletes older ones with their tags; a full release is never touched.
+
+**Obtainium** is how a phone follows them: *Add app*, the repository's GitHub
+URL, **Include prereleases** on, and optionally an APK filter of
+`^sapling-.*\.apk$`. It compares the release tag with the installed
+`versionName`, which is the same string without the `v`. A private repository
+needs a GitHub token in Obtainium's settings.
+
 ### Signing
 
 Android identifies an app by the certificate that signed it: two builds signed

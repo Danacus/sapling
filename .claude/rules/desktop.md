@@ -534,6 +534,17 @@ someone to run the check by hand.
   release webview is otherwise not inspectable at all — and comes off when the
   app is distributed.
 
+- **Versions are half manual, half counted, and the versionCode may only grow.**
+  `tauri.conf.json`'s `version` is the hand-bumped knob, and only its
+  MAJOR.MINOR is read: the `android` job builds `MAJOR.MINOR.<git rev-list
+  --count HEAD>` and sets `bundle.android.versionCode` to the same count through
+  one more `--config` (multiple merge in order). Never derive the versionCode
+  from the version string or reset the count (a force-push to `main`, a shallow
+  checkout): a phone refuses an APK whose versionCode is lower than the
+  installed one. On a push to `main`, a release-signed APK becomes the GitHub
+  prerelease `v<version>`, which Obtainium follows; the step prunes to the
+  newest ten `v*` prereleases and never touches a full release.
+
 - **`gen/android` is committed, and the CI job may never regenerate it.** It
   started out generated per run; it is a checked-in tree now because two things
   about the app exist *only* as edits to it, and `tauri android init` writes
