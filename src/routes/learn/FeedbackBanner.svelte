@@ -404,17 +404,33 @@
 	  ink colour is dark in light mode and the *inverse* ink is dark in dark
 	  mode, so pointing at the right one gives a token-only "dark" to mix with.
 	*/
+	/*
+	  On a phone it rests on the app nav's bottom tab bar (`AppNav`: 3.6rem
+	  destinations, 0.35rem above and below, a 1px top rule, the safe area),
+	  never under it, and scrolls inside itself rather than above the screen.
+	  From 48rem the nav is at the top, and the banner meets the window's edge.
+	*/
 	.banner {
 		--scrim: var(--text);
+		--above: calc(4.3rem + 1px + env(safe-area-inset-bottom, 0px));
 		position: fixed;
-		inset: auto 0 0 0;
+		inset: auto 0 var(--above) 0;
+		max-height: calc(100dvh - var(--above));
+		overflow-y: auto;
 		z-index: 20;
 		border-top: 2px solid var(--tone);
 		background:
 			linear-gradient(var(--tone-soft), color-mix(in srgb, var(--tone-soft) 55%, var(--surface))),
 			var(--surface);
 		box-shadow: 0 -14px 36px color-mix(in srgb, var(--scrim) 16%, transparent);
-		padding-bottom: env(safe-area-inset-bottom, 0);
+	}
+
+	@media (min-width: 48rem) {
+		.banner {
+			--above: 0px;
+			max-height: calc(100dvh - 3.55rem);
+			padding-bottom: env(safe-area-inset-bottom, 0);
+		}
 	}
 
 	:global(html[data-theme='dark']) .banner {

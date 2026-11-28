@@ -13,8 +13,7 @@
  * stops (`./stream`): each next challenge is picked from what the pool holds
  * now ({@link nextPick}), and {@link generateChallenges} tops the pool up with
  * what it is missing ({@link planTopUp}) — in the background, as a task, when
- * the learner asks or when the words ahead in the stream want rows. Starting
- * never waits on the network.
+ * the words ahead in the stream want rows. Starting never waits on the network.
  *
  * Token economy, restated because it is what allows that: one `getBatch` call
  * fills the whole top-up — internally a handful of short concurrent requests,
@@ -32,22 +31,15 @@ import {
 	getAllItems,
 	getPool,
 	getRatings,
-	getProfile,
 	overturnResult,
 	recordAnswer,
 	reportChallenge as flagChallengeReported
 } from '$lib/db';
 import type { ChallengeRow, ReasoningEffort } from '$lib/db';
 import { challengeOf } from '$lib/db';
-import type {
-	CueCandidate,
-	LocalWrite,
-	StoredRating,
-	TopUpCoverage
-} from '$lib/db/generated/index';
+import type { CueCandidate, LocalWrite, StoredRating } from '$lib/db/generated/index';
 import { getBatch, isMockMode } from '$lib/llm';
 import type { BatchArgs, OnProgress, TokenUsage, Want } from '$lib/llm';
-import { reviewsOf } from '$lib/srs';
 import { asWords, callChallenges } from '$lib/challenges/core';
 import { challengeInfo } from '$lib/challenges/plugin';
 import type { Challenge, KnowledgeItem, MatchPairsChallenge, Profile, Verdict } from '$lib/types';
@@ -267,7 +259,7 @@ export interface PlanTopUpOptions extends Judged {
 	served?: readonly string[];
 	/** Words a stream has already asked a refill for: they want nothing. */
 	asked?: readonly string[];
-	/** How many of the words ahead to write for — the stream's mark; every word when absent. */
+	/** How many of the words ahead to write for — the stream's mark; every word when absent (tests). */
 	limit?: number;
 	/** Words with a usable cue ({@link cuesFor}): a local kind is a candidate only for them. */
 	cued?: readonly string[];
@@ -325,38 +317,13 @@ export function writeLocal(
 	});
 }
 
-/** The start screen's figure and what a press would write, off the same list as {@link planTopUp}. */
-export function topUpCoverage(
-	pool: readonly ChallengeRow[],
-	items: KnowledgeItem[],
-	now: number,
-	opts: Judged = {}
-): TopUpCoverage {
-	return callChallenges('topUpCoverage', {
-		pool: [...pool],
-		words: asWords(items),
-		now,
-		...judgedArgs(opts)
-	});
-}
-
-export interface PlanRefillOptions extends PlanTopUpOptions {
-	/**
-	 * Free-form scenario for this top-up, e.g. `'ordering in a restaurant'`.
-	 * Blank/whitespace-only is treated the same as absent — the key is only
-	 * added to {@link BatchArgs} when it carries real content.
-	 */
-	topic?: string;
-}
-
 /**
  * Turns the pool and the learner's collection into one batch request.
  *
  * The brief is {@link planTopUp}'s: two wants for every word with fewer than
- * two rows available, walked most urgent first — over the stream's next
- * `limit` words for a refill, the whole collection for a press — and nothing
- * at all for a word already stocked. A batch is written *about* vocabulary the learner
- * already has and introduces none of its own — new words arrive through the
+ * two rows available, walked most urgent first over the stream's next
+ * `limit` words, and nothing at all for a word already stocked. A batch is
+ * written *about* vocabulary the learner already has and introduces none of its own — new words arrive through the
  * assistant and conversation mode — so a learner with no words has no wants,
  * and one whose every word is covered has none either. Both come back as an
  * empty `wants`, and {@link generateChallenges} says which before spending
@@ -369,10 +336,9 @@ export function planRefill(
 	items: KnowledgeItem[],
 	profile: Profile,
 	now: number,
-	opts: PlanRefillOptions = {}
+	opts: PlanTopUpOptions = {}
 ): BatchArgs {
 	const wants = planTopUp(pool, items, now, opts);
-	const topic = opts.topic?.trim();
 
 	return {
 		profile: {
@@ -402,8 +368,7 @@ export function planRefill(
 						...(item.romanization ? { romanization: item.romanization } : {})
 					}))
 				}
-			: {}),
-		...(topic ? { topic } : {})
+			: {})
 	};
 }
 
@@ -433,10 +398,8 @@ export interface GenerateInfo {
 export interface GenerateOptions {
 	now?: number;
 	signal?: AbortSignal;
-	/** Forwarded to {@link planRefill}; see {@link PlanRefillOptions.topic}. */
-	topic?: string;
 	/**
-	 * Called as each phase of generation starts, so the learn screen can show
+	 * Called as each phase of generation starts, so the task tray can show
 	 * what is being waited on. Steps are reported, not measured: the caller times
 	 * each one from its event to the next.
 	 */
@@ -463,18 +426,11 @@ export interface GenerateOptions {
 }
 
 /**
- * Tops the pool up. The learner asked for this.
- *
- * There is no threshold and no "if needed" about *when*: generating is a
- * deliberate button press, it is the only thing in the app that spends tokens
- * on content, and the pool it adds to is never drained by playing. What gets
- * written, though, is exactly what the pool is missing ({@link planTopUp}),
- * most urgent word first — so a second press straight after the first buys the
- * next words down the list rather than a third copy of what the pool already
- * holds, and once the whole collection is covered it has nothing to ask for and
- * says so. The caller runs this in the background — a session can be played
- * from existing material while it is in flight, and the new challenges simply
- * show up in the pool for next time.
+ * Tops the pool up with exactly what it is missing for the stream's next
+ * words ({@link planTopUp}), most urgent word first. A practice stream starts
+ * it as a background task when the words ahead run short; play goes on from
+ * existing material while it is in flight, and the new challenges land in the
+ * pool where the next pick finds them.
  *
  * **It writes challenges and nothing else.** A top-up is drilling practice for
  * vocabulary the learner already has, so nothing here touches the item table:
@@ -486,8 +442,8 @@ export interface GenerateOptions {
  * an item into the database behind it.
  *
  * `LlmError` is deliberately **not** caught: its `message` is already written
- * for a human, and the learn screen renders it inline with a retry button. The
- * two "nothing to write" cases throw a plain `Error` with the same contract.
+ * for a human, and the task tray shows it as the task's error. The two
+ * "nothing to write" cases throw a plain `Error` with the same contract.
  */
 export async function generateChallenges(
 	profile: Profile,
@@ -501,13 +457,12 @@ export async function generateChallenges(
 
 	const [pool, items, ratings] = await Promise.all([getPool(), getAllItems(), getRatings()]);
 	const serving = servingFor(profile, opts.device);
-	const plan: PlanRefillOptions = {
+	const plan: PlanTopUpOptions = {
 		serving,
 		ratings,
 		...(opts.served === undefined ? {} : { served: opts.served }),
 		...(opts.asked === undefined ? {} : { asked: opts.asked }),
 		...(opts.limit === undefined ? {} : { limit: opts.limit }),
-		...(opts.topic === undefined ? {} : { topic: opts.topic }),
 		...(opts.seed === undefined ? {} : { seed: opts.seed })
 	};
 
@@ -526,7 +481,7 @@ export async function generateChallenges(
 		throw new Error(
 			items.length === 0
 				? 'There are no words to write challenges about yet.'
-				: 'Every word you have already has fresh challenges waiting. Play a session, then generate again.'
+				: 'Every word ahead already has fresh challenges waiting.'
 		);
 	}
 
@@ -553,7 +508,7 @@ export async function generateChallenges(
 	const challenges = [...local.challenges, ...batch.challenges];
 
 	progress?.({ id: 'save', label: 'Saving new challenges' });
-	await addToPool(challenges, now, opts.topic);
+	await addToPool(challenges, now);
 
 	return {
 		addedChallenges: challenges.length,
@@ -562,70 +517,6 @@ export async function generateChallenges(
 		mock,
 		items,
 		args: sent
-	};
-}
-
-/* -------------------------------------------------------------------------- */
-/* The start screen (database)                                                 */
-/* -------------------------------------------------------------------------- */
-
-/** What the learn screen shows before the stream starts. */
-export interface PracticeOverview {
-	/** Every item known right now. */
-	items: KnowledgeItem[];
-	/** Words learnt in Review — a `read` card with a review — which practice serves. */
-	learnt: number;
-	/** The first challenge the stream would serve; `null` while its first word has nothing. */
-	first: SessionPick | null;
-	/**
-	 * Whether any word in the list has something: what the stream serves, by
-	 * passing its head, when no batch can be written for that word.
-	 */
-	anything: boolean;
-	/**
-	 * How well the pool covers the upcoming words, and what a press would
-	 * write — read off the list the stream serves from (`topUpCoverage`). The start screen's figure and the Generate
-	 * button's label in one: "N of M words have fresh challenges" is exactly
-	 * the question the learner is asking, and `wants` being zero is exactly when
-	 * the button has nothing left to write and says so.
-	 */
-	topUp: TopUpCoverage;
-}
-
-export type { TopUpCoverage };
-
-export interface OverviewOptions {
-	/** Epoch ms; defaults to `Date.now()`. */
-	now?: number;
-	/** This device's help-level bounds; read from the preferences when absent. */
-	device?: DeviceServing;
-	/** Rolls the first pick; pass the stream's first seed for the overview to show what it serves. */
-	seed?: number;
-}
-
-/**
- * Reads the pool and says what practice would start with. No network, no
- * generation, no waiting. Cheap enough to re-run whenever the pool may have
- * moved (a background generation finishing, say) so the start screen's counts
- * stay honest.
- */
-export async function practiceOverview(opts: OverviewOptions = {}): Promise<PracticeOverview> {
-	const now = opts.now ?? Date.now();
-	const [pool, items, ratings, profile] = await Promise.all([
-		getPool(),
-		getAllItems(),
-		getRatings(),
-		getProfile()
-	]);
-	const judged: Judged = { serving: servingFor(profile, opts.device), ratings };
-	const seed = opts.seed === undefined ? {} : { seed: opts.seed };
-	const first = nextPick(pool, items, now, { ...judged, ...seed });
-	return {
-		items,
-		learnt: items.filter((item) => reviewsOf(item) > 0).length,
-		first,
-		anything: first !== null || nextPick(pool, items, now, { ...judged, pass: true }) !== null,
-		topUp: topUpCoverage(pool, items, now, judged)
 	};
 }
 

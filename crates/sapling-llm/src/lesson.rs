@@ -57,9 +57,6 @@ pub struct BatchArgs {
     pub known_items: Option<Vec<KnownItem>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub topic: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub items_per_request: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -194,9 +191,6 @@ fn payload(args: &BatchArgs, request: &TypeRequest) -> String {
     // `knownItems` is the whole collection, so its size is the library's.
     let library = args.known_items.as_ref().map_or(0, Vec::len);
     out.insert("level".into(), json!(level_for(library)));
-    if let Some(topic) = non_blank(args.topic.as_deref()) {
-        out.insert("topic".into(), json!(topic));
-    }
     if let Some(about) = non_blank(profile.about.as_deref()) {
         out.insert("about".into(), json!(truncated(about, MAX_ABOUT_CHARS)));
     }
@@ -574,7 +568,6 @@ mod tests {
             profile: profile("Spanish"),
             wants,
             known_items: None,
-            topic: None,
             items_per_request: None,
             reasoning_effort: None,
         }
@@ -669,7 +662,6 @@ mod tests {
             want("a", "la cuenta", WireType::MultiCloze, 14),
             want("b", "pedir", WireType::MultiCloze, 1),
         ]);
-        batch.topic = Some(" restaurant ".into());
         batch.profile.about = Some("x".repeat(600));
         batch.known_items = Some(vec![
             KnownItem {
@@ -698,10 +690,9 @@ mod tests {
             .collect();
         assert_eq!(
             keys,
-            ["native", "target", "level", "topic", "about", "known", "items"]
+            ["native", "target", "level", "about", "known", "items"]
         );
         assert_eq!(payload["level"], "beginner");
-        assert_eq!(payload["topic"], "restaurant");
         assert_eq!(payload["about"].as_str().unwrap().len(), MAX_ABOUT_CHARS);
         assert_eq!(
             payload["known"],

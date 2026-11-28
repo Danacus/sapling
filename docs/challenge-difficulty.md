@@ -167,7 +167,9 @@ replayed from the answers. The pool rows never change.
 
 ## 10. Streaming
 
-Practice is one continuous stream that runs until the learner stops:
+Practice is one continuous stream that runs until the learner stops. It
+starts the moment the Practice tab opens, from what the store holds, without
+touching the network:
 
 - **The list:** only the words learnt in Review — a `read` card with a
   review. The words this stream has served least come first (practice moves
@@ -176,23 +178,27 @@ Practice is one continuous stream that runs until the learner stops:
   lowest `read` retrievability first; id breaks a tie.
 - **Next challenge:** the head of the list and its pick (§6). While the head has nothing and a batch for it is on its way or
   can be started, the screen waits for it. Only when no batch can help — it
-  was asked for already, a batch failed or was cancelled, no key, no
-  connection — is the head passed, for the first word further down the same
+  was asked for already, a batch failed or was cancelled, no connection — is
+  the head passed, for the first word further down the same
   list with something available.
 - **Refill:** a batch is written in the background for the words among the
   next few on the list that are short of stock. How many is the low-water
   mark, which covers the time a batch takes to come back at the learner's
-  pace. One batch at a time.
+  pace. One batch at a time. Mock mode (no key) writes its batch locally, so
+  it refills like a key does.
 - **New words** arrive only through `add_words`, and reach practice once
   learnt in Review.
 - **Each word is asked for once:** the stream remembers the words it has
   asked a batch for until something of theirs is served. A batch that failed
   or was cancelled wrote nothing, so its words are given back.
-- **Offline or no key:** when no word in the list has anything and no batch
-  can be written, the stream ends, says why, and offers to try again.
+- **Nothing left:** when no word in the list has anything and no batch can
+  be written (offline, or everything asked for already), the stream ends,
+  says why, and offers to try again.
 - **Pacing:** a free match round after every few early-word challenges (a
   word is early while its `read` strength is under 0.3).
-- **Stopping** is always clean; answers are recorded as they happen.
+- **Stopping** is always clean; answers are recorded as they happen. Leaving
+  the tab ends the stream; Finish shows its summary, and Practise more starts
+  a fresh one. Nothing a stream served carries over to the next.
 
 ## 11. Calibrating
 

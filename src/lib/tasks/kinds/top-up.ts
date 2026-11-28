@@ -13,36 +13,32 @@ import type { GenerateInfo } from '$lib/session/engine';
 import type { Profile } from '$lib/types';
 import type { TaskKindDef } from '../types';
 
+/** A practice stream's refill: the ids it has shown, the words it already asked for, and how many words ahead it writes for. */
 export interface TopUpInput {
 	profile: Profile;
-	/** The scenario the lesson leans into, when the learner gave one. */
-	topic?: string;
-	/** A practice stream's refill: the ids it has shown, the words it already asked for, and how many words ahead it writes for. */
-	served?: string[];
-	asked?: string[];
-	limit?: number;
+	served: string[];
+	asked: string[];
+	limit: number;
 }
 
 export const topUpTask = {
 	serial: true,
 
-	title(input) {
-		return input.topic ? `New lesson · ${input.topic}` : 'New lesson';
+	title() {
+		return 'New lesson';
 	},
 
 	run(input, ctx) {
 		// The generation knobs are device settings, read here rather than
-		// threaded through the page: every top-up, however it was started, gets
-		// whatever is configured now.
+		// threaded through the page: every top-up gets whatever is configured now.
 		const itemsPerRequest = getRequestItems();
 		const reasoningEffort = getReasoningEffort();
 		return generateChallenges(input.profile, {
 			signal: ctx.signal,
 			onProgress: (step) => ctx.step(step.id, step.label),
-			...(input.topic ? { topic: input.topic } : {}),
-			...(input.served ? { served: input.served } : {}),
-			...(input.asked ? { asked: input.asked } : {}),
-			...(input.limit === undefined ? {} : { limit: input.limit }),
+			served: input.served,
+			asked: input.asked,
+			limit: input.limit,
 			...(itemsPerRequest === undefined ? {} : { itemsPerRequest }),
 			...(reasoningEffort === 'default' ? {} : { reasoningEffort })
 		});

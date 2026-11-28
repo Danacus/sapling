@@ -16,7 +16,7 @@ use sapling_challenges::local::{self, CueCandidate, LocalWrite};
 use sapling_challenges::pool::lenient_rows;
 use sapling_challenges::ratings::{Ratings, StoredRating};
 use sapling_challenges::stream::{self, Head, Judge};
-use sapling_challenges::topup::{self, Scope, TopUpCoverage};
+use sapling_challenges::topup::{self, Scope};
 use sapling_challenges::types::MatchPairsChallenge;
 use sapling_challenges::word::{hide_reading_probability, maturity_for_strength, Maturity};
 use sapling_challenges::{
@@ -284,11 +284,6 @@ challenges! {
             let (serving, ratings) = judged(args.serving, args.ratings);
             let judge = Judge { serving: &serving, ratings: &ratings };
             local::write_local(&args.wants, &args.cues, &args.pool, &args.words, judge, args.now, &mut Rng::from_seed(args.seed))
-        }
-        /// The start screen's figure and what a press would write.
-        topUpCoverage(args: TopUpArgs) -> TopUpCoverage {
-            let (serving, ratings) = judged(args.serving, args.ratings);
-            topup::coverage(&args.pool, &args.words, args.now, Judge { serving: &serving, ratings: &ratings })
         }
     }
 }

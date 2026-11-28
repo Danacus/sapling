@@ -28,8 +28,7 @@
 <style>
 	/*
 	  A 2.25rem squircle with a hairline, like every other icon control in the
-	  app — the session screen's quit ✕ is its twin, and the two sit in the same
-	  corner of the same `.topbar`. Styles are scoped to this component, so the
+	  app, top-left in the route's `.topbar`. Styles are scoped to this component, so the
 	  chevron carries its own stroke rather than borrowing a route's `.ico`.
 	*/
 	.back {

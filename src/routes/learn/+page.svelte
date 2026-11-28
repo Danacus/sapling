@@ -1,527 +1,1061 @@
+<!--
+  The Practice tab — the part of the app people actually spend time in. It
+  starts the stream the moment it opens (no network, so instantly) and plays
+  in the ordinary shell with the app nav visible: leaving is tapping another
+  tab, which is clean because nothing is written before an answer.
+
+  One continuous stream that runs until the learner stops
+  (`docs/challenge-difficulty.md`): each challenge is picked when the last
+  one is done, against the store as it is then, by `$lib/session/stream` — the
+  most urgent word, at the challenge and help level whose rolled chance is
+  nearest the learner's aim — with a free match round after every few challenges about
+  early words. There is no plan to walk and no end but the learner's: when the
+  most urgent word has nothing, the stream waits for a batch written for it;
+  when no batch can help it, it passes it for the next word that has something;
+  and only when no word has anything does it stop and say why. Finish shows
+  the summary in place; Practise more starts a fresh stream.
+
+  Rules and writes live in `$lib/session/engine` and `$lib/session/stream`; this
+  file owns pacing, motion and everything the learner sees. It writes nothing
+  itself. Starting a refill is the one thing it does about one, because it
+  starts a task: after each answer, when the stream says the words ahead want
+  something, it starts a `top-up` task for them — one at a time. `pendingWrite`
+  is awaited before each pick, because an overturn must land on top of the
+  review it supersedes and the next pick must see this answer.
+-->
 <script lang="ts">
 	import { browser } from '$app/environment';
-	import { goto } from '$app/navigation';
+	import { onDestroy } from 'svelte';
+	import { fade, fly, scale } from 'svelte/transition';
 
-	import { getProfile } from '$lib/db';
+	import { challengeInfo, correctFeedback, gradeAny, serveAny } from '$lib/challenges/plugin';
+	import { clipsFor, getDailyActivity, getProfile, streakFrom } from '$lib/db';
 	import { isMockMode } from '$lib/llm';
-	import { practiceOverview, type PracticeOverview } from '$lib/session/engine';
+	import { loadRomanizer, type Romanizer } from '$lib/romanize';
+	import { targetTagOf } from '$lib/text';
+	import { reviewsOf } from '$lib/srs';
+	import {
+		SKIP_ANSWER,
+		applyOverturn,
+		applyResult,
+		overturnedVerdict,
+		reportChallenge,
+		sessionSummary,
+		type SessionAnswer
+	} from '$lib/session/engine';
+	import { motionMs } from '$lib/ui/motion';
+	import { PracticeStream, type NextOptions, type StreamStep } from '$lib/session/stream';
+	import { syncRemotes } from '$lib/remotes';
 	import { startTask } from '$lib/tasks';
 	import { taskStore } from '$lib/tasks/store.svelte';
-	import type { Profile } from '$lib/types';
-	import { addRecentTopic, getRecentTopics } from '$lib/prefs';
+	import { getTtsEngine, preloadVoice, sherpaSupports, warmSpeech } from '$lib/tts';
+	import type {
+		Challenge,
+		ChallengeAnswer,
+		Clip,
+		Feedback as PluginFeedback,
+		Graded,
+		KnowledgeItem,
+		Profile,
+		Served,
+		Verdict
+	} from '$lib/types';
+	import { getRomanizationMode } from '$lib/prefs';
+	import SpeakButton from '$lib/ui/SpeakButton.svelte';
 	import Spinner from '$lib/ui/Spinner.svelte';
 
-	/** Fixed suggestions: the learner's interests no longer add any. */
-	const topicChips = [
-		'Ordering in a restaurant',
-		'Talking about your hobbies',
-		'Making plans with a friend',
-		'Asking for directions',
-		'Small talk with a colleague',
-		'At the market',
-		'Introducing yourself',
-		'Talking about your weekend'
-	];
-	const CHIP_PREVIEW = 4;
+	import ChallengeHost from '$lib/challenges/ChallengeHost.svelte';
+	import FeedbackBanner from './FeedbackBanner.svelte';
+	import { unavailableFor, type Unavailable } from './practice';
 
-	let loading = $state(true);
-	let loadError = $state('');
+	/**
+	 * `waiting`: the most urgent word has nothing, and a batch is being written
+	 * for it. `unavailable`: the stream stopped before anything was answered.
+	 */
+	type Phase = 'loading' | 'playing' | 'waiting' | 'summary' | 'unavailable';
+
+	interface Feedback {
+		challenge: Challenge;
+		verdict: Verdict;
+		answerGiven: string;
+		correctAnswer: string;
+		closestAccepted?: string;
+		/** Per-gap evidence for composite challenges; retained for an overturn. */
+		itemVerdicts?: Graded['itemVerdicts'];
+		/** The answer's instant, which its reviews and its result share; what an overturn names it by. */
+		answeredAt: number;
+		explanation?: string;
+		/** An escalation overturned a `wrong` grade; see {@link overturnCurrent}. */
+		overturned?: boolean;
+		/**
+		 * The presentation this challenge was actually served with — captured off
+		 * `currentPresentation` the instant feedback is built, so a later challenge
+		 * swap can never change what an escalation for *this* answer is judged
+		 * against. Threaded to `FeedbackBanner` and on to `getEscalation`
+		 * (`$lib/llm`), which needs it to know what the learner's screen
+		 * actually showed rather than assuming the full stored row was on it.
+		 */
+		served: Served;
+		plugin: PluginFeedback;
+		reviews: boolean;
+		pooled: boolean;
+	}
+
+	interface FiledAnswer {
+		answerGiven: string;
+		verdict: Verdict;
+		responseMs: number;
+		closestAccepted?: string;
+		itemVerdicts?: Graded['itemVerdicts'];
+		plugin: PluginFeedback;
+	}
+
+	let phase = $state<Phase>('loading');
 	let profile = $state<Profile | undefined>(undefined);
-	let plan = $state<PracticeOverview | null>(null);
 	let mock = $state(false);
-	let topicInput = $state('');
-	let recentTopics = $state<string[]>([]);
-	let showAllChips = $state(false);
+
+	/* Stream ------------------------------------------------------------------ */
+
+	/** What the stream remembers between picks; see `$lib/session/stream`. */
+	let stream = new PracticeStream();
+
+	/** Every known item, as of the last pick; what the tokenizer groups around. */
+	let items = $state<KnowledgeItem[]>([]);
+	/**
+	 * Words new to practice in this stream, by id: learnt in Review today, one
+	 * `read` review so far — captured when a challenge about them is shown.
+	 */
+	let newWords = $state<KnowledgeItem[]>([]);
+
+	let current = $state<Challenge | null>(null);
+	/**
+	 * Everything about {@link current} decided at serve time rather than
+	 * written by the model — the native-language hint, the cloze/multi-cloze
+	 * bank size, the word-order distractor-tile count, whether its reading
+	 * shows, whether it is heard first. Built once in {@link show} from the help
+	 * level the stream picked for it: a row carries its full content for life,
+	 * and only how the learner stands with its words *now* says how much of it
+	 * they still need. The readings travel inside the same object so a
+	 * component has one serve-time prop, not two.
+	 */
+	let currentServed = $state<Served | undefined>(undefined);
+	let currentGraded = $state<Graded | undefined>(undefined);
+	/**
+	 * The learner's local romanizer, once its chunk has landed. `null` until then
+	 * — and forever, for a language that has none; see {@link boot}.
+	 */
+	let romanizer = $state<Romanizer | null>(null);
+	let feedback = $state<Feedback | null>(null);
+	/** The answered words heard in a video, for the banner; found after the answer, never awaited. */
+	let clip = $state<Clip | undefined>(undefined);
+	/** Bumped per answer and per shown challenge, so a clip read that lands late is dropped. */
+	let clipGeneration = 0;
+	let answers = $state<SessionAnswer[]>([]);
+
+	/** Day streak after this stream, folded out of the answer log by {@link finish}. */
+	let endStreak = $state(0);
+	/**
+	 * Why the stream stopped when the learner did not stop it: its next word
+	 * has nothing, and why nothing could be written for it. Empty when they stopped.
+	 */
+	let endReason = $state('');
+	let unavailable = $state<Unavailable | null>(null);
+	/** Answers written since the remotes last heard: leaving sends them. */
+	let unsent = false;
+
+	/** When the current challenge was first shown; used for a skip's response time. */
+	let challengeShownAt = Date.now();
+
+	/**
+	 * The in-flight `applyResult`. Never dropped on the floor: the UI advances
+	 * without waiting for it, but {@link advance} awaits it, so the next pick
+	 * sees this answer.
+	 */
+	let pendingWrite: Promise<void> = Promise.resolve();
+
+	/**
+	 * The same write, kept for its value: which items on the current challenge
+	 * actually got a review. {@link overturnCurrent} needs it so an overturn
+	 * replaces one of *those* rather than appending a fresh review to a word the
+	 * answer skipped. Never rejects — a failed write yields an empty set, and
+	 * overturning nothing is the right outcome there.
+	 */
+
+	/* Refill ------------------------------------------------------------------ */
+
+	/**
+	 * The `top-up` tasks this screen started, by id, with the words each asked
+	 * for — not task state (the runner owns that, `.claude/rules/tasks.md`),
+	 * only "which records are mine", so a batch finishing can be timed and can
+	 * wake a waiting stream, and one that fails can give its words back. A
+	 * batch an earlier stream started is tracked with no words.
+	 */
+	let refills = new Map<string, string[]>();
+	/** Records already acted on, so a settled refill is handled once. */
+	let handled = new Set<string>();
 
 	const topUp = $derived(taskStore.latestOf('top-up'));
-	const generating = $derived(topUp?.status === 'queued' || topUp?.status === 'running');
-	const genError = $derived(
-		topUp?.status === 'failed' ? (topUp.error ?? 'Something went wrong building your lesson.') : ''
-	);
-	const genSummary = $derived(topUp?.status === 'done' ? (topUp.summary ?? '') : '');
+	const writing = $derived(topUp?.status === 'queued' || topUp?.status === 'running');
 
-	const learnt = $derived(plan?.learnt ?? 0);
-	const upcoming = $derived(plan?.topUp.upcoming ?? 0);
-	const covered = $derived(plan?.topUp.covered ?? 0);
-	const wants = $derived(plan?.topUp.wants ?? 0);
-	const todayFigure = $derived(plan?.topUp.today ?? false);
-	const uncovered = $derived(upcoming - covered);
-	const online = $derived(typeof navigator === 'undefined' || navigator.onLine !== false);
-	/** A key and a connection: the stream writes what it runs short of by itself. */
-	const streamWrites = $derived(!mock && online);
-	/**
-	 * Something to serve now, or the stream can write something: with a
-	 * key and a connection, practice starts on a batch it writes itself.
-	 * Without one, a first word with nothing is passed for the next word that
-	 * has something, so any word with something is enough.
-	 */
-	const canStart = $derived(
-		plan !== null && (plan.first !== null || plan.anything || (wants > 0 && streamWrites))
-	);
-	const hasWords = $derived((plan?.items.length ?? 0) > 0);
-	/**
-	 * Only when the button can write and the stream cannot — practice mode. With
-	 * a key the stream fills these gaps itself, and offline neither can.
-	 */
-	const nudgeGenerate = $derived(
-		plan !== null &&
-			hasWords &&
-			mock &&
-			wants > 0 &&
-			(plan.first === null || covered * 2 <= upcoming)
-	);
-
-	const visibleChips = $derived.by(() => {
-		if (showAllChips) return topicChips;
-		const head = topicChips.slice(0, CHIP_PREVIEW);
-		const key = topicInput.trim().toLowerCase();
-		const picked = topicChips.find((chip) => chip.toLowerCase() === key);
-		return picked && !head.includes(picked) ? [...head, picked] : head;
-	});
-
-	interface NoticeAction {
-		href: string;
-		label: string;
+	function online(): boolean {
+		return typeof navigator === 'undefined' || navigator.onLine !== false;
 	}
 
-	const notice = $derived.by((): { body: string; actions: NoticeAction[] } | null => {
-		if (plan === null) return null;
-		if (!hasWords) {
-			return {
-				body: 'No words yet — a lesson practises words you already have.',
-				actions: [
-					{ href: '/converse', label: 'Have a conversation' },
-					{ href: '/chat', label: 'Ask the assistant' }
-				]
-			};
-		}
+	/** A connection, or mock mode, whose batch is local, instant and free. */
+	function canWrite(): boolean {
+		return mock || online();
+	}
 
-		if (learnt === 0) {
-			return {
-				body: 'Practice uses the words you have learnt in Review. Learn a few there first.',
-				actions: [{ href: '/review', label: 'Go to Review' }]
-			};
-		}
+	/**
+	 * The refill being claimed right now. There is only ever one: every caller
+	 * joins it, and {@link advance} waits for it before picking — otherwise a
+	 * quick Continue reads `writing` before the claim after the last answer
+	 * has started its task, finds the head already asked for, and stops the
+	 * stream while the batch for that very word is starting.
+	 */
+	let claiming: Promise<boolean> | null = null;
 
-		const say = (body: string) => ({
-			body: mock ? `${body} In practice mode it's instant and free.` : body,
-			actions: []
+	/** Starts a top-up for the words ahead that want one, or joins the claim in flight; whether it did. */
+	function refill(): Promise<boolean> {
+		claiming ??= claimRefill().finally(() => {
+			claiming = null;
 		});
+		return claiming;
+	}
 
-		if (!canStart) {
-			return say(
-				online || mock
-					? 'Nothing to practise yet.'
-					: "Nothing to practise yet, and you're offline — new challenges are written once you're back."
-			);
+	async function claimRefill(): Promise<boolean> {
+		if (!profile || writing || !canWrite()) return false;
+		const claim = await stream.refill();
+		if (!claim) return false;
+		refills.set(startTask('top-up', { profile, ...claim.scope }).id, claim.words);
+		return true;
+	}
+
+	/**
+	 * A refill settled: time it for the next mark, give a failed or cancelled
+	 * one's words back to the stream, and if the stream was waiting, pick again.
+	 * After a batch that wrote nothing the head is passed rather than asked for
+	 * again on the spot — a batch that keeps failing must not loop — and if
+	 * nothing anywhere is left, the stream stops with the batch's error.
+	 */
+	$effect(() => {
+		for (const record of taskStore.tasks) {
+			if (!refills.has(record.id) || handled.has(record.id)) continue;
+			if (record.status === 'queued' || record.status === 'running') continue;
+			handled.add(record.id);
+			if (record.status === 'done' && record.startedAt && record.finishedAt) {
+				stream.noteBatch(record.finishedAt - record.startedAt);
+			}
+			if (record.status !== 'done') stream.release(refills.get(record.id) ?? []);
+			if (phase !== 'waiting') continue;
+			if (record.status === 'done') void advance();
+			else
+				void advance({
+					pass: true,
+					why: record.error ?? 'Writing more challenges was cancelled.'
+				});
 		}
-		if (nudgeGenerate) {
-			return say(
-				`${uncovered} of those still ${uncovered === 1 ? 'needs' : 'need'} a challenge — a new lesson writes ${wants}.`
-			);
-		}
-		return null;
 	});
 
-	let replannedFor = '';
-	$effect(() => {
-		if (!browser) return;
-		let cancelled = false;
-		loading = true;
-		loadError = '';
+	/* ---------------------------------------------------------------------- */
+	/* Boot                                                                    */
+	/* ---------------------------------------------------------------------- */
 
-		getProfile()
-			.then(async (loaded) => {
-				if (cancelled || !loaded) return;
-				profile = loaded;
-				mock = isMockMode();
-				recentTopics = getRecentTopics();
-				plan = await practiceOverview();
-				if (!cancelled) loading = false;
-			})
-			.catch((cause) => {
-				if (cancelled) return;
-				loadError = cause instanceof Error ? cause.message : 'Could not read your progress.';
-				loading = false;
+	let booted = false;
+
+	$effect(() => {
+		if (booted || !browser) return;
+		booted = true;
+		void boot();
+	});
+
+	/**
+	 * A challenge on the table is the one screen the task tray must stay out of:
+	 * it would sit on the feedback banner. Back the moment play ends, and on
+	 * the way out of this page whatever the phase was.
+	 */
+	$effect(() => {
+		taskStore.setHidden(phase === 'playing');
+		return () => taskStore.setHidden(false);
+	});
+
+	// Leaving without finishing: the answers written so far go out as Review's do.
+	onDestroy(() => {
+		if (unsent) void pendingWrite.then(() => syncRemotes());
+	});
+
+	/** Reads the profile, warms the audio engine, and starts the stream. */
+	async function boot(): Promise<void> {
+		try {
+			const loaded = await getProfile();
+			// The layout sends profile-less visitors to onboarding; nothing to do.
+			if (!loaded) return;
+			profile = loaded;
+			// Fire-and-forget: a lazy chunk nothing waits on. `null` (no romanizer
+			// for this language) and late are the same case to the components.
+			void loadRomanizer(targetTagOf(loaded)).then((loadedRomanizer) => {
+				romanizer = loadedRomanizer;
 			});
+			mock = isMockMode();
+			bootSpeech();
+			await start();
+		} catch (cause) {
+			unavailable = {
+				body: cause instanceof Error ? cause.message : 'Could not start practice.',
+				actions: [],
+				retry: true
+			};
+			phase = 'unavailable';
+		}
+	}
 
-		return () => {
-			cancelled = true;
+	/** A fresh stream: new seed, nothing served or asked, nothing answered. */
+	async function start(): Promise<void> {
+		stream = new PracticeStream();
+		answers = [];
+		newWords = [];
+		endReason = '';
+		unavailable = null;
+		current = null;
+		feedback = null;
+		phase = 'loading' as Phase;
+		cancelWarming();
+		await advance();
+		// The first answer is a while off, and the words ahead may already want a batch.
+		if (phase === 'playing') void refill().catch(() => {});
+	}
+
+	/* ---------------------------------------------------------------------- */
+	/* Audio warm-up                                                           */
+	/* ---------------------------------------------------------------------- */
+
+	/**
+	 * Which warm-up run is current. Every loop captures it before it starts and
+	 * re-checks it between phrases, so {@link cancelWarming} — one increment — is
+	 * the whole of stopping them: stopping, or the screen going away, leaves
+	 * nothing rendering audio for a stream that is over.
+	 */
+	let warmGeneration = 0;
+
+	function cancelWarming(): void {
+		warmGeneration++;
+	}
+
+	onDestroy(cancelWarming);
+
+	/**
+	 * Renders `texts` into the audio caches, **one at a time**.
+	 *
+	 * The sequencing is the entire mechanism, and it is deliberate: the sherpa
+	 * worker synthesizes FIFO, so a warm loop that fired a whole batch of clips
+	 * at once would put them all in front of the one clip the learner just
+	 * asked to hear. Keeping at most one warm in flight means a live `speak`
+	 * waits behind a single synthesis, and `$lib/tts`'s `inflight` map does the
+	 * rest — a real `speak` of a phrase this loop is already rendering joins that
+	 * render instead of queueing a second one. That pair is why there is no
+	 * priority queue here, and why one should not be added.
+	 */
+	async function warmTexts(texts: string[], generation: number): Promise<void> {
+		for (const text of texts) {
+			if (generation !== warmGeneration) return;
+			await warmSpeech(text, targetTag);
+		}
+	}
+
+	/**
+	 * Starts Kokoro's worker and model load the moment the stream begins.
+	 *
+	 * Not a new download decision — the first `speak` fetches exactly the same
+	 * artifacts — just one taken off the critical path: booting lazily means the
+	 * learner pays for it inside the first spoken challenge, which is the one
+	 * place in the session where they are waiting on audio with nothing to read.
+	 */
+	function bootSpeech(): void {
+		if (getTtsEngine() !== 'kokoro' || !sherpaSupports(targetTag)) return;
+		void preloadVoice(targetTag).catch(() => {
+			// A failed preload is not the learner's problem: `speak` falls back.
+		});
+	}
+
+	/* ---------------------------------------------------------------------- */
+	/* Stream flow                                                             */
+	/* ---------------------------------------------------------------------- */
+
+	/** Answered challenges, match rounds included: the running count on the top bar. */
+	const answered = $derived(answers.length);
+
+	/**
+	 * The next pick, once this answer's writes have landed and any refill being
+	 * claimed has started its task. While the most urgent word has nothing, the
+	 * stream waits for a batch written for it — or passes it, `pass`, when none
+	 * can help; `why` is what to say should nothing at all be left.
+	 */
+	async function advance(opts: NextOptions & { why?: string } = {}): Promise<void> {
+		feedback = null;
+		await pendingWrite;
+		// A claim that failed started nothing; the pick goes on without it.
+		await claiming?.catch(() => false);
+		const step = await stream.next({ pass: opts.pass });
+		items = stream.items;
+		if (step.kind === 'blocked') {
+			await blocked(step.asked, opts);
+			return;
+		}
+		phase = 'playing';
+		show(step);
+	}
+
+	/**
+	 * The head has nothing. Wait while a batch is on its way (one that may be
+	 * for it, or must finish before one for it can start), or start one for it
+	 * if it was not asked for yet; when no batch can help — it was asked for
+	 * already, a batch failed, no key, no connection — pass it for the next word
+	 * with something. Only when even that finds nothing does the stream stop.
+	 */
+	async function blocked(asked: boolean, opts: NextOptions & { why?: string }): Promise<void> {
+		if (writing && topUp) {
+			// A batch this stream did not start (an earlier stream's) wakes it too.
+			if (!refills.has(topUp.id)) refills.set(topUp.id, []);
+			phase = 'waiting';
+			return;
+		}
+		if (!opts.pass) {
+			if (!asked && (await refill().catch(() => false))) {
+				phase = 'waiting';
+				return;
+			}
+			await advance({ ...opts, pass: true });
+			return;
+		}
+		await finish(opts.why ?? endReasonFor(asked));
+	}
+
+	/** Why a stream with nothing left for any word cannot go on, in the learner's words. */
+	function endReasonFor(asked: boolean): string {
+		if (!canWrite()) return "You're offline, and everything written so far has been practised.";
+		if (asked) {
+			return 'Nothing new could be written just now. Try again, or come back later.';
+		}
+		return 'Nothing to practise right now. Come back later, or add words.';
+	}
+
+	/** Back into the same stream after it stopped itself: the store may have moved since. */
+	async function retry(): Promise<void> {
+		endReason = '';
+		unavailable = null;
+		stream.resetAsked();
+		phase = 'loading' as Phase;
+		await advance();
+		if (phase === 'playing') void refill().catch(() => {});
+	}
+
+	function show(step: Exclude<StreamStep, { kind: 'blocked' }>): void {
+		const challenge = step.challenge;
+		const at = Date.now();
+		challengeShownAt = at;
+		currentServed = serveAny(challenge, step.kind === 'challenge' ? step.shown : 'plain');
+		currentGraded = undefined;
+		current = challenge;
+		clipGeneration++;
+		clip = undefined;
+		// The words just learnt in Review, used here for the first time.
+		if (challengeInfo(challenge.type).reviews) {
+			const seen = new Set(newWords.map((word) => word.id));
+			const first = items.filter(
+				(item) =>
+					challenge.itemIds.includes(item.id) &&
+					!seen.has(item.id) &&
+					item.cards?.reviewedToday !== undefined &&
+					reviewsOf(item) === 1
+			);
+			if (first.length > 0) newWords = [...newWords, ...first];
+		}
+		// Warm this challenge's own audio while the learner is still reading it.
+		// Fire-and-forget: a failed warm just means the real `speak` synthesizes as
+		// it always did, and sound never blocks play.
+		void warmTexts(currentServed.audio, warmGeneration);
+	}
+
+	function handleAnswer(answer: ChallengeAnswer, responseMs: number): void {
+		const challenge = current;
+		const served = currentServed;
+		if (!challenge || !served || feedback) return;
+		const graded = gradeAny(challenge, served.shown, answer);
+		currentGraded = graded;
+		fileAnswer({
+			answerGiven: graded.logged,
+			verdict: graded.verdict,
+			responseMs,
+			...(graded.closestAccepted ? { closestAccepted: graded.closestAccepted } : {}),
+			...(graded.itemVerdicts ? { itemVerdicts: graded.itemVerdicts } : {}),
+			plugin: graded.feedback
+		});
+	}
+
+	function fileAnswer(event: FiledAnswer): void {
+		const challenge = current;
+		const served = currentServed;
+		if (!challenge || !served || feedback) return;
+
+		// The challenge's own def answers "does this feed SRS?", so the screen
+		// never names a type: a round that does not review carries no item ids.
+		const traits = challengeInfo(challenge.type);
+		const reviewsSrs = traits.reviews;
+
+		answers = [
+			...answers,
+			{
+				challengeId: challenge.id,
+				type: challenge.type,
+				verdict: event.verdict,
+				itemIds: reviewsSrs ? challenge.itemIds : []
+			}
+		];
+		stream.noteAnswered(challenge, event.responseMs);
+		unsent = true;
+
+		// The one instant the answer's reviews and its result share, and that an
+		// overturn names it by.
+		const answeredAt = Date.now();
+		feedback = {
+			challenge,
+			verdict: event.verdict,
+			answerGiven: event.answerGiven,
+			correctAnswer: event.plugin.correctAnswerText,
+			answeredAt,
+			...(event.closestAccepted ? { closestAccepted: event.closestAccepted } : {}),
+			...(event.itemVerdicts ? { itemVerdicts: event.itemVerdicts } : {}),
+			...(challenge.explanation ? { explanation: challenge.explanation } : {}),
+			served,
+			plugin: event.plugin,
+			reviews: traits.reviews,
+			pooled: traits.pooled
 		};
-	});
+		findClip(reviewsSrs ? challenge.itemIds : [], served.audio.at(-1));
 
-	$effect(() => {
-		if (topUp?.status !== 'done' || topUp.id === replannedFor) return;
-		replannedFor = topUp.id;
-		void practiceOverview().then((next) => (plan = next));
-	});
-
-	function generate(): void {
-		if (generating || !profile || !hasWords || wants === 0) return;
-		const topic = topicInput.trim();
-		if (topic) recentTopics = addRecentTopic(topic);
-		startTask('top-up', { profile, ...(topic ? { topic } : {}) });
+		// Fire-and-follow: the banner animates now, the write lands underneath it;
+		// the stream awaits `pendingWrite` before the next pick.
+		pendingWrite = applyResult(challenge, {
+			verdict: event.verdict,
+			answerGiven: event.answerGiven,
+			responseMs: event.responseMs,
+			...(event.itemVerdicts ? { itemVerdicts: event.itemVerdicts } : {}),
+			shown: served.shown,
+			now: answeredAt
+		}).catch(() => {
+			// A failed write must not eat the stream; the answer is already logged.
+		});
+		// While the banner is up: do the words ahead want a batch? One takes a while.
+		void pendingWrite.then(() => refill()).catch(() => {});
 	}
 
-	async function beginSession(): Promise<void> {
-		if (!canStart) return;
-		await goto('/learn/session');
+	/**
+	 * Asks for a cue of one of these words in an imported video; a failure is
+	 * simply no clip. The core answers the best tier of cues, deterministic, and
+	 * the pick among them is ours and random, so the same word is heard in
+	 * different places. `sentence` is the challenge's target-language text as
+	 * served — the last of its audio texts, the completed one where a gapped
+	 * text is spoken too — so a cue that is that very sentence wins.
+	 */
+	function findClip(itemIds: readonly string[], sentence: string | undefined): void {
+		const generation = ++clipGeneration;
+		clip = undefined;
+		const terms = items.filter((item) => itemIds.includes(item.id)).map((item) => item.term);
+		if (terms.length === 0) return;
+		clipsFor(terms, sentence)
+			.then((found) => {
+				if (generation !== clipGeneration || !feedback || found.length === 0) return;
+				clip = found[Math.floor(Math.random() * found.length)];
+			})
+			.catch(() => {});
 	}
+
+	/**
+	 * The learner disputed a `wrong` grade and the explain call agreed with them
+	 * (`overturn: true`). The answer counts as accepted:
+	 *
+	 * - **Banner**: repaints as accepted (`FeedbackBanner`'s `overturned`).
+	 * - **Summary**: the logged answer flips to what it now counts as —
+	 *   `correct`, or `almost` where a gap was almost — so `sessionSummary`
+	 *   recomputes correct/wrong and accuracy on its own.
+	 * - **The difficulty model**: `applyOverturn` logs the answer as
+	 *   overturned, which the difficulty replay reads as that verdict. Chained
+	 *   *after* the original write. No card moves: practice reviews nothing.
+	 */
+	function overturnCurrent(): void {
+		const fb = feedback;
+		if (!fb || fb.overturned || fb.verdict !== 'wrong') return;
+
+		feedback = { ...fb, overturned: true };
+
+		const verdict = overturnedVerdict(fb.itemVerdicts);
+		answers = answers.map((answer) =>
+			answer.challengeId === fb.challenge.id ? { ...answer, verdict } : answer
+		);
+
+		pendingWrite = pendingWrite
+			.then(async () => {
+				await applyOverturn(fb.challenge, {
+					answeredAt: fb.answeredAt,
+					...(fb.itemVerdicts ? { itemVerdicts: fb.itemVerdicts } : {})
+				});
+			})
+			.catch(() => {
+				// A failed write must not eat the session; the banner already repainted.
+			});
+	}
+
+	/**
+	 * "Skip": an answer event like any other, with the verdict a skip
+	 * honestly deserves. `wrong` counts as a miss in the summary, and
+	 * the difficulty model reads it as the miss it is, so
+	 * that challenge type reads harder and the next pick asks less.
+	 */
+	function skipCurrent(): void {
+		const challenge = current;
+		const served = currentServed;
+		if (!challenge || !served || feedback || !challengeInfo(challenge.type).reviews) return;
+		fileAnswer({
+			answerGiven: SKIP_ANSWER,
+			verdict: 'wrong',
+			responseMs: Date.now() - challengeShownAt,
+			plugin: correctFeedback(challenge, served.shown)
+		});
+	}
+
+	/**
+	 * The learner flagged this challenge as broken. It is excluded from every
+	 * future pick, immediately and permanently — but the stream does *not*
+	 * advance: a challenge worth reporting is usually one they still want
+	 * explained. Chained onto `pendingWrite` like every other write, and
+	 * swallowed on failure for the same reason.
+	 */
+	function reportCurrent(): void {
+		const fb = feedback;
+		if (!fb) return;
+		pendingWrite = pendingWrite
+			.then(() => reportChallenge(fb.challenge))
+			.catch(() => {
+				// A failed write must not eat the stream; the banner already said thanks.
+			});
+	}
+
+	async function continueSession(): Promise<void> {
+		// Drop the banner first so it slides out while the write finishes; the
+		// next pick waits for it.
+		feedback = null;
+		await advance();
+	}
+
+	/**
+	 * Stops the stream, cleanly: every answer is already written. `reason` when
+	 * it stopped itself; with nothing answered that is practice unable to start.
+	 */
+	async function finish(reason = ''): Promise<void> {
+		await pendingWrite;
+		// Nothing left to say: the summary screen is silent, so any phrase still
+		// queued for synthesis is work nobody asked for.
+		cancelWarming();
+		current = null;
+		feedback = null;
+		endReason = reason;
+
+		if (answers.length === 0) {
+			unavailable = unavailableFor(stream.items, reason, canWrite());
+			phase = 'unavailable';
+			return;
+		}
+
+		// The streak is derived, not bookkept: `pendingWrite` is settled above, so
+		// this stream's own results are already in the log being folded.
+		endStreak = streakFrom((await getDailyActivity()).map((entry) => entry.day));
+		phase = 'summary';
+		// The summary is a moment nobody is waiting on: send the stream's writes.
+		unsent = false;
+		void syncRemotes();
+	}
+
+	/* ---------------------------------------------------------------------- */
+	/* Summary figures                                                         */
+	/* ---------------------------------------------------------------------- */
+
+	const summary = $derived(sessionSummary(answers));
+	const accuracyPct = $derived(Math.round(summary.accuracy * 100));
+
+	const strengthened = $derived.by(() => {
+		const fresh = new Set(newWords.map((i) => i.id));
+		const seen = new Set<string>();
+		for (const answer of answers) {
+			for (const id of answer.itemIds) if (!fresh.has(id)) seen.add(id);
+		}
+		return seen.size;
+	});
+
+	/**
+	 * First-time words the learner actually reached. No fallback to the planned
+	 * set: `newWords` now names every never-reviewed word the *plan* touched, so
+	 * listing unmet ones on an early quit would claim words they never saw.
+	 */
+	const learnedWords = $derived.by(() => {
+		const practised = new Set(answers.flatMap((a) => a.itemIds));
+		return newWords.filter((word) => practised.has(word.id));
+	});
+
+	const confetti = $derived.by(() => {
+		if (phase !== 'summary') return [];
+		const colors = ['var(--primary)', 'var(--accent)', 'var(--amber)', 'var(--warn)'];
+		return Array.from({ length: 36 }, (_, i) => ({
+			id: i,
+			left: Math.round(Math.random() * 100),
+			delay: Math.round(Math.random() * 1600),
+			duration: 2200 + Math.round(Math.random() * 1800),
+			size: 6 + Math.round(Math.random() * 7),
+			color: colors[i % colors.length],
+			round: i % 3 === 0
+		}));
+	});
+
+	/**
+	 * The vocabulary the romanizer groups its tokens around, so a word the
+	 * learner is studying comes back as one token keyed by its own term and can
+	 * hide its reading on its own schedule.
+	 */
+	const vocabTerms = $derived(items.map((item) => item.term));
+
+	/**
+	 * The tokenizer handed to every challenge component, pre-bound to that
+	 * vocabulary — or `null`, which is the signal to keep rendering the stored
+	 * romanization strings.
+	 */
+	const tokenize = $derived.by(() => {
+		// Captured by value, so the closure cannot outlive the check that made it.
+		const ready = romanizer;
+		return ready ? (text: string) => ready.tokenize(text, vocabTerms) : null;
+	});
+
+	const targetLanguage = $derived(profile?.targetLanguage ?? '');
+	const nativeLanguage = $derived(profile?.nativeLanguage ?? '');
+	const targetTag = $derived(targetTagOf(profile));
+
+	/** Read once — the toggle lives in Settings, not mid-session. */
+	const romanizationMode = getRomanizationMode();
+	/**
+	 * The summary's new-word list. A word the learner has just been drilled on
+	 * for the first time is by definition not one they own yet, so adaptive mode
+	 * has nothing to fade out here — only an explicit Off hides these readings.
+	 */
+	const showNewWordReadings = romanizationMode !== 'off';
 </script>
 
 <svelte:head>
 	<title>Sapling · Practice</title>
 </svelte:head>
 
-<main class="shell shell-broad">
-	{#if loading}
-		<div class="loading"><Spinner /></div>
-	{:else}
-		<header class="practice-head ll-rise">
-			<p class="eyebrow">Tend what is growing</p>
-			<h1>Practice</h1>
-			<p>Use the words you have learnt in Review, or prepare fresh challenges for later.</p>
-		</header>
-
-		<div class="practice-grid">
-			<section class="card ready-card ll-rise" style="animation-delay: 70ms">
-				<p class="card-kicker">Practice</p>
-				<h2>
-					{#if canStart}
-						Practice is ready
-					{:else}
-						Prepare to practise
-					{/if}
-				</h2>
-				<hr class="stitch" />
-
-				{#if loadError}
-					<p class="error-message" role="alert">{loadError}</p>
-				{:else}
-					<div class="ledger">
-						<div class="figure">
-							<span class="fig-num" class:pending={covered < upcoming}>
-								{covered}<span class="fig-of">/{upcoming}</span>
-							</span>
-							<span class="fig-label">
-								{todayFigure ? "Today's" : 'Next'} word{upcoming === 1 ? '' : 's'} with fresh challenges
-							</span>
-						</div>
-						<div class="figure">
-							<span class="fig-num">{learnt}</span>
-							<span class="fig-label">Word{learnt === 1 ? '' : 's'} learnt</span>
-						</div>
+<main class="shell">
+	<!--
+	  Leaving while a top-up is generating is safe and needs no guard: the task
+	  runner owns the job, its status and its cancel (see `.claude/rules/tasks.md`),
+	  the pool is written when it lands, and the tray follows the learner to
+	  whatever page they went to.
+	-->
+	{#if phase === 'loading'}
+		<div class="centered"><Spinner /></div>
+	{:else if phase === 'waiting'}
+		<!--
+		  Nothing to serve right now and a batch is on its way. The tray says what it
+		  is doing; this says what the learner is waiting for.
+		-->
+		<div class="centered" in:fade={{ duration: motionMs(200) }}>
+			<Spinner />
+			<p class="lead">Writing more challenges for you…</p>
+			{#if answered > 0}
+				<button type="button" class="btn btn-ghost" onclick={() => void finish()}>Finish</button>
+			{/if}
+		</div>
+	{:else if phase === 'unavailable'}
+		<div class="summary" in:fade={{ duration: motionMs(200) }}>
+			<section class="card summary-card">
+				<h1>Nothing to practise</h1>
+				<p class="lead">{unavailable?.body}</p>
+				{#if unavailable && unavailable.actions.length > 0}
+					<div class="actions">
+						{#each unavailable.actions as action (action.href)}
+							<a class="btn btn-primary" href={action.href}>{action.label}</a>
+						{/each}
 					</div>
 				{/if}
-
-				<button
-					type="button"
-					class="btn btn-primary btn-block start-btn"
-					disabled={!canStart}
-					onclick={() => void beginSession()}
-				>
-					Start practising
-				</button>
-
-				{#if notice}
-					<div class="nudge">
-						<p>{notice.body}</p>
-						{#if notice.actions.length > 0}
-							<div class="nudge-acts">
-								{#each notice.actions as action (action.href)}
-									<a class="btn btn-ghost nudge-btn" href={action.href}>{action.label}</a>
-								{/each}
-							</div>
-						{/if}
-					</div>
-				{/if}
-			</section>
-
-			<section
-				class="card lesson-card ll-rise"
-				class:urged={nudgeGenerate}
-				style="animation-delay: 140ms"
-			>
-				<div class="lesson-heading">
-					<span class="lesson-mark" aria-hidden="true">
-						<svg class="ico" viewBox="0 0 24 24">
-							<path d="M5 6.2h14v11.6H5z" />
-							<path d="M8.2 9.3h7.6M8.2 12.2h5.4" />
-							<path d="m15.7 15.1 1 1 2.1-2.3" />
-						</svg>
-					</span>
-					<div>
-						<p class="card-kicker">{mock ? 'Fresh material' : 'Optional'}</p>
-						<h2>{mock ? 'Write a new lesson' : 'Write ahead or on a topic'}</h2>
-					</div>
-					{#if generating}<span class="generation-state">Generating…</span>{/if}
-				</div>
-				<p class="lesson-copy">
-					{#if mock}
-						Create challenges from words already in your garden. Add a topic if you want a
-						particular setting.
-					{:else}
-						Practice writes new challenges by itself as you go. Write some now to set them in a
-						particular topic, or to have them ready before you go offline.
-					{/if}
-				</p>
-
-				<label class="field topic-field">
-					<span class="label">Topic <span class="optional">optional</span></span>
-					<input
-						class="input"
-						type="text"
-						bind:value={topicInput}
-						placeholder="e.g. checking into a hotel"
-						autocomplete="off"
-						onkeydown={(event) => {
-							if (event.key === 'Enter') {
-								event.preventDefault();
-								generate();
-							}
-						}}
-					/>
-				</label>
-
-				<div class="chip-row">
-					{#each visibleChips as chip (chip)}
-						<button
-							type="button"
-							class="chip"
-							class:selected={topicInput.trim().toLowerCase() === chip.toLowerCase()}
-							onclick={() => (topicInput = chip)}
-						>
-							{chip}
-						</button>
-					{/each}
-					{#if !showAllChips && topicChips.length > CHIP_PREVIEW}
-						<button type="button" class="chip chip-more" onclick={() => (showAllChips = true)}>
-							+{topicChips.length - CHIP_PREVIEW} more
-						</button>
-					{/if}
-				</div>
-
-				{#if recentTopics.length > 0}
-					<div class="recent">
-						<p class="recent-label">Recent</p>
-						<div class="chip-row">
-							{#each recentTopics as recent (recent)}
-								<button type="button" class="chip" onclick={() => (topicInput = recent)}>
-									{recent}
-								</button>
-							{/each}
-						</div>
-					</div>
-				{/if}
-
-				<button
-					type="button"
-					class="btn btn-block generate-btn"
-					disabled={generating || !hasWords || wants === 0}
-					onclick={generate}
-				>
-					{#if generating}
-						Generating…
-					{:else if !hasWords}
-						Add words before writing a lesson
-					{:else if wants === 0}
-						Everything is covered
-					{:else}
-						Write {wants} new challenge{wants === 1 ? '' : 's'}
-					{/if}
-				</button>
-
-				{#if genSummary}<p class="gen-summary">{genSummary}</p>{/if}
-				{#if genError}
-					<div class="gen-error">
-						<p class="error-message" role="alert">{genError}</p>
-						<button type="button" class="btn btn-ghost retry-btn" onclick={generate}
-							>Try again</button
-						>
-					</div>
+				{#if unavailable?.retry}
+					<button
+						type="button"
+						class="btn btn-primary btn-block end-btn"
+						onclick={() => void retry()}
+					>
+						Try again
+					</button>
 				{/if}
 			</section>
 		</div>
+	{:else if phase === 'summary'}
+		<div class="summary" in:scale={{ duration: motionMs(320), start: 0.94 }}>
+			<div class="confetti" aria-hidden="true">
+				{#each confetti as piece (piece.id)}
+					<span
+						class="piece"
+						class:round={piece.round}
+						style="left:{piece.left}%; width:{piece.size}px; height:{piece.size *
+							1.6}px; background:{piece.color}; animation-delay:{piece.delay}ms; animation-duration:{piece.duration}ms;"
+					></span>
+				{/each}
+			</div>
+
+			<div class="card summary-card">
+				<!-- The brand glyph, pressed into the page: a sprout in a specimen
+					     frame. Two leaves for a session that went well, one for a session
+					     that is still growing — the same distinction the two emoji drew,
+					     said in the app's own hand. -->
+				<p class="summary-mark" aria-hidden="true">
+					<span class="medal" class:thriving={accuracyPct >= 80}>
+						<svg class="ico sprout" viewBox="0 0 24 24">
+							<path d="M12 21v-8.6" />
+							{#if accuracyPct >= 80}
+								<path d="M12 16.2c-3.3 0-5.2-1.9-5.2-5.2 3.3 0 5.2 1.9 5.2 5.2Z" />
+							{/if}
+							<path d="M12 12.6c0-3.8 2-5.8 5.6-5.8 0 3.8-2 5.8-5.6 5.8Z" />
+						</svg>
+					</span>
+				</p>
+				<h1>Practice done</h1>
+				{#if endReason}<p class="lead end-reason">{endReason}</p>{/if}
+
+				<div class="score-hero">
+					<span class="score-number">{summary.correct + summary.almost}/{summary.answered}</span>
+					<span class="score-label">correct</span>
+				</div>
+
+				<hr class="stitch" />
+
+				<div class="stat-grid">
+					<div class="stat">
+						<span class="stat-value">{accuracyPct}%</span>
+						<span class="stat-label">Accuracy</span>
+					</div>
+					<div class="stat">
+						<span class="stat-value">{strengthened}</span>
+						<span class="stat-label">Words strengthened</span>
+					</div>
+					<div class="stat">
+						<span class="stat-value streak-value">
+							<svg class="ico sprout" viewBox="0 0 24 24" aria-hidden="true">
+								<path d="M12 21v-8.6" />
+								<path d="M12 16.2c-3.3 0-5.2-1.9-5.2-5.2 3.3 0 5.2 1.9 5.2 5.2Z" />
+								<path d="M12 12.6c0-3.8 2-5.8 5.6-5.8 0 3.8-2 5.8-5.6 5.8Z" />
+							</svg>
+							{endStreak}
+						</span>
+						<span class="stat-label">Day streak</span>
+					</div>
+				</div>
+
+				{#if learnedWords.length > 0}
+					<section class="new-words">
+						<h2>New words</h2>
+						<hr class="stitch" />
+						<ul>
+							{#each learnedWords as word (word.id)}
+								<li>
+									<div class="word-text">
+										<span class="term-row">
+											<span class="term">{word.term}</span>
+											<SpeakButton text={word.term} lang={targetTag} size="sm" />
+										</span>
+										{#if showNewWordReadings && word.romanization}
+											<span class="rom">{word.romanization}</span>
+										{/if}
+									</div>
+									<span class="meaning">{word.meaning}</span>
+								</li>
+							{/each}
+						</ul>
+					</section>
+				{/if}
+
+				<!-- Stopped by itself, the same stream goes on; finished, a fresh one starts. -->
+				{#if endReason}
+					<button
+						type="button"
+						class="btn btn-primary btn-block end-btn"
+						onclick={() => void retry()}
+					>
+						Try again
+					</button>
+				{:else}
+					<button
+						type="button"
+						class="btn btn-primary btn-block end-btn"
+						onclick={() => void start()}
+					>
+						Practise more
+					</button>
+				{/if}
+			</div>
+		</div>
+	{:else}
+		<!--
+		  Header, the mock banner and the stage travel together as one column —
+		  see `.session` below, which is what a wide/tall viewport caps and
+		  centres without touching the fixed-position banner or overlay that
+		  follow it.
+		-->
+		<div class="session">
+			<header class="topbar">
+				<!-- No length to fill: the stream runs until the learner stops, so the bar
+				     counts what has been done rather than what is left. -->
+				<p class="answered" aria-live="polite">
+					{answered}
+					<span class="answered-label">answered</span>
+				</p>
+
+				{#if answered > 0}
+					<button type="button" class="btn btn-ghost finish-btn" onclick={() => void finish()}>
+						Finish
+					</button>
+				{/if}
+			</header>
+
+			{#if mock}
+				<p class="mock-banner">
+					Practice mode — add your OpenRouter key in <a href="/settings">Settings</a> for personalized
+					content.
+				</p>
+			{/if}
+
+			<section class="stage" class:with-banner={feedback !== null}>
+				{#if current}
+					{#key current.id}
+						<!--
+						  The app's one entrance beat, borrowed for the challenge swap: the
+						  same 9px lift `.ll-rise` plays on the home cards, so a new challenge
+						  settles onto the page rather than sliding in from the side.
+						  `motionMs` collapses it to an instant cut under
+						  `prefers-reduced-motion`.
+
+						  Deliberately an `in:` on its own. An `out:` here keeps the leaving
+						  challenge mounted *alongside* the arriving one for the length of its
+						  transition, and the stage then has to find room for both — which is
+						  what the swap used to flicker: two `width: 100%` children in one
+						  flex row, each shrunk to half the stage, every line rewrapped, then
+						  snapped back. The single-cell grid below makes that impossible now;
+						  one transition keeps it that way. There is no delay either — a delay
+						  only ever existed to let an outgoing element get out of the way.
+						-->
+						<div class="challenge" in:fly={{ y: 9, duration: motionMs(320) }}>
+							<ChallengeHost
+								challenge={current}
+								served={currentServed!}
+								graded={currentGraded}
+								onanswer={handleAnswer}
+								{targetLanguage}
+								{nativeLanguage}
+								targetLanguageTag={targetTag}
+								{tokenize}
+							/>
+
+							{#if challengeInfo(current.type).reviews && !feedback}
+								<button type="button" class="btn btn-ghost skip-btn" onclick={skipCurrent}>
+									Skip
+								</button>
+							{/if}
+						</div>
+					{/key}
+				{:else}
+					<div class="centered"><Spinner /></div>
+				{/if}
+			</section>
+		</div>
+
+		{#if feedback}
+			<FeedbackBanner
+				challenge={feedback.challenge}
+				verdict={feedback.verdict}
+				answerGiven={feedback.answerGiven}
+				correctAnswer={feedback.correctAnswer}
+				closestAccepted={feedback.closestAccepted}
+				itemVerdicts={feedback.itemVerdicts}
+				explanation={feedback.explanation}
+				served={feedback.served}
+				plugin={feedback.plugin}
+				reviews={feedback.reviews}
+				pooled={feedback.pooled}
+				skipped={feedback.answerGiven === SKIP_ANSWER}
+				{nativeLanguage}
+				{targetLanguage}
+				targetLanguageTag={targetTag}
+				last={false}
+				overturned={feedback.overturned ?? false}
+				{clip}
+				oncontinue={() => void continueSession()}
+				onoverturn={overturnCurrent}
+				onreport={reportCurrent}
+			/>
+		{/if}
 	{/if}
 </main>
 
 <style>
+	/*
+	  Width and the side gutter are the global `.shell`'s. What stays here is
+	  vertical: the viewport less the app nav — the bottom tab bar the layout
+	  reserves on a phone, the sticky top bar from 48rem (the numbers chat uses)
+	  — as a flex column, so `.check`'s `margin-top: auto` pins the submit
+	  button just above the tab bar rather than under it.
+	*/
 	.shell {
+		position: relative;
 		display: flex;
-		min-height: calc(100dvh - 4rem);
 		flex-direction: column;
-		gap: clamp(1.5rem, 4vw, 2.5rem);
-		padding-block: 2.25rem 4rem;
+		gap: 1rem;
+		min-height: calc(100dvh - 4.6rem - env(safe-area-inset-bottom));
+		padding-block: 1rem 2rem;
 	}
 
-	.loading {
-		display: grid;
-		place-items: center;
-		min-height: 60dvh;
+	@media (min-width: 48rem) {
+		.shell {
+			min-height: calc(100dvh - 3.55rem);
+		}
 	}
 
-	.practice-head {
-		max-width: 38rem;
+	@media (min-width: 72rem) {
+		/*
+		  72rem is "broad" — a real desk, with height to spare as well as
+		  width. `.session` below stops filling the viewport and centring the
+		  leftover space here is what turns a challenge that used to stretch
+		  the length of the window into a card sitting in the middle of it.
+		  Harmless on the other phases: their one child is already `flex: 1`
+		  and leaves no leftover space to centre.
+		*/
+		.shell {
+			justify-content: center;
+		}
 	}
 
-	.eyebrow,
-	.card-kicker {
-		margin: 0 0 0.2rem;
-		color: color-mix(in srgb, var(--accent) 65%, var(--text-muted));
-		font-size: 0.7rem;
-		font-weight: 750;
-		letter-spacing: 0.12em;
-		text-transform: uppercase;
-	}
-
-	.practice-head h1 {
-		margin: 0;
-		font-size: clamp(2.2rem, 8vw, 3.4rem);
-		line-height: 1;
-	}
-
-	.practice-head > p:last-child {
-		margin: 0.75rem 0 0;
-		color: var(--text-muted);
-		font-size: 1.02rem;
-		line-height: 1.55;
-	}
-
-	.practice-grid {
-		display: grid;
-		gap: var(--gap);
-		align-items: start;
-	}
-
-	.ready-card,
-	.lesson-card {
-		max-width: none;
-	}
-
-	.ready-card h2,
-	.lesson-card h2 {
-		margin: 0;
-		font-size: clamp(1.45rem, 6vw, 1.9rem);
-	}
-
-	.ready-card h2 + .stitch {
-		margin: 0.9rem 0 1.3rem;
-	}
-
-	.ledger {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-	}
-
-	.figure {
+	.centered {
 		display: flex;
-		min-width: 0;
 		flex-direction: column;
-		gap: 0.3rem;
-		padding-right: 0.9rem;
-	}
-
-	.figure + .figure {
-		padding-right: 0;
-		padding-left: 1.1rem;
-		border-left: 1px solid var(--border);
-	}
-
-	.fig-num {
-		font-family: var(--font-display);
-		font-size: clamp(2.1rem, 9.5vw, 2.7rem);
-		font-weight: 800;
-		font-variant-numeric: tabular-nums;
-		letter-spacing: -0.025em;
-		line-height: 1;
-	}
-
-	.fig-num.pending {
-		color: var(--accent);
-	}
-
-	.fig-of {
-		color: var(--text-muted);
-		font-size: 0.55em;
-		font-weight: 700;
-	}
-
-	.fig-label {
-		color: var(--text-muted);
-		font-size: 0.66rem;
-		font-weight: 700;
-		letter-spacing: 0.1em;
-		text-transform: uppercase;
-		text-wrap: balance;
-	}
-
-	.start-btn {
-		margin-top: 1.35rem;
-		padding: 1.05rem 1.5rem;
-		font-size: 1.05rem;
-	}
-
-	.nudge {
-		margin-top: 1.15rem;
-		padding: 0.6rem 0.85rem;
-		border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-		border-radius: var(--radius-sm);
-		background: var(--accent-soft);
-		font-size: 0.85rem;
-	}
-
-	.nudge p {
-		margin: 0;
-	}
-
-	.nudge-acts {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.5rem;
-		margin-top: 0.7rem;
-	}
-
-	.nudge-btn {
-		padding: 0.42rem 0.8rem;
-		background: var(--surface);
-		font-size: 0.82rem;
-	}
-
-	.lesson-card {
-		transition:
-			border-color 0.18s ease,
-			background 0.18s ease;
-	}
-
-	.lesson-card.urged {
-		border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
-		background: linear-gradient(
-			155deg,
-			color-mix(in srgb, var(--accent-soft) 58%, var(--surface)),
-			var(--surface) 48%
-		);
-	}
-
-	.lesson-heading {
-		display: flex;
 		align-items: center;
+		justify-content: center;
 		gap: 0.75rem;
+		flex: 1;
+		min-height: 60dvh;
+		text-align: center;
 	}
 
-	.lesson-mark {
-		display: grid;
-		place-items: center;
-		width: 2.65rem;
-		height: 2.65rem;
-		flex: 0 0 auto;
-		border-radius: var(--radius);
-		background: var(--primary-soft);
-		color: var(--primary-strong);
-	}
-
+	/* One hand for every icon on this screen, matching the dashboard: 24-unit
+	   box, hairline stroke, round joins. Set here rather than per-<svg> so the
+	   weight can never drift between the summary's sprouts. */
 	.ico {
 		width: 1.2rem;
 		height: 1.2rem;
+		flex: 0 0 auto;
 		fill: none;
 		stroke: currentColor;
 		stroke-width: 1.6;
@@ -529,125 +1063,441 @@
 		stroke-linejoin: round;
 	}
 
-	.generation-state {
-		margin-left: auto;
-		color: var(--primary-strong);
-		font-size: 0.78rem;
-		font-weight: 700;
-	}
+	/* Session column --------------------------------------------------------- */
 
-	.lesson-copy {
-		margin: 1rem 0 1.2rem;
-		color: var(--text-muted);
-		line-height: 1.45;
-	}
-
-	.topic-field {
-		display: grid;
-		gap: 0.4rem;
-		margin-bottom: 0.8rem;
-	}
-
-	.optional {
-		margin-left: 0.3rem;
-		color: var(--text-muted);
-		font-weight: 500;
-		text-transform: none;
-	}
-
-	.chip-row {
+	/*
+	  Header, the mock banner and the stage, kept in one flex column so a wide
+	  viewport can cap and centre this group (see the `min-width: 72rem` rule
+	  below) without touching the other phases, which already centre their
+	  own single child. `min-height: 0` is what lets `.stage`
+	  shrink inside it instead of a flex item's default `auto` blowing past a
+	  short viewport.
+	*/
+	.session {
 		display: flex;
-		flex-wrap: wrap;
-		gap: 0.45rem;
+		flex-direction: column;
+		gap: 1rem;
+		width: 100%;
+		flex: 1;
+		min-height: 0;
 	}
 
-	.chip {
-		padding: 0.34rem 0.75rem;
-		border: 1px solid var(--border-strong);
-		border-radius: 999px;
-		background: var(--surface);
-		color: var(--text-muted);
-		font: inherit;
-		font-size: 0.83rem;
-		cursor: pointer;
+	@media (min-width: 72rem) {
+		/*
+		  `.check`'s `margin-top: auto` only needs *some* stretched ancestor to
+		  pin itself against — it does not need that ancestor to be the full
+		  viewport. Letting `.session` size to its own content instead of
+		  filling the screen is the other half of the `.shell` rule above: the
+		  challenge card is now exactly as tall as it needs to be, centred in
+		  whatever room is left.
+		*/
+		.session {
+			flex: none;
+		}
 	}
 
-	.chip:hover,
-	.chip.selected {
-		border-color: var(--accent);
-		background: var(--accent-soft);
+	/* Top bar -------------------------------------------------------------- */
+
+	/* As tall with Finish as without it, so nothing jumps on the first answer. */
+	.topbar {
+		position: relative;
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		min-height: 2.25rem;
+	}
+
+	/*
+	  A running count, set like a ledger figure: the stream has no length to
+	  fill, so the top bar says what has been done.
+	*/
+	.answered {
+		flex: 1;
+		margin: 0;
+		font-size: 1.05rem;
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
 		color: var(--text);
 	}
 
-	.chip:focus-visible {
-		outline: none;
-		box-shadow: var(--ring);
-	}
-
-	.chip.selected {
-		font-weight: 700;
-	}
-
-	.chip-more {
-		border-style: dashed;
-	}
-
-	.recent {
-		margin-top: 0.9rem;
-	}
-
-	.recent-label {
-		margin: 0 0 0.45rem;
+	.answered-label {
+		margin-left: 0.3rem;
+		font-size: 0.8rem;
+		font-weight: 500;
 		color: var(--text-muted);
+	}
+
+	.end-reason {
+		text-wrap: balance;
+	}
+
+	.finish-btn {
+		padding: 0.4rem 0.85rem;
+		font-size: 0.85rem;
+	}
+
+	/* Mock banner ---------------------------------------------------------- */
+
+	.mock-banner {
+		margin: 0;
+		padding: 0.5rem 0.75rem;
+		border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+		border-radius: var(--radius-sm);
+		background: var(--accent-soft);
+		color: var(--text);
+		font-size: 0.82rem;
+		font-weight: 500;
+		text-align: center;
+		text-wrap: balance;
+	}
+
+	/* Stage ---------------------------------------------------------------- */
+
+	/*
+	  A single-cell grid, not a flex row.
+
+	  Whatever the stage is showing goes in the one cell, so two challenges can
+	  never end up dividing the width between them mid-swap — the failure the
+	  old flex row had, and the reason a swap flickered. The row is `1fr` rather
+	  than `auto` on purpose: it has to fill the stage's height, because that is
+	  what `.check`'s `margin-top: auto` pins the submit button to. Its automatic
+	  minimum still lets a tall challenge push past it rather than clip.
+	*/
+	.stage {
+		position: relative;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: 1fr;
+		flex: 1;
+		min-height: 0;
+		padding-bottom: 1rem;
+		/* The banner arriving and leaving changes this by 14rem; glide it, or
+		   the challenge's last row jerks that far at exactly the moment the
+		   next one is arriving. Paired with the banner's own 260ms fly. */
+		transition: padding-bottom 0.24s cubic-bezier(0.2, 0.7, 0.3, 1);
+	}
+
+	.stage > .challenge,
+	.stage > .centered {
+		grid-area: 1 / 1;
+		min-width: 0;
+	}
+
+	/* Keep the last row of the challenge clear of the feedback banner. */
+	.stage.with-banner {
+		padding-bottom: 15rem;
+	}
+
+	.challenge {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+	}
+
+	/* Deliberately quiet: an escape hatch, not an invitation. */
+	.skip-btn {
+		align-self: center;
+		margin-top: 1rem;
+		padding: 0.5rem 0.9rem;
+		font-size: 0.8rem;
+		font-weight: 500;
+		opacity: 0.7;
+	}
+
+	.skip-btn:hover {
+		opacity: 1;
+	}
+
+	/* Summary -------------------------------------------------------------- */
+
+	.summary {
+		position: relative;
+		display: flex;
+		flex: 1;
+		align-items: center;
+		justify-content: center;
+	}
+
+	/* The end of the session is the app's brand moment, so the card is set with
+	   a little more air and a faint leaf wash rising from the top — the same
+	   gradient the dashboard's start card wears, turned the other way up. */
+	.summary-card {
+		position: relative;
+		z-index: 1;
+		text-align: center;
+		background:
+			linear-gradient(
+				170deg,
+				color-mix(in srgb, var(--primary-soft) 65%, var(--surface)),
+				var(--surface) 55%
+			),
+			var(--surface);
+	}
+
+	.summary-card h1 {
+		margin: 0;
+		font-size: clamp(1.7rem, 7.5vw, 2.1rem);
+	}
+
+	/* A pressed specimen label: the sprout mounted on tinted paper inside a
+	   stitched frame, exactly as onboarding mounts its step marks. */
+	.summary-mark {
+		margin: 0 0 0.9rem;
+		line-height: 1;
+	}
+
+	.medal {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 3.4rem;
+		height: 3.4rem;
+		border: 1px dashed var(--border-strong);
+		border-radius: var(--radius);
+		background: color-mix(in srgb, var(--primary-soft) 65%, transparent);
+		color: var(--primary-strong);
+		animation: ll-pop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+	}
+
+	.medal .ico {
+		width: 2rem;
+		height: 2rem;
+		stroke-width: 1.4;
+	}
+
+	/* A clean run earns the second leaf and a terracotta frame. */
+	.medal.thriving {
+		border-style: solid;
+		border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+	}
+
+	.lead {
+		color: var(--text-muted);
+		text-wrap: balance;
+	}
+
+	/* The figure the whole screen is built around. */
+	.score-hero {
+		display: flex;
+		align-items: baseline;
+		justify-content: center;
+		gap: 0.35rem;
+		margin: 0.85rem 0 0;
+		color: var(--primary-strong);
+	}
+
+	.score-number {
+		font-family: var(--font-display);
+		font-size: 3.2rem;
+		font-weight: 700;
+		font-variation-settings:
+			'SOFT' 32,
+			'WONK' 1;
+		font-variant-numeric: tabular-nums;
+		letter-spacing: -0.025em;
+		line-height: 1;
+	}
+
+	.score-label {
+		font-size: 1rem;
+		font-weight: 700;
+		letter-spacing: 0.1em;
+		text-transform: uppercase;
+	}
+
+	.score-hero + .stitch {
+		margin: 1.25rem 0 1.1rem;
+	}
+
+	/*
+	  Three ruled columns rather than three cards: hairline dividers between
+	  them, nothing boxed. A page of figures reads as a page, not as tiles.
+	*/
+	.stat-grid {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+
+	.stat {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.25rem;
+		padding: 0.1rem 0.35rem;
+	}
+
+	.stat + .stat {
+		border-left: 1px solid var(--border);
+	}
+
+	.stat-value {
+		font-family: var(--font-display);
+		font-size: 1.35rem;
+		font-weight: 700;
+		font-variation-settings: 'SOFT' 26;
+		font-variant-numeric: tabular-nums;
+		line-height: 1.15;
+	}
+
+	.streak-value {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
+	}
+
+	.streak-value .ico {
+		width: 1.05rem;
+		height: 1.05rem;
+		color: var(--primary);
+	}
+
+	.stat-label {
+		font-size: 0.68rem;
+		font-weight: 700;
+		letter-spacing: 0.09em;
+		text-transform: uppercase;
+		color: var(--text-muted);
+		text-wrap: balance;
+	}
+
+	.new-words {
+		margin-top: 1.6rem;
+		text-align: left;
+	}
+
+	.new-words h2 {
+		margin: 0;
+		font-family: var(--font);
 		font-size: 0.7rem;
 		font-weight: 700;
 		letter-spacing: 0.11em;
 		text-transform: uppercase;
+		color: color-mix(in srgb, var(--accent) 65%, var(--text-muted));
 	}
 
-	.generate-btn {
-		margin-top: 1.15rem;
-		border-color: var(--border-strong);
+	.new-words h2 + .stitch {
+		margin: 0.4rem 0 0.2rem;
 	}
 
-	.gen-summary {
-		margin: 0.7rem 0 0;
-		color: var(--text-muted);
-		font-size: 0.88rem;
-	}
-
-	.gen-error {
+	/* A ruled ledger, matching the dashboard's word list: a page of entries,
+	   not a stack of chips. */
+	.new-words ul {
 		display: flex;
-		align-items: flex-start;
 		flex-direction: column;
-		gap: 0.7rem;
-		margin-top: 0.9rem;
-	}
-
-	.error-message {
 		margin: 0;
-		padding: 0.6rem 0.8rem;
-		border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
-		border-radius: var(--radius-sm);
-		background: color-mix(in srgb, var(--danger) 12%, transparent);
-		color: var(--danger);
-		font-size: 0.88rem;
+		padding: 0;
+		list-style: none;
+	}
+
+	.new-words li {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 0.75rem;
+		padding: 0.55rem 0;
+	}
+
+	.new-words li + li {
+		border-top: 1px solid var(--border);
+	}
+
+	.new-words .word-text {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+
+	.new-words .term-row {
+		display: flex;
+		align-items: center;
+		gap: 0.15rem;
+		min-width: 0;
+	}
+
+	/* The specimen itself, in the display face — the one target-language
+	   moment left on the summary. */
+	.new-words .term {
+		font-family: var(--font-display);
+		font-size: 1.05rem;
 		font-weight: 700;
+		font-variation-settings: 'SOFT' 26;
+		overflow-wrap: anywhere;
 	}
 
-	.retry-btn {
-		padding: 0.5rem 0.85rem;
+	.new-words .word-text :global(.rom) {
+		overflow-wrap: anywhere;
 	}
 
-	@media (min-width: 48rem) {
-		.practice-grid {
-			grid-template-columns: minmax(0, 5fr) minmax(0, 4fr);
-		}
+	.new-words .meaning {
+		color: var(--text-muted);
+		font-size: 0.9rem;
+		text-align: right;
+		overflow-wrap: anywhere;
+	}
+
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 0.5rem;
+		margin-top: 1.25rem;
+	}
+
+	.end-btn {
+		margin-top: 1.75rem;
+		font-size: 1rem;
+		padding: 0.95rem 1.4rem;
+	}
+
+	/* Confetti ------------------------------------------------------------- */
+
+	.confetti {
+		position: fixed;
+		inset: 0;
+		overflow: hidden;
+		pointer-events: none;
+		z-index: 0;
+	}
+
+	.piece {
+		position: absolute;
+		top: -10vh;
+		border-radius: 2px;
+		animation-name: ll-confetti-fall;
+		animation-timing-function: linear;
+		animation-fill-mode: both;
+	}
+
+	.piece.round {
+		border-radius: 999px;
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.lesson-card {
+		.confetti {
+			display: none;
+		}
+
+		.medal {
+			animation: none;
+		}
+
+		.stage {
 			transition: none;
+		}
+	}
+
+	@media (max-width: 480px) {
+		.stat-value {
+			font-size: 1.15rem;
+		}
+
+		.stat-label {
+			font-size: 0.62rem;
+			letter-spacing: 0.06em;
+		}
+
+		.score-number {
+			font-size: 2.6rem;
 		}
 	}
 </style>

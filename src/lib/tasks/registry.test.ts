@@ -16,7 +16,7 @@ const profile: Profile = {
 
 /** One well-formed input per kind, so every `title` can be called. */
 const FAKE_INPUTS: { [K in TaskKind]: TaskInput<K> } = {
-	'top-up': { profile, topic: 'at the market' },
+	'top-up': { profile, served: [], asked: [], limit: 4 },
 	'read-generate': { profile, vocabulary: [], focus: [], wordCount: 0 },
 	captions: { videoId: 'abcdefghijk', lang: 'ja', name: 'Japanese', auto: false },
 	transcribe: { file: new File([], 'game.webm'), tag: 'zh-CN' },
@@ -61,10 +61,6 @@ describe('top-up summary', () => {
 		expect(
 			topUpTask.summary({ ...base, addedChallenges: 6, failedRequests: 2, args: {} } as never)
 		).toBe('6 challenges added — 2 requests failed');
-	});
-	it('titles by topic', () => {
-		expect(topUpTask.title({ profile })).toBe('New lesson');
-		expect(topUpTask.title({ profile, topic: 'hotels' })).toBe('New lesson · hotels');
 	});
 });
 

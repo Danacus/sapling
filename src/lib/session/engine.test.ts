@@ -6,7 +6,7 @@
  * mapped back to the stored rows, the batch arguments built around the
  * wants — plus the session accounting, and a mock top-up streamed end to end.
  * The database-touching half (`applyResult`, `generateChallenges`,
- * `practiceOverview`, `./stream`) is a thin wrapper, like
+ * `./stream`) is a thin wrapper, like
  * `src/lib/db/repositories.ts`, and `stream.test.ts` runs it against a store.
  */
 
@@ -389,17 +389,6 @@ describe('planRefill', () => {
 
 		expect(wordsOf(plan)).toEqual(['a', 'b', 'c']);
 		expect(plan.wants).toHaveLength(6);
-	});
-
-	it('includes a trimmed topic in the batch args when one is given', () => {
-		const plan = planRefill([], [], profile(), NOW, { topic: '  ordering in a restaurant  ' });
-		expect(plan.topic).toBe('ordering in a restaurant');
-	});
-
-	it('omits topic entirely when absent or blank', () => {
-		expect(planRefill([], [], profile(), NOW)).not.toHaveProperty('topic');
-		expect(planRefill([], [], profile(), NOW, { topic: '   ' })).not.toHaveProperty('topic');
-		expect(planRefill([], [], profile(), NOW, { topic: '' })).not.toHaveProperty('topic');
 	});
 
 	it('is pure: it does not mutate the pool or the items it is given', () => {

@@ -21,15 +21,12 @@
 	let checking = $state(browser);
 
 	/**
-	 * Full-screen activities keep their own small, explicit way out. The app map
-	 * belongs between destinations, not inside a lesson or live conversation.
+	 * Full-screen views keep their own small, explicit way out: a text or a
+	 * page that genuinely needs the room, and a live conversation.
 	 */
 	const showAppNav = $derived.by(() => {
 		const path = page.url.pathname;
-		const immersive =
-			path.startsWith('/learn/session') ||
-			/^\/read\/[^/]+/.test(path) ||
-			/^\/converse\/[^/]+/.test(path);
+		const immersive = /^\/read\/[^/]+/.test(path) || /^\/converse\/[^/]+/.test(path);
 		const outsideApp =
 			path.startsWith('/onboarding') ||
 			path.startsWith('/settings') ||

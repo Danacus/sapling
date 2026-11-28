@@ -148,50 +148,25 @@ Rules
 
 ---
 
-### Practice start screen
-
-Purpose: show what practice would do right now and start it; optionally write challenges ahead of time or on a topic.
-
-Behaviour
-- **Practice card**: title "Practice is ready" / "Prepare to practise".
-  - Figure **covered / upcoming** labelled "Today's words with fresh challenges" when any word was reviewed today (upcoming = every such word), otherwise "Next words with fresh challenges" (upcoming = the next 20 in the list). *Covered* = the word has a challenge available right now (same rule serving uses).
-  - Figure **words learnt** (a `read` card with a review).
-  - **Start practising**, enabled when the stream would serve something immediately, or any word further down has something, or (with a key and a connection) a batch could be written for the first word.
-  - A notice line: no words → "a lesson practises words you already have" with links to Conversation and Assistant (no generate button); words but none learnt → "Practice uses the words you have learnt in Review" with a link to Review; nothing startable → says so (and that offline blocks writing).
-- **Lesson card** ("Write ahead or on a topic" with a key; "Write a new lesson" in mock mode): optional topic (free text, 8 fixed chips with 4 shown, recent topics remembered on this device), and a button:
-  - "Write N new challenges" (N = what a press would write), "Everything is covered" when N = 0 (disabled), "Add words before writing a lesson" with no words, "Generating…" while running.
-  - One line of outcome: the task summary ("N challenges added — M requests failed") or the error with *Try again*.
-- In mock mode, when the first word has nothing or at most half of the figure's words are covered, the lesson card is highlighted and the notice nudges toward it.
-
-Rules
-- Starting never touches the network and is instant; the stream decides everything once started.
-- A press writes for **every learnt word** in the stream's order (not just the next few words), only for words with nothing available, two challenges per such word, capped at 24 per press; the next press continues where the cap cut off.
-- A topic colours the lesson; it adds no extra challenges and does not change which words are written for.
-- With a key and a connection the card is framed as optional: the stream writes what it needs by itself.
-- The generation runs as a background task that survives navigation; the screen re-reads its figures when one finishes.
-
-Open questions
-- The topic is stored on each written challenge but nothing reads it back (no topic filter, no topic-biased serving).
-- Recent topics are per-device, unlike everything else about the learner.
-
----
-
 ### The practice stream
 
 Purpose: one continuous run of challenges putting the words learnt in Review to use, at a difficulty that lands near the learner's aim, until the learner stops. Practice reads card memory and never writes it.
 
 Behaviour
-- Top bar: a stop ✕ and an "N answered" counter (no progress bar; there is no planned length).
+- The Practice tab *is* the stream: opening it starts one at once, with no start screen. Starting never touches the network, so it is instant. It plays in the ordinary shell with the main navigation visible.
+- Top bar: an "N answered" counter (no progress bar; there is no planned length) and, once anything is answered, **Finish**.
+- **Cannot start**: when the stream has nothing to serve before its first answer, the page says why in place — no words → "a lesson practises words you already have" with links to Conversation and Assistant; words but none learnt → "Practice uses the words you have learnt in Review" with a link to Review; offline → new challenges are written once back online, with *Try again*; otherwise the stream's reason with *Try again*.
 - Each challenge is picked only after the previous answer's writes have landed, against the store as it is then (so the last rating change and serve stamp are visible to the next pick).
 - **Which word**: only words whose `read` card has a review, in order — the words this stream has served least first; then words with any card reviewed today, most recent first; then the rest, lowest `read` recall chance first; ties by id. Words without a term or meaning are skipped.
 - **Which challenge for that word**: among the word's *available* challenges (below), prefer rested over resting, then the help level whose predicted success sits closest to the aim, then never-served (newest first) over served (longest ago first).
-- **Waiting**: when the head word has nothing available and a batch can be written for it (key + connection, not already asked for), the screen shows "Writing more challenges for you…" with a Stop button, and continues the moment the batch lands. A batch started from the Practice start screen also wakes a waiting stream.
-- **Passing**: when no batch can help the head (already asked for, a batch failed or was cancelled, no key, offline), the head is passed for the first word further down the same list that has something. The head stays first and is served the moment it has something.
-- **Ending by itself**: only when no word in the list has anything and nothing can be written. The summary then says why — the failed batch's error, no key ("add your key… practice writes more as you go"), offline, or "nothing new could be written just now" — with **Try again** beside **Back to Practice**. Try again forgets which words were already asked for.
-- **Stopping**: the ✕ goes straight to the summary with no confirmation (straight back to Practice if nothing was answered). Every answer is already saved.
-- **Background refill**: after the first pick and after every answer, if the learner can write and no generation is running, the stream asks for challenges for the words among the next *low-water-mark* words with fewer than two available. The mark is (batch time ÷ answering pace) + 2, clamped to 4–20 words; pace is the median of the last 10 answer times (default 15 s), batch time is the last measured batch (default 45 s).
+- **Waiting**: when the head word has nothing available and a batch can be written for it (a connection, or mock mode; not already asked for), the screen shows "Writing more challenges for you…" (with Finish once anything is answered), and continues the moment the batch lands. A batch an earlier stream started also wakes a waiting stream.
+- **Passing**: when no batch can help the head (already asked for, a batch failed or was cancelled, offline), the head is passed for the first word further down the same list that has something. The head stays first and is served the moment it has something.
+- **Ending by itself**: only when no word in the list has anything and nothing can be written. The summary then says why — the failed batch's error, offline, or "nothing new could be written just now" — with **Try again**, which goes on with the same stream and forgets which words were already asked for.
+- **Stopping**: leaving is tapping another tab, with no confirmation; **Finish** shows the summary in place, and the summary's **Practise more** starts a fresh stream. Every answer is already saved. Coming back to the tab starts a fresh stream too: what a stream served is not carried across navigation.
+- **Background refill**: after the first pick and after every answer, if the stream can write (a connection, or mock mode) and no generation is running, the stream asks for challenges for the words among the next *low-water-mark* words with fewer than two available. The mark is (batch time ÷ answering pace) + 2, clamped to 4–20 words; pace is the median of the last 10 answer times (default 15 s), batch time is the last measured batch (default 45 s).
 - **Free match rounds**: after every 4 answered challenges about *early* words (`read` strength below 0.3), the next step is a locally built match-pairs round from early words — 5 pairs, at least 3, unique labels on both sides — but only if a real challenge exists to follow it.
 - Audio for each challenge is pre-rendered while it is shown, one clip at a time; the task tray is hidden while a challenge is on screen.
+- On a phone the submit button and the feedback banner sit above the bottom navigation bar, never under it.
 - In mock mode a banner reads "Practice mode — add your OpenRouter key in Settings for personalized content."
 
 Rules (invariants)
@@ -207,10 +182,10 @@ Rules (invariants)
 Session summary
 - "Practice done" with *correct + almost / answered*, accuracy % (same ratio), **words strengthened** (distinct words practised that were not new), **day streak**, and a **New words** list (words learnt in Review today, one `read` review so far, used here, with reading unless readings are Off). Confetti; a two-leaf mark at ≥ 80% accuracy, one leaf below.
 - Match rounds count as answers in the counter and summary (correct, or almost if any mismatch).
-- On reaching the summary the device triggers a sync push.
+- On reaching the summary the device triggers a sync push, and so does leaving the page with answers not yet sent.
 
 Open questions
-- The stream never ends on its own while anything is writable: with a key it keeps spending tokens on the whole learnt list. Should it be bounded (a daily goal, a session length, a "done" stop)?
+- The stream never ends on its own while anything is writable: with a key it keeps spending tokens on the whole learnt list. Should it be bounded (a daily goal, a session length)?
 - A fresh learner's first stream with a key typically opens on a wait (~45 s) because nothing has been written yet; onboarding does not pre-write.
 - The summary shows the same ratio twice (score and accuracy), and both include free match rounds, which can never be wrong.
 - An overturned answer counts as correct in the summary but stays `wrong` in the result history and the Activity page.
@@ -371,17 +346,15 @@ Open questions
 Purpose: turn "these words need challenges" into stored challenges, using the learner's own OpenRouter key.
 
 Behaviour
-- Triggered two ways, both as a background task titled "New lesson" (or "New lesson · {topic}") in the task tray with steps (checking what's missing, building prompts, requesting, validating, saving), cancellable, surviving navigation:
-  1. **The stream's refill**, automatically, for the next few words that have nothing.
-  2. **The learner's press** on the Practice screen, for every learnt word, with an optional topic.
-- What is sent: native and target language, the derived level, the optional topic, the learner's "About me" (≤ 500 chars), the **whole vocabulary as terms** (so sentences can be built from words the learner already knows), and per request a list of {word, meaning, length}. Each kind is one request of up to 6 words (configurable), 3 in flight.
+- Triggered only by **the stream's refill**, automatically, for the next few words that have nothing, as a background task titled "New lesson" in the task tray with steps (checking what's missing, building prompts, requesting, validating, saving), cancellable, surviving navigation.
+- What is sent: native and target language, the derived level, the learner's "About me" (≤ 500 chars), the **whole vocabulary as terms** (so sentences can be built from words the learner already knows), and per request a list of {word, meaning, length}. Each kind is one request of up to 6 words (configurable), 3 in flight.
 - **Level** is derived from library size: < 150 words beginner, < 600 elementary, < 2000 intermediate, else advanced.
 - Result: "N challenges added", plus "— M requests failed" when some requests returned nothing usable even after one corrective retry. Failed words simply still want challenges.
 - Device settings: model, key, request size and reasoning effort apply to every generation; token usage is metered in Settings.
 
 Rules
 - **A lesson introduces no words.** It writes challenges about existing words only; a challenge citing anything unknown is dropped.
-- Generation writes only what the list is missing; a press with everything covered fails before spending ("Every word you have already has fresh challenges waiting…"); a press with no words fails ("There are no words to write challenges about yet.").
+- Generation writes only what the list is missing; a top-up whose words are all covered fails before spending ("Every word ahead already has fresh challenges waiting."); one with no words fails ("There are no words to write challenges about yet.").
 - Auth, rate-limit and network errors end the whole batch; other failures drop one request.
 - Grading is free and local; the only other mid-practice spend is the learner-initiated Explain.
 - Prompt changes affect only newly written rows; existing rows play as written.
@@ -399,12 +372,12 @@ Purpose: make the app usable and developable without a key or spending tokens.
 Behaviour
 - Active when no key is stored, or when a developer flag is set on the device (no UI toggle).
 - Model calls answer from fixtures through the same parsing and validation as real replies: lessons, explanations (never overturn), word-check grids (a fixed easiest-first list per script).
-- The practice stream never refills on its own in mock mode; the Practice screen's lesson button writes a mock batch instantly ("In practice mode it's instant and free").
+- The practice stream refills in mock mode as it does with a key: a mock batch is written locally, instantly and for free, with no connection needed.
 - Home and onboarding treat "no key" as "no model" (no word check offered) — but the developer flag counts as a model.
 
 Open questions
-- **Mock lesson content is fixed Spanish or Mandarin sentences merely tagged with the learner's word**, so a keyless learner of French who presses the button gets Spanish sentences that do not contain their word, stored in the pool and answered as real practice. Should keyless users be able to write mock lessons at all?
-- Keyless users can never get words via the word check (Home sends them to Settings), yet the Practice screen advertises free mock lessons once words exist.
+- **Mock lesson content is fixed Spanish or Mandarin sentences merely tagged with the learner's word**, so a keyless learner of French gets Spanish sentences that do not contain their word, stored in the pool and answered as real practice. Should keyless practice write mock lessons at all?
+- Keyless users can never get words via the word check (Home sends them to Settings), yet practice writes free mock lessons once words exist.
 
 ---
 
@@ -1458,7 +1431,7 @@ The page has a back link to Today and lays out its cards in two balanced columns
 - **Width buys** a second column, a wider gutter or denser grids. **It never makes a line of prose longer.** Reading text is capped at a fixed measure. Forms and chat bubbles stay bounded even in wide rows.
 - Each page picks a width cap by what its content is: a single reading column, a roomier column, two facing pages, or a dense grid. Pairs of related content sit opposite each other. A long run of independent cards flows into two balanced columns in source order, which keeps the Danger zone last.
 - **One exception:** in the reader's follow view, a video is allowed to take the full desktop width. The transcript beside it stays a bounded column, and the caption block under the video takes the video's width.
-- **Main navigation:** Today, Practice, Explore and Garden, plus a More menu holding the language picker, Profile and Settings. On phones it is a fixed bottom bar. It is hidden on immersive screens (a practice session, an open text, a live conversation) and on screens outside the main map (onboarding, settings, profile, the voice test bench).
+- **Main navigation:** Today, Practice, Explore and Garden, plus a More menu holding the language picker, Profile and Settings. On phones it is a fixed bottom bar. It is hidden on immersive screens (an open text or the page viewer, a live conversation) and on screens outside the main map (onboarding, settings, profile, the voice test bench).
 - **Back links:** every screen that is not a primary destination draws one back control, top left. Its target is that screen's fixed parent, never "history back", so it works after a deep link, a reload or in a fresh desktop window. Each view state within a page needs a way out, and an error state counts as one.
 - **Boot:** a full-screen spinner until the database is open and the profile is known. With no profile, the learner is sent to onboarding.
 
@@ -1469,7 +1442,7 @@ The page has a back link to Today and lays out its cards in two balanced columns
 
 #### Open questions
 
-- The layout rule says every route except `/` and `/onboarding` has a back link. In practice `/explore`, `/learn`, `/learn/session` and `/words` are also exempt: they are primary destinations, or have their own quit control. The rule's wording should match the exemptions.
+- The layout rule says every route except `/` and `/onboarding` has a back link. In practice `/explore`, `/learn` and `/words` are also exempt: they are primary destinations. The rule's wording should match the exemptions.
 - Settings, Profile and the test bench have no main navigation and only a back link, so Settings is reachable only through More. Is that intended?
 
 ---
@@ -1480,8 +1453,8 @@ A map from this spec to the current code, for orientation during a rewrite. Not 
 
 ### Learning loop
 
-- Routes: `src/routes/+page.svelte` (Home), `src/routes/onboarding/` (+ `steps.ts`), `src/routes/explore/check/` (word check, `check.ts`), `src/routes/learn/+page.svelte` (start screen), `src/routes/learn/session/+page.svelte` (stream), `src/routes/learn/*.svelte` (challenge components, `FeedbackBanner`, `ChallengeHost`, `blocks/`), `src/routes/words/`, `src/routes/profile/`, `src/routes/activity/` (+ `calendar.ts`, `backlog.ts`, `BacklogChart.svelte` over uPlot).
-- Frontend logic: `src/lib/session/` (`engine.ts`, `stream.ts`, `serving.ts`), `src/lib/challenges/` (seam, presentation registry, serve/check wrappers), `src/lib/srs/scheduler.ts`, `src/lib/words/view.ts`, `src/lib/llm/` (`mock.ts`, `getBatch`, `getEscalation`, `wordBatch`), `src/lib/tasks/kinds/top-up.ts`, `src/lib/ui/prefs.ts` (readings, listening, recent topics), `src/lib/db/day.ts` (local days, streak).
+- Routes: `src/routes/+page.svelte` (Home), `src/routes/onboarding/` (+ `steps.ts`), `src/routes/explore/check/` (word check, `check.ts`), `src/routes/learn/+page.svelte` (the stream), `src/routes/learn/*.svelte` (challenge components, `FeedbackBanner`, `ChallengeHost`, `blocks/`), `src/routes/words/`, `src/routes/profile/`, `src/routes/activity/` (+ `calendar.ts`, `backlog.ts`, `BacklogChart.svelte` over uPlot).
+- Frontend logic: `src/lib/session/` (`engine.ts`, `stream.ts`, `serving.ts`), `src/lib/challenges/` (seam, presentation registry, serve/check wrappers), `src/lib/srs/scheduler.ts`, `src/lib/words/view.ts`, `src/lib/llm/` (`mock.ts`, `getBatch`, `getEscalation`, `wordBatch`), `src/lib/tasks/kinds/top-up.ts`, `src/lib/prefs.ts` (readings, listening), `src/lib/db/day.ts` (local days, streak).
 - Rust core: `crates/sapling-challenges` (`challenge.rs` union, `grade.rs`/`matcher.rs`, `help.rs`, `serve.rs`, `fits.rs`, `model.rs`, `ratings.rs`, `stream.rs`, `topup.rs`, `pool.rs`, `match_pairs.rs`, `kinds.rs`, `replay.rs`, `research/`; data in `data/kinds.json`, `data/model.json`), `crates/sapling-srs` (FSRS card machine, strength), `crates/sapling-domain` (`cards/`: the template registry), `crates/sapling-db` (`cards.rs`: the fold, the memory view, the queues), `crates/sapling-llm` (`lesson.rs`, `wire.rs`, `escalation.rs`, `word_batch.rs`, `lessons/*.json`, `prompts/`), `crates/sapling-db` (`learned.rs` derived ratings, `get_daily_activity`).
 - Contracts: `.claude/rules/{session,challenges,llm,data}.md`, `docs/challenge-difficulty.md`, `docs/word-check.md`.
 

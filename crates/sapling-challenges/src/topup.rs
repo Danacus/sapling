@@ -3,16 +3,13 @@
 //! same order serving walks, through the same predicate — and a word with
 //! fewer than [`STOCK`] available rows wants [`STOCK`] written, each
 //! `{word, kind, length}`. The stream's refill reads the first
-//! `low_water_mark` words; a press on the learn screen reads them all. The
-//! list is capped from the least urgent end, so the next one starts there.
+//! `low_water_mark` words. The wants are capped from the least urgent end, so
+//! the next refill starts there.
 //!
 //! **What to write** (`docs/challenge-difficulty.md`) is the pick run over
 //! kinds instead of rows: one roll of the ratings, each kind judged by its
 //! written help level nearest the target at the middle of its lengths, and
 //! the nearest kinds taken.
-
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 use crate::fits::written_levels;
 use crate::kinds::{active_kinds, ChallengeKind, Want, WantItem, WireType};
@@ -29,24 +26,6 @@ pub const STOCK: usize = 2;
 
 /// The most wants one top-up writes.
 pub const MAX_TOPUP_WANTS: usize = 24;
-
-/// How many of the words ahead the start screen's figure counts when none was
-/// reviewed today.
-pub const UPCOMING: usize = 20;
-
-/// The start screen's figure, read off the list.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-pub struct TopUpCoverage {
-    /// The words the figure is about: every word reviewed today, or when none
-    /// was the next `UPCOMING` in the list.
-    pub upcoming: usize,
-    /// Of those, the words with a row available now.
-    pub covered: usize,
-    /// What a press would write, after the cap.
-    pub wants: usize,
-    /// Whether `upcoming` is the words reviewed today.
-    pub today: bool,
-}
 
 /// The length a row of `kind` is written at: the middle of its range.
 pub fn middle_length(kind: WireType) -> Option<u8> {
@@ -84,7 +63,7 @@ fn ranked(
 
 /// What a stream's refill is about: the rows it has shown cover nothing, the
 /// words it has already asked for want nothing, and only the first `limit`
-/// words of the list count. The default is a press: the whole collection.
+/// words of the list count. Without a `limit` every word does.
 /// `cued` are the words with a usable cue: a local kind is a candidate only
 /// for them.
 #[derive(Debug, Clone, Copy, Default)]
@@ -168,34 +147,6 @@ pub fn plan_top_up(
     let n = scope.limit.unwrap_or(usize::MAX);
     let list = upcoming(pool, words, now, scope.served, n);
     wants_of(&list, words.len(), judge, now, scope, rng)
-}
-
-/// The start screen's figure and the press's count, off one list.
-pub fn coverage(pool: &[Option<PoolRow>], words: &[Word], now: f64, judge: Judge) -> TopUpCoverage {
-    let list = upcoming(pool, words, now, &[], usize::MAX);
-    let today = list
-        .iter()
-        .take_while(|a| a.word.reviewed_today().is_some())
-        .count();
-    let figure = &list[..if today > 0 {
-        today
-    } else {
-        list.len().min(UPCOMING)
-    }];
-    TopUpCoverage {
-        upcoming: figure.len(),
-        covered: figure.iter().filter(|a| a.available > 0).count(),
-        wants: wants_of(
-            &list,
-            words.len(),
-            judge,
-            now,
-            Scope::default(),
-            &mut Rng::seeded(0),
-        )
-        .len(),
-        today: today > 0,
-    }
 }
 
 #[cfg(test)]
@@ -325,15 +276,6 @@ pub(crate) mod tests {
         let serving = Serving::default();
         plan_with(&[], words, NOW, &Ratings::default(), &serving, scope, 3)
     }
-    fn figure(pool: &[PoolRow], words: &[Word]) -> TopUpCoverage {
-        let (serving, ratings) = (Serving::default(), Ratings::default());
-        let judge = Judge {
-            serving: &serving,
-            ratings: &ratings,
-        };
-        coverage(&crate::stream::tests::rows(pool), words, NOW, judge)
-    }
-
     fn kinds(wants: &[Want]) -> Vec<WireType> {
         wants.iter().map(|w| w.kind.kind).collect()
     }
@@ -475,7 +417,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_second_press_reaches_the_words_below_the_first() {
+    fn the_next_plan_reaches_the_words_below_the_cap() {
         let words = overdue(20);
         let first = words_of(&plan(&[], &words));
         assert_eq!(first, (0..12).map(|i| format!("w{i}")).collect::<Vec<_>>());
@@ -561,69 +503,5 @@ pub(crate) mod tests {
         blank.meaning = "  ".into();
         assert!(plan(&[], &[blank]).is_empty());
         assert!(plan(&[], &[]).is_empty());
-    }
-
-    #[test]
-    fn coverage_counts_covered_words_and_the_wants_a_press_would_write() {
-        assert_eq!(
-            figure(&cover("a"), &[fresh("a")]),
-            TopUpCoverage {
-                upcoming: 1,
-                covered: 1,
-                wants: 0,
-                today: true
-            }
-        );
-        let one = [pooled("r", WireType::Cloze, &["b"], None)];
-        let mut pool = cover("a");
-        pool.extend(one);
-        assert_eq!(
-            figure(&pool, &[fresh("a"), fresh("b"), fresh("c")]),
-            TopUpCoverage {
-                upcoming: 3,
-                covered: 2,
-                wants: 2 * STOCK,
-                today: true
-            }
-        );
-        assert_eq!(
-            figure(&[], &overdue(20)),
-            TopUpCoverage {
-                upcoming: 20,
-                covered: 0,
-                wants: MAX_TOPUP_WANTS,
-                today: true
-            }
-        );
-    }
-
-    #[test]
-    fn coverage_is_the_due_words_else_the_next_session_length() {
-        let mut words = overdue(3);
-        words.push(word("later", 2.0 * DAY, 0.0));
-        let due = figure(&[], &words);
-        assert_eq!((due.upcoming, due.today), (3, true));
-
-        let ahead: Vec<Word> = (0..25)
-            .map(|i| word(&format!("w{i}"), (i + 1) as f64 * DAY, 0.0))
-            .collect();
-        assert_eq!(
-            figure(&[], &ahead),
-            TopUpCoverage {
-                upcoming: UPCOMING,
-                covered: 0,
-                wants: MAX_TOPUP_WANTS,
-                today: false
-            }
-        );
-        assert_eq!(
-            figure(&[], &[]),
-            TopUpCoverage {
-                upcoming: 0,
-                covered: 0,
-                wants: 0,
-                today: false
-            }
-        );
     }
 }

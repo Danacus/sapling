@@ -1,6 +1,6 @@
 /**
  * Small, dependency-free `localStorage` preferences: how this device shows
- * things (readings, listening, theme) and the topics the learner typed lately.
+ * things (readings, listening, theme, the OCR model size).
  *
  * Deliberately separate from `$lib/db/settings` (device secrets and the
  * chosen model) — these are display preferences with no bearing on what gets
@@ -18,12 +18,8 @@ const ROMANIZATION_MODE_KEY = 'll.romanizationMode';
 /** Superseded by {@link ROMANIZATION_MODE_KEY}; still read once, to migrate. */
 const SHOW_ROMANIZATION_KEY = 'll.showRomanization';
 const LISTENING_MODE_KEY = 'll.listeningMode';
-const RECENT_TOPICS_KEY = 'll.recentTopics';
 const THEME_MODE_KEY = 'll.themeMode';
 const OCR_MODEL_SIZE_KEY = 'll.ocrModelSize';
-
-/** At most this many recent topics are remembered. */
-export const MAX_RECENT_TOPICS = 5;
 
 export type ThemeMode = 'system' | 'light' | 'dark';
 const THEME_MODES: readonly ThemeMode[] = ['system', 'light', 'dark'];
@@ -172,51 +168,4 @@ export function setOcrModelSize(size: OcrModelSize): void {
 	} catch {
 		/* ignore: storage unavailable */
 	}
-}
-
-/**
- * Most-recent-first list of free-form lesson topics the learner has typed.
- *
- * The only topic memory there is. A "current topic" used to be persisted too,
- * so a half-played queue could say what it was resuming — the pool model has no
- * such thing to resume, and a topic belongs to the batch that was generated
- * with it (stored on the row), not to a session.
- */
-export function getRecentTopics(): string[] {
-	if (!hasStorage()) return [];
-	try {
-		const raw = localStorage.getItem(RECENT_TOPICS_KEY);
-		if (!raw) return [];
-		const parsed: unknown = JSON.parse(raw);
-		if (!Array.isArray(parsed)) return [];
-		return parsed.filter((entry): entry is string => typeof entry === 'string');
-	} catch {
-		return [];
-	}
-}
-
-/**
- * Records a topic as the most recent one, de-duplicating case/whitespace-
- * insensitively and capping the list at {@link MAX_RECENT_TOPICS}. Blank input
- * is a no-op. Returns the updated list.
- */
-export function addRecentTopic(topic: string): string[] {
-	const trimmed = topic.trim();
-	if (!trimmed) return getRecentTopics();
-
-	const key = trimmed.toLowerCase().replace(/\s+/g, ' ');
-	const rest = getRecentTopics().filter(
-		(existing) => existing.trim().toLowerCase().replace(/\s+/g, ' ') !== key
-	);
-	const updated = [trimmed, ...rest].slice(0, MAX_RECENT_TOPICS);
-
-	if (hasStorage()) {
-		try {
-			localStorage.setItem(RECENT_TOPICS_KEY, JSON.stringify(updated));
-		} catch {
-			/* ignore: storage unavailable or full */
-		}
-	}
-
-	return updated;
 }
