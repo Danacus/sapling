@@ -237,7 +237,7 @@
 	<title>Sapling · Review</title>
 </svelte:head>
 
-<main class="shell shell-wide">
+<main class="shell shell-wide" class:study={studying}>
 	{#if studying}
 		<header class="topbar ll-rise">
 			<BackLink href="/review" label="Back to the decks" />
@@ -249,6 +249,17 @@
 				<p class="counts" aria-live="polite">
 					<span class="due">{queue.due}</span> due · <span class="new">{queue.new}</span> new
 				</p>
+			{/if}
+			<!-- Up here, out of the thumb's way: the foot holds only the card's buttons. -->
+			{#if filed.length > 0}
+				<button
+					type="button"
+					class="btn btn-ghost undo"
+					disabled={busy}
+					onclick={() => void undo()}
+				>
+					Undo
+				</button>
 			{/if}
 		</header>
 
@@ -295,27 +306,33 @@
 				{/if}
 			</section>
 
-			{#if !revealed}
-				<button type="button" class="btn btn-primary btn-block" onclick={reveal}>
-					Show answer <span class="key">Space</span>
-				</button>
-			{:else}
-				<div class="grades" role="group" aria-label="How well did you know it?">
-					{#each GRADES as option, i (option.grade)}
-						<button
-							type="button"
-							class="btn grade"
-							class:large={option.large}
-							class:btn-primary={option.grade === 3}
-							disabled={busy}
-							onclick={() => void grade(option.grade)}
-						>
-							<span class="grade-label">{option.label}</span>
-							<span class="grade-when">{formatInterval(current.intervals[i] ?? now, now)}</span>
-						</button>
-					{/each}
-				</div>
-			{/if}
+			<!-- One slot at the foot for both sides of the card, so the thumb that
+			     turned it over is already on the grades. -->
+			<div class="actions">
+				{#if saveError}
+					<p class="error" role="alert">{saveError}</p>
+				{/if}
+				{#if !revealed}
+					<button type="button" class="btn btn-primary btn-block show" onclick={reveal}>
+						Show answer <span class="key">Space</span>
+					</button>
+				{:else}
+					<div class="grades" role="group" aria-label="How well did you know it?">
+						{#each GRADES as option, i (option.grade)}
+							<button
+								type="button"
+								class="btn grade"
+								class:btn-primary={option.grade === 3}
+								disabled={busy}
+								onclick={() => void grade(option.grade)}
+							>
+								<span class="grade-label">{option.label}</span>
+								<span class="grade-when">{formatInterval(current.intervals[i] ?? now, now)}</span>
+							</button>
+						{/each}
+					</div>
+				{/if}
+			</div>
 		{:else}
 			<section class="card done ll-rise">
 				{#if queue?.later !== undefined}
@@ -329,13 +346,8 @@
 			</section>
 		{/if}
 
-		{#if saveError}
+		{#if saveError && !current}
 			<p class="error" role="alert">{saveError}</p>
-		{/if}
-		{#if filed.length > 0}
-			<button type="button" class="btn btn-ghost undo" disabled={busy} onclick={() => void undo()}>
-				Undo
-			</button>
 		{/if}
 	{:else}
 		<header class="page-head ll-rise">
@@ -488,6 +500,45 @@
 		text-align: left;
 	}
 
+	/*
+	  The study view fills the viewport less the app nav (the numbers `/learn`
+	  uses): the card takes the room and the buttons sit at the foot, just
+	  above the phone's tab bar, on both sides of the card. Sticky, so a tall
+	  back (a clip, long notes) scrolls under them rather than pushing them off;
+	  no fill of its own, which would show against the fixed paper behind it —
+	  the buttons are opaque and so is the card that passes beneath.
+	*/
+	.shell.study {
+		min-height: calc(100dvh - 4.6rem - env(safe-area-inset-bottom));
+		padding-block-end: 0;
+	}
+
+	.study .flashcard {
+		flex: 1;
+	}
+
+	.actions {
+		--action-height: 3.75rem;
+		position: sticky;
+		bottom: calc(4.6rem + env(safe-area-inset-bottom));
+		z-index: 1;
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+		margin-top: auto;
+		padding-block: 0.5rem 0.75rem;
+	}
+
+	.actions .error {
+		margin: 0;
+		text-align: center;
+	}
+
+	/* The same height as the grade row, so turning the card over moves nothing. */
+	.show {
+		min-height: var(--action-height);
+	}
+
 	.key {
 		margin-left: 0.4rem;
 		font-size: 0.75rem;
@@ -504,12 +555,10 @@
 		display: flex;
 		flex-direction: column;
 		align-items: center;
+		justify-content: center;
 		gap: 0.15rem;
-		padding-block: 0.6rem;
-	}
-
-	.grade.large {
-		padding-block: 0.9rem;
+		min-height: var(--action-height);
+		padding: 0.5rem 0.25rem;
 	}
 
 	.grade-label {
@@ -521,8 +570,34 @@
 		opacity: 0.8;
 	}
 
-	.undo {
-		align-self: center;
+	@media (min-width: 48rem) {
+		.shell.study {
+			min-height: calc(100dvh - 3.55rem);
+		}
+
+		.actions {
+			bottom: 0;
+			padding-block-end: 1.5rem;
+		}
+	}
+
+	/* A desk has height to spare: the card and its buttons sit together in
+	   the middle rather than a window's height apart. */
+	@media (min-width: 72rem) {
+		.shell.study {
+			justify-content: center;
+			padding-block-end: 4rem;
+		}
+
+		.study .flashcard {
+			flex: none;
+		}
+
+		.actions {
+			position: static;
+			margin-top: 0;
+			padding-block: 0;
+		}
 	}
 
 	.done,

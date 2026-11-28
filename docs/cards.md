@@ -56,9 +56,9 @@ There is no daily review limit.
 
 ### A review
 
-- The front shows. **Show answer** (space) turns it over. **Again / Hard / Good / Easy** (keys 1–4) grades it. Each button shows the interval it would give, as the core computes it. Again and Good are the large buttons. The keys keep working after a click into the context face's player.
+- The front shows. **Show answer** (space) turns it over. **Again / Hard / Good / Easy** (keys 1–4) grades it. Each button shows the interval it would give, as the core computes it. Show answer and the four grades share one slot at the foot of the screen — pinned just above the phone's tab bar, sticky over a tall back — so the thumb that turned the card over is already on the grades; at 72rem and wider they sit under the card instead. Again and Good are the large buttons. The keys keep working after a click into the context face's player.
 - A grade files one `cardReviewed`. Its duration is from front shown to grade, capped at 60 s.
-- **Undo** reverts the last review of this session (`cardReviewUndone`), and the card comes back to the front.
+- **Undo** (in the top bar, out of the thumb's way) reverts the last review of this session (`cardReviewUndone`), and the card comes back to the front.
 - A `write` card is reviewed on the writing screen. It files `cardReviewed` with the practice's facts, and Rust computes the grade from those facts.
 
 ### FSRS
