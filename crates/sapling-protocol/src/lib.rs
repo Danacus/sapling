@@ -50,9 +50,8 @@ use sapling_domain::cards::{CardStatus, ReviewSettings};
 use sapling_domain::events::{parse_payload, EventType, Payload, RawEvent, ResultOverturned};
 use sapling_domain::objects::ContentObject;
 use sapling_domain::types::{
-    BacklogDay, ChallengeResult, Conversation, ConversationDetail, ConversationExchange,
-    ConversationSummary, DailyActivity, KnowledgeItem, Profile, ReadingMedia, ReadingText,
-    StudySession,
+    ChallengeResult, Conversation, ConversationDetail, ConversationExchange, ConversationSummary,
+    DailyActivity, DeckDay, KnowledgeItem, Profile, ReadingMedia, ReadingText, StudySession,
 };
 use sapling_import::{ImportedSource, MergedTranscript, TranscriptInput};
 
@@ -418,12 +417,13 @@ backend! {
         getDailyActivity() -> Vec<DailyActivity> {
             core.get_daily_activity()
         }
-        /// The review backlog — how many cards were due — at the end of each
-        /// local day from the first card review to today, oldest first; a day
-        /// the count did not move is absent. Replayed from the reviews at read
-        /// time; a card suspended now is left out of every day.
-        dueBacklog() -> Vec<BacklogDay> {
-            core.due_backlog()
+        /// The deck at the end of each local day from the first card review to
+        /// today, oldest first — cards due (the review backlog), cards reviewed
+        /// at all, cards mature; a day no count moved on is absent. Replayed
+        /// from the reviews at read time; a card suspended now is left out of
+        /// every day.
+        deckHistory() -> Vec<DeckDay> {
+            core.deck_history()
         }
 
         /* ---- Reading texts, word marks and lookups ---------------------- */

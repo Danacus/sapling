@@ -32,13 +32,13 @@ replace this one.
 
 ## How the reads are probed
 
-Reads are always taken under `TZ=UTC` (`getDailyActivity` and `dueBacklog`
+Reads are always taken under `TZ=UTC` (`getDailyActivity` and `deckHistory`
 bucket by local day, `studySessions` by local hour).
 
 - No-argument reads are recorded as returned.
 - `getAllItems` is recorded once. It and `getItem` carry `cards`, each word's
   card memory the core derives at read time, taken against `meta.now`.
-  `getReviewSettings`, `reviewQueue`, `reviewDecks` and `dueBacklog` are
+  `getReviewSettings`, `reviewQueue`, `reviewDecks` and `deckHistory` are
   recorded as returned, also against `meta.now`.
 - `getItem`, `getText`, `getConversation` are called once per
   id the log mentions for that kind (added, legacy-reviewed, updated, deleted,

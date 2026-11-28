@@ -432,13 +432,14 @@ Behaviour
 - **Calendar**: one Monday-first month at a time; back/forward (not past the current month), "Today" to return. Cell shade (5 levels) is relative to the busiest day in the visible month; a cell's number is its activity total. Future days are disabled.
 - **Day detail**: answers with % right (correct + almost), a correct/almost/wrong bar, and counts of cards reviewed, words looked up and words added.
 - **Month summary**: active days, answers with % right, cards reviewed, words explored (lookups), words planted (added).
-- **Review backlog**: a stepped area of how many cards were due at the end of each local day, from the first card review to today, with today's count as the headline; hidden before any review.
+- **Your deck**: two stepped areas over one shared time axis, from the first card review to today — cards in the deck (every card reviewed at least once, with the mature ones as a darker band inside it) above, and the review backlog (cards due at each day's end) below. Each plot keeps its own y-scale, since the deck is usually many times the backlog. The header shows due, in-deck and mature counts for today, and for the hovered day while the cursor is on either plot (the two cursors move together). Hidden before any review.
 
 Rules
 - A day is any local day with an answer, a card review, a lookup or a word added.
 - Activity total per day = answers + card reviews + lookups + words added.
 - "Reviewed" per day counts card reviews — a word card's only while its word is still in the library — and character writes.
 - **Backlog** per day = the cards due at the day's end, replayed from each card's reviews: after a review the card is due from its due time until its next review (or now). A word card counts only while its word is in the library, a `write` card always, and a card suspended *now* is left out of every day.
+- **In the deck** per day = the counted cards (same rule) with a review on or before that day. **Mature** = those whose latest review by then left a stability of at least 30 days (the same line word strength tops out at); a lapse drops a card out until it is stable again.
 - **Streak** = consecutive active days counted back from the most recent active day, tolerating gaps of up to two inactive days. Longest streak uses the same tolerance.
 
 Open questions
@@ -1453,7 +1454,7 @@ A map from this spec to the current code, for orientation during a rewrite. Not 
 
 ### Learning loop
 
-- Routes: `src/routes/+page.svelte` (Home), `src/routes/onboarding/` (+ `steps.ts`), `src/routes/explore/check/` (word check, `check.ts`), `src/routes/learn/+page.svelte` (the stream), `src/routes/learn/*.svelte` (challenge components, `FeedbackBanner`, `ChallengeHost`, `blocks/`), `src/routes/words/`, `src/routes/profile/`, `src/routes/activity/` (+ `calendar.ts`, `backlog.ts`, `BacklogChart.svelte` over uPlot).
+- Routes: `src/routes/+page.svelte` (Home), `src/routes/onboarding/` (+ `steps.ts`), `src/routes/explore/check/` (word check, `check.ts`), `src/routes/learn/+page.svelte` (the stream), `src/routes/learn/*.svelte` (challenge components, `FeedbackBanner`, `ChallengeHost`, `blocks/`), `src/routes/words/`, `src/routes/profile/`, `src/routes/activity/` (+ `calendar.ts`, `deck.ts`, `DeckChart.svelte` over uPlot).
 - Frontend logic: `src/lib/session/` (`engine.ts`, `stream.ts`, `serving.ts`), `src/lib/challenges/` (seam, presentation registry, serve/check wrappers), `src/lib/srs/scheduler.ts`, `src/lib/words/view.ts`, `src/lib/llm/` (`mock.ts`, `getBatch`, `getEscalation`, `wordBatch`), `src/lib/tasks/kinds/top-up.ts`, `src/lib/prefs.ts` (readings, listening), `src/lib/db/day.ts` (local days, streak).
 - Rust core: `crates/sapling-challenges` (`challenge.rs` union, `grade.rs`/`matcher.rs`, `help.rs`, `serve.rs`, `fits.rs`, `model.rs`, `ratings.rs`, `stream.rs`, `topup.rs`, `pool.rs`, `match_pairs.rs`, `kinds.rs`, `replay.rs`, `research/`; data in `data/kinds.json`, `data/model.json`), `crates/sapling-srs` (FSRS card machine, strength), `crates/sapling-domain` (`cards/`: the template registry), `crates/sapling-db` (`cards.rs`: the fold, the memory view, the queues), `crates/sapling-llm` (`lesson.rs`, `wire.rs`, `escalation.rs`, `word_batch.rs`, `lessons/*.json`, `prompts/`), `crates/sapling-db` (`learned.rs` derived ratings, `get_daily_activity`).
 - Contracts: `.claude/rules/{session,challenges,llm,data}.md`, `docs/challenge-difficulty.md`, `docs/word-check.md`.

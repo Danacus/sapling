@@ -345,38 +345,54 @@
 			"added": 0
 		}
 	],
-	"dueBacklog": [
+	"deckHistory": [
 		{
 			"day": "2024-03-09",
-			"due": 1
+			"due": 1,
+			"cards": 3,
+			"mature": 0
 		},
 		{
 			"day": "2024-03-10",
-			"due": 2
+			"due": 2,
+			"cards": 4,
+			"mature": 0
 		},
 		{
 			"day": "2024-03-11",
-			"due": 4
+			"due": 4,
+			"cards": 6,
+			"mature": 0
 		},
 		{
 			"day": "2024-03-12",
-			"due": 4
+			"due": 4,
+			"cards": 6,
+			"mature": 0
 		},
 		{
 			"day": "2024-03-14",
-			"due": 4
+			"due": 4,
+			"cards": 6,
+			"mature": 0
 		},
 		{
 			"day": "2024-03-17",
-			"due": 6
+			"due": 6,
+			"cards": 6,
+			"mature": 0
 		},
 		{
 			"day": "2024-03-21",
-			"due": 5
+			"due": 5,
+			"cards": 6,
+			"mature": 1
 		},
 		{
 			"day": "2024-03-29",
-			"due": 5
+			"due": 5,
+			"cards": 6,
+			"mature": 1
 		}
 	],
 	"studySessions": [

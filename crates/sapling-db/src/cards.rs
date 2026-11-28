@@ -506,10 +506,19 @@ fn replay(reviews: &[Review], retention: f64) -> Result<Vec<FsrsCardState>> {
     Ok(out)
 }
 
-/// Each counted card's reviews as `(at, due after it)`, in `(at, id)` order and
-/// folded as [`refold`] does: word cards while their word is held, `write`
-/// cards always, a card currently suspended left out.
-pub fn due_histories(sql: &dyn Sql) -> Result<Vec<Vec<(f64, f64)>>> {
+/// One review in a card's history: when it happened, and the due time and
+/// stability (days) it left the card with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HistoryStep {
+    pub at: f64,
+    pub due: f64,
+    pub stability: f64,
+}
+
+/// Each counted card's reviews, in `(at, id)` order and folded as [`refold`]
+/// does: word cards while their word is held, `write` cards always, a card
+/// currently suspended left out.
+pub fn card_histories(sql: &dyn Sql) -> Result<Vec<Vec<HistoryStep>>> {
     let rows = sql.query(
         &format!(
             "SELECT r.id AS id, r.card AS card, r.at AS at, r.grade AS grade,
@@ -532,7 +541,11 @@ pub fn due_histories(sql: &dyn Sql) -> Result<Vec<Vec<(f64, f64)>>> {
                 reviews
                     .iter()
                     .zip(states)
-                    .map(|(r, s)| (r.at, s.due))
+                    .map(|(r, s)| HistoryStep {
+                        at: r.at,
+                        due: s.due,
+                        stability: s.stability as f64,
+                    })
                     .collect(),
             );
         }

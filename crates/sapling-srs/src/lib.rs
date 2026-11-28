@@ -342,8 +342,9 @@ pub fn preview(state: &FsrsCardState, now: f64, retention: f64) -> Result<[f64; 
 
 /* ---- The reading side ------------------------------------------------------- */
 
-/// Stability (in days) treated as "this word is mature" by [`word_strength`].
-const MATURE_STABILITY_DAYS: f64 = 30.0;
+/// Stability (in days) at which a card is mature: the top of [`word_strength`]'s
+/// range, and the line the Activity page's deck history counts cards past.
+pub const MATURE_STABILITY_DAYS: f64 = 30.0;
 
 /// Whole elapsed 24-hour periods, floored, never negative. Not the calendar-day
 /// difference [`date_diff_in_days`] takes — this is the axis the forgetting

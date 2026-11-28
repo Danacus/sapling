@@ -333,12 +333,16 @@ pub struct DailyActivity {
     pub added: f64,
 }
 
-/// How many cards were due at the end of one local day: the review backlog,
-/// replayed from each card's reviews. A day the count did not move is absent.
+/// The deck at the end of one local day, replayed from each card's reviews:
+/// `due` is the review backlog, `cards` every card reviewed at least once by
+/// then, `mature` those whose stability had reached the mature line. A day no
+/// count moved on is absent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-pub struct BacklogDay {
+pub struct DeckDay {
     pub day: String,
     pub due: f64,
+    pub cards: f64,
+    pub mature: f64,
 }
 
 /// Where a `studied` span was spent: on a stored text, or in the textbook page

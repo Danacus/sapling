@@ -378,7 +378,7 @@ fn rev_ms(seq: u32, id: &str, card: &str, at: f64, ms: u32) -> Value {
 }
 
 fn backlog(core: &Core) -> Vec<(String, f64)> {
-    core.due_backlog()
+    core.deck_history()
         .unwrap()
         .into_iter()
         .map(|d| (d.day, d.due))
@@ -462,7 +462,53 @@ fn learning_steps_within_a_day_leave_no_backlog() {
     assert!(read_of(&core, "w")["due"].as_f64().unwrap() > T0 + DAY);
     assert_eq!(backlog(&core), [(day(T0), 0.0)]);
     assert!(open(Rc::new(Cell::new(T0)))
-        .due_backlog()
+        .deck_history()
         .unwrap()
         .is_empty());
+}
+
+#[test]
+fn the_deck_history_counts_cards_from_their_first_review_and_mature_ones_while_stable() {
+    // Easy at every due date until the card is mature, then a lapse.
+    let probe = open(Rc::new(Cell::new(T0 + 400.0 * DAY)));
+    let mut log = vec![added(1, "w", "gato")];
+    let mut at = T0;
+    let mut matured_at = None;
+    for seq in 2..20 {
+        log.push(reviewed(seq, &format!("r{seq}"), "read:w", at, 4));
+        probe.apply_remote(&log).unwrap();
+        let read = read_of(&probe, "w");
+        if read["stability"].as_f64().unwrap() >= sapling_srs::MATURE_STABILITY_DAYS {
+            matured_at = Some(at);
+            break;
+        }
+        at = read["due"].as_f64().unwrap();
+    }
+    let matured_at = matured_at.expect("Easy reviews make a card mature");
+    let lapse_at = matured_at + 10.0 * DAY;
+    log.push(reviewed(40, "lapse", "read:w", lapse_at, 1));
+    // A second card enters a day in, and never matures.
+    log.push(added(41, "x", "perro"));
+    log.push(reviewed(42, "x1", "read:x", T0 + DAY, 3));
+
+    let now = lapse_at + 1000.0;
+    let core = open(Rc::new(Cell::new(now)));
+    core.apply_remote(&log).unwrap();
+    assert!(
+        read_of(&core, "w")["stability"].as_f64().unwrap() < sapling_srs::MATURE_STABILITY_DAYS
+    );
+    let history = core.deck_history().unwrap();
+    let on = |at: f64| {
+        let day = day(at);
+        let row = history.iter().rev().find(|d| d.day <= day).unwrap();
+        (row.cards, row.mature)
+    };
+    assert_eq!(history.first().unwrap().day, day(T0));
+    assert_eq!(on(T0), (1.0, 0.0));
+    assert_eq!(on(T0 + DAY), (2.0, 0.0));
+    assert_eq!(on(matured_at - DAY), (2.0, 0.0));
+    assert_eq!(on(matured_at), (2.0, 1.0));
+    assert_eq!(on(lapse_at - DAY), (2.0, 1.0));
+    assert_eq!(on(now), (2.0, 0.0));
+    assert_eq!(history.last().unwrap().day, day(now));
 }

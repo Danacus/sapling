@@ -326,18 +326,24 @@
 			"added": 1
 		}
 	],
-	"dueBacklog": [
+	"deckHistory": [
 		{
 			"day": "2024-03-10",
-			"due": 2
+			"due": 2,
+			"cards": 2,
+			"mature": 0
 		},
 		{
 			"day": "2024-03-11",
-			"due": 2
+			"due": 2,
+			"cards": 2,
+			"mature": 0
 		},
 		{
 			"day": "2024-03-12",
-			"due": 2
+			"due": 2,
+			"cards": 2,
+			"mature": 0
 		}
 	],
 	"studySessions": [

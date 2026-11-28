@@ -41,10 +41,10 @@ use sapling_domain::events::{
 };
 use sapling_domain::objects::{object_refs, ContentObject, TextContent, MAX_OBJECT_BYTES};
 use sapling_domain::types::{
-    valid_media, BacklogDay, ChallengeResult, Conversation, ConversationDetail,
-    ConversationExchange, ConversationLearnerTurn, ConversationSummary, ConversationTeacherTurn,
-    DailyActivity, HistoryEntry, KnowledgeItem, Profile, ReadingMedia, ReadingText, StudyMode,
-    StudySession, StudySource, Verdict,
+    valid_media, ChallengeResult, Conversation, ConversationDetail, ConversationExchange,
+    ConversationLearnerTurn, ConversationSummary, ConversationTeacherTurn, DailyActivity, DeckDay,
+    HistoryEntry, KnowledgeItem, Profile, ReadingMedia, ReadingText, StudyMode, StudySession,
+    StudySource, Verdict,
 };
 
 /// Envelope version `export_data` writes: v4 is v3's log plus the content
@@ -979,47 +979,70 @@ impl Core {
         Ok(days.into_values().collect())
     }
 
-    /// The review backlog at the end of each local day, from the first card
-    /// review to today, oldest first; a day the count did not move is absent.
+    /// The deck at the end of each local day, from the first card review to
+    /// today, oldest first: how many cards were due, how many had been
+    /// reviewed at all, and how many were mature. A day no count moved on is
+    /// absent.
     ///
-    /// Replayed at read time from every card's reviews (`cards::due_histories`):
+    /// Replayed at read time from every card's reviews (`cards::card_histories`):
     /// after a review the card is due from its `due` until the next review, or
-    /// until now after the last. A sweep over those intervals gives the count.
-    pub fn due_backlog(&self) -> Result<Vec<BacklogDay>> {
+    /// until now after the last; it is in the deck from its first review, and
+    /// mature while the stability its latest review left is at least
+    /// [`sapling_srs::MATURE_STABILITY_DAYS`]. A sweep over those intervals
+    /// gives the counts.
+    pub fn deck_history(&self) -> Result<Vec<DeckDay>> {
         let now = (self.clock)();
-        let histories = cards::due_histories(&*self.sql)?;
+        let histories = cards::card_histories(&*self.sql)?;
         let mut first: Option<f64> = None;
-        let mut events: Vec<(f64, f64)> = Vec::new();
-        for reviews in &histories {
-            for (k, &(_, due)) in reviews.iter().enumerate() {
-                let end = reviews.get(k + 1).map(|&(at, _)| at);
-                if due >= end.unwrap_or(now) || due > now {
+        // (at, due, cards, mature) deltas.
+        let mut events: Vec<(f64, [f64; 3])> = Vec::new();
+        for steps in &histories {
+            let mut was_mature = false;
+            for (k, step) in steps.iter().enumerate() {
+                if step.at <= now {
+                    let mature = step.stability >= sapling_srs::MATURE_STABILITY_DAYS;
+                    let entered = if k == 0 { 1.0 } else { 0.0 };
+                    let matured = f64::from(u8::from(mature)) - f64::from(u8::from(was_mature));
+                    if entered != 0.0 || matured != 0.0 {
+                        events.push((step.at, [0.0, entered, matured]));
+                    }
+                    was_mature = mature;
+                }
+                let end = steps.get(k + 1).map(|next| next.at);
+                if step.due >= end.unwrap_or(now) || step.due > now {
                     continue;
                 }
-                events.push((due, 1.0));
+                events.push((step.due, [1.0, 0.0, 0.0]));
                 if let Some(end) = end.filter(|&end| end <= now) {
-                    events.push((end, -1.0));
+                    events.push((end, [-1.0, 0.0, 0.0]));
                 }
             }
-            if let Some(&(at, _)) = reviews.first() {
-                first = Some(first.map_or(at, |f: f64| f.min(at)));
+            if let Some(step) = steps.first() {
+                first = Some(first.map_or(step.at, |f: f64| f.min(step.at)));
             }
         }
         let Some(first) = first else {
             return Ok(vec![]);
         };
         events.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut days: BTreeMap<String, f64> = BTreeMap::new();
-        let mut due = 0.0;
+        let mut days: BTreeMap<String, [f64; 3]> = BTreeMap::new();
+        let mut counts = [0.0; 3];
         for (at, delta) in events {
-            due += delta;
-            days.insert(self.day.local_day(at), due);
+            for (count, d) in counts.iter_mut().zip(delta) {
+                *count += d;
+            }
+            days.insert(self.day.local_day(at), counts);
         }
-        days.entry(self.day.local_day(first)).or_insert(0.0);
-        days.insert(self.day.local_day(now), due);
+        days.entry(self.day.local_day(first)).or_insert([0.0; 3]);
+        days.insert(self.day.local_day(now), counts);
         Ok(days
             .into_iter()
-            .map(|(day, due)| BacklogDay { day, due })
+            .map(|(day, [due, cards, mature])| DeckDay {
+                day,
+                due,
+                cards,
+                mature,
+            })
             .collect())
     }
 

@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
-	import { dueBacklog, getDailyActivity, localDay, streakFrom, studySessions } from '$lib/db';
-	import type { BacklogDay, DailyActivity, StudySession } from '$lib/db';
+	import { deckHistory, getDailyActivity, localDay, streakFrom, studySessions } from '$lib/db';
+	import type { DailyActivity, DeckDay, StudySession } from '$lib/db';
 	import BackLink from '$lib/ui/BackLink.svelte';
 	import Spinner from '$lib/ui/Spinner.svelte';
-	import BacklogChart from './BacklogChart.svelte';
-	import { backlogSeries } from './backlog';
+	import DeckChart from './DeckChart.svelte';
+	import { deckSeries } from './deck';
 	import {
 		activityOf,
 		longestStreak,
@@ -23,7 +23,8 @@
 	let loadError = $state('');
 	let activity = $state<DailyActivity[]>([]);
 	let sessions = $state<StudySession[]>([]);
-	let backlog = $state<BacklogDay[]>([]);
+	let deck = $state<DeckDay[]>([]);
+	let deckHover = $state<number | null>(null);
 	const initialToday = localDay(Date.now());
 	let today = $state(initialToday);
 	let visibleMonth = $state(monthKey(initialToday));
@@ -34,12 +35,12 @@
 		let cancelled = false;
 		loading = true;
 		loadError = '';
-		Promise.all([getDailyActivity(), studySessions(0), dueBacklog()])
+		Promise.all([getDailyActivity(), studySessions(0), deckHistory()])
 			.then(([days, study, owed]) => {
 				if (cancelled) return;
 				activity = days;
 				sessions = study;
-				backlog = owed;
+				deck = owed;
 				today = localDay(Date.now());
 				visibleMonth = monthKey(today);
 				selected = today;
@@ -75,14 +76,35 @@
 		correct: monthEntries.reduce((sum, entry) => sum + entry.correct + entry.almost, 0)
 	}));
 
-	const backlogData = $derived(backlogSeries(backlog, today));
-	const backlogNow = $derived(backlogData[1].at(-1) ?? 0);
-	const backlogPeak = $derived(Math.max(0, ...backlogData[1]));
-	const backlogLabel = $derived.by(() => {
-		const first = backlog[0]?.day;
-		if (!first) return '';
-		return `Review backlog from ${longDate.format(dateOf(first))} to today: ${backlogNow} due now, at most ${backlogPeak}.`;
+	const deckData = $derived(deckSeries(deck, today));
+	const deckLast = $derived(deckData.xs.length - 1);
+	/** The counts the header shows: the hovered day's, else today's. */
+	const deckAt = $derived.by(() => {
+		const index = deckHover ?? deckLast;
+		return {
+			when:
+				deckHover === null || deckHover === deckLast
+					? 'Today'
+					: longDate.format(new Date(deckData.xs[index] * 1000)),
+			due: deckData.due[index] ?? 0,
+			cards: deckData.cards[index] ?? 0,
+			mature: deckData.mature[index] ?? 0
+		};
 	});
+	const deckSince = $derived.by(() => (deck[0] ? longDate.format(dateOf(deck[0].day)) : ''));
+	const deckLabel = $derived(
+		`Cards in the deck from ${deckSince} to today: ${deckData.cards[deckLast] ?? 0} now, ${deckData.mature[deckLast] ?? 0} of them mature.`
+	);
+	const backlogLabel = $derived(
+		`Review backlog from ${deckSince} to today: ${deckData.due[deckLast] ?? 0} due now, at most ${Math.max(0, ...deckData.due)}.`
+	);
+	const deckLines = $derived([
+		{ label: 'In the deck', values: deckData.cards, token: '--primary', fill: 0.16 },
+		{ label: 'Mature', values: deckData.mature, token: '--primary', fill: 0.45 }
+	]);
+	const dueLines = $derived([
+		{ label: 'Due', values: deckData.due, token: '--accent', fill: 0.22 }
+	]);
 
 	function dateOf(day: string): Date {
 		const [year, month, date] = day.split('-').map(Number);
@@ -330,18 +352,57 @@
 			</div>
 		</section>
 
-		{#if backlogData[0].length}
-			<section class="backlog card ll-rise" style="animation-delay: 210ms">
-				<header class="backlog-head">
+		{#if deckData.xs.length}
+			<section class="deck card ll-rise" style="animation-delay: 210ms">
+				<header class="deck-head">
 					<div>
-						<p class="eyebrow">Review backlog</p>
-						<h2>Cards due over time</h2>
+						<p class="eyebrow">Your deck</p>
+						<h2>Cards over time</h2>
 					</div>
-					<p class="backlog-now"><strong>{backlogNow}</strong><span>due now</span></p>
+					<p class="deck-when" aria-live="polite">{deckAt.when}</p>
 				</header>
-				<BacklogChart data={backlogData} label={backlogLabel} />
+				<dl class="deck-stats">
+					<div>
+						<dt><span class="swatch due"></span>Due</dt>
+						<dd>{deckAt.due}</dd>
+					</div>
+					<div>
+						<dt><span class="swatch cards"></span>In the deck</dt>
+						<dd>{deckAt.cards}</dd>
+					</div>
+					<div>
+						<dt><span class="swatch mature"></span>Mature</dt>
+						<dd>
+							{deckAt.mature}<small
+								>{deckAt.cards ? ` · ${pct(deckAt.mature, deckAt.cards)}%` : ''}</small
+							>
+						</dd>
+					</div>
+				</dl>
+				<div class="deck-plots">
+					<p class="plot-title">In the deck <span>· mature darker</span></p>
+					<DeckChart
+						xs={deckData.xs}
+						lines={deckLines}
+						label={deckLabel}
+						height={150}
+						xAxis={false}
+						sync="deck"
+						onhover={(index) => (deckHover = index)}
+					/>
+					<p class="plot-title">Due</p>
+					<DeckChart
+						xs={deckData.xs}
+						lines={dueLines}
+						label={backlogLabel}
+						height={130}
+						sync="deck"
+						onhover={(index) => (deckHover = index)}
+					/>
+				</div>
 				<p class="study-note">
-					How many cards were waiting at the end of each day. Suspended cards are left out.
+					Counts at the end of each day. A card joins the deck at its first review and is mature
+					once it would hold for a month or more; suspended cards are left out.
 				</p>
 			</section>
 		{/if}
@@ -823,36 +884,82 @@
 		font-weight: 800;
 		color: var(--text-muted);
 	}
-	.backlog {
+	.deck {
 		display: grid;
 		gap: 0.75rem;
 		max-width: none;
 	}
-	.backlog-head {
+	.deck-head {
 		display: flex;
 		align-items: flex-end;
 		justify-content: space-between;
 		gap: 1rem;
 	}
-	.backlog-head h2 {
+	.deck-head h2 {
 		margin: 0;
 	}
-	.backlog-now {
-		display: flex;
-		align-items: baseline;
-		gap: 0.35rem;
+	.deck-when {
 		margin: 0;
-	}
-	.backlog-now strong {
-		font-family: var(--font-display);
-		font-size: 2.1rem;
-		line-height: 1;
-		color: var(--primary-strong);
-		font-variant-numeric: tabular-nums;
-	}
-	.backlog-now span {
 		color: var(--text-muted);
 		font-weight: 700;
+		font-size: 0.85rem;
+	}
+	.deck-stats {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 0.75rem;
+		margin: 0;
+	}
+	.deck-stats dt {
+		display: flex;
+		align-items: center;
+		gap: 0.35rem;
+		color: var(--text-muted);
+		font-size: 0.72rem;
+		font-weight: 800;
+	}
+	.deck-stats dd {
+		margin: 0.15rem 0 0;
+		font-family: var(--font-display);
+		font-size: 1.7rem;
+		line-height: 1;
+		color: var(--text);
+		font-variant-numeric: tabular-nums;
+	}
+	.deck-stats small {
+		font-family: var(--font);
+		font-size: 0.75rem;
+		font-weight: 700;
+		color: var(--text-muted);
+	}
+	.swatch {
+		width: 0.7rem;
+		height: 0.7rem;
+		border-radius: 3px;
+		flex: none;
+	}
+	.swatch.due {
+		background: var(--accent);
+	}
+	.swatch.cards {
+		background: color-mix(in srgb, var(--primary) 30%, var(--surface));
+		box-shadow: inset 0 0 0 2px var(--primary);
+	}
+	.swatch.mature {
+		background: var(--primary);
+	}
+	.deck-plots {
+		display: grid;
+		gap: 0.35rem;
+	}
+	.plot-title {
+		margin: 0.4rem 0 0;
+		font-size: 0.75rem;
+		font-weight: 800;
+		color: var(--text-muted);
+	}
+	.plot-title span {
+		font-weight: 600;
 	}
 	.error {
 		margin: 0;

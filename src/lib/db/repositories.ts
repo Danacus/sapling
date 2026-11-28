@@ -19,9 +19,9 @@ export { challengeOf } from './database';
 export { activityByDay, localDay, previousDay, streakFrom } from './day';
 export {
 	EXPORT_VERSION,
-	type BacklogDay,
 	type ConversationSummary,
 	type DailyActivity,
+	type DeckDay,
 	type ExportEnvelope,
 	type LanguageProfile,
 	type StudySession
@@ -72,8 +72,8 @@ export const overturnResult = forward('overturnResult');
 export const recentResults = forward('recentResults');
 export const getRatings = forward('getRatings');
 export const getDailyActivity = forward('getDailyActivity');
-/** Cards due at the end of each local day; {@link Backend.dueBacklog}. */
-export const dueBacklog = forward('dueBacklog');
+/** Cards due, in the deck and mature at the end of each local day; {@link Backend.deckHistory}. */
+export const deckHistory = forward('deckHistory');
 /** Study time per mode and local hour; {@link Backend.studySessions}. */
 export const studySessions = forward('studySessions');
 
