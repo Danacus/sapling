@@ -823,8 +823,11 @@ the `main` build that follows a squash merge; a phone that installed one sits
 out a build or two until `main` catches up.
 
 **On a push to `main`, the APK becomes a GitHub prerelease** `v<version>`, with
-`sapling-<version>.apk` attached and the commit subjects since the previous `v*`
-tag as its notes. Only an APK signed with the real key is published — a
+`sapling-<version>.apk` and `sapling-<version>-x86_64.AppImage` attached and the
+commit subjects since the previous `v*` tag as its notes. The `release` job
+publishes it after `android` and `appimage`; a failed AppImage build publishes
+the APK alone. The AppImage is named by that version but built with
+`tauri.conf.json`'s own. Only an APK signed with the real key is published — a
 debug-signed one could not update anything — and a re-run of a published commit
 finds its tag and does nothing. The step keeps the newest ten `v*` prereleases
 and deletes older ones with their tags; a full release is never touched.
@@ -1290,10 +1293,16 @@ WebKit abort with `Could not create default EGL display: EGL_BAD_PARAMETER` —
 a window that never paints. Tauri hands linuxdeploy a fixed argument list and
 will not spawn a wrapper script in its place, so the job unpacks the finished
 image, deletes the four files and packs it again with the appimage plugin
-Tauri caches (appimagetool over the same AppDir). The job checks the extracted image for a
-non-nix interpreter, for no `libwayland-*` and for bundled `libgst*.so` files,
+Tauri caches (appimagetool over the same AppDir). Before repacking, it also adds
+`unset GIO_EXTRA_MODULES` to the GTK plugin's AppRun hook. GIO scans the host's
+extra modules before the image's `GIO_MODULE_DIR` and skips any later module
+with the same file name. So on NixOS the host's glib-networking
+`libgiognutls.so` would shadow the bundled one, fail against the bundled
+gnutls, and leave the webview with no TLS. The job checks the extracted image for a
+non-nix interpreter, for no `libwayland-*`, for that hook line and for bundled `libgst*.so` files,
 then uploads `target/release/bundle/appimage/*.AppImage` as
-`sapling-linux-x86_64-appimage`. `bundle.active` is `true` for it;
+`sapling-linux-x86_64-appimage`, which `release` attaches to the prerelease
+([Versions and releases](#versions-and-releases)). `bundle.active` is `true` for it;
 `desktop:build`'s `--no-bundle` still skips bundling for the plain binary.
 
 On NixOS the image runs under `appimage-run`; the nix package is the better

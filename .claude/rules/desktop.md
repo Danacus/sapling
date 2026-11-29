@@ -542,8 +542,10 @@ someone to run the check by hand.
   from the version string or reset the count (a force-push to `main`, a shallow
   checkout): a phone refuses an APK whose versionCode is lower than the
   installed one. On a push to `main`, a release-signed APK becomes the GitHub
-  prerelease `v<version>`, which Obtainium follows; the step prunes to the
-  newest ten `v*` prereleases and never touches a full release.
+  prerelease `v<version>`, which Obtainium follows. The `release` job publishes
+  it after `android` and `appimage`, with the AppImage attached when that job
+  succeeded. It prunes to the newest ten `v*` prereleases and never touches a
+  full release.
 
 - **`gen/android` is committed, and the CI job may never regenerate it.** It
   started out generated per run; it is a checked-in tree now because two things

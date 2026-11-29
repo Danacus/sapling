@@ -41,7 +41,8 @@
 # which is what Obtainium follows (docs/desktop.md, "Versions and releases").
 #
 # `appimage`: the same crate once more, as a Linux AppImage, uploaded as a
-# workflow artifact and gating nothing — the nix package in `flake.nix` is the
+# workflow artifact and attached to that prerelease (`release`, which waits for
+# both but needs only the APK), gating nothing — the nix package in `flake.nix` is the
 # NixOS path, this is the one for every other Linux. It follows `android`'s
 # shape: the web bundle is built under nix first and `beforeBuildCommand` is
 # overridden away, and **the Rust half must not come from nix at all** — a
@@ -213,10 +214,9 @@ jobs:
 
   android:
     runs-on: ubuntu-latest
-    # `write` for the prerelease at the end, and for nothing else. The workflow
-    # default stays `read` for every other job.
-    permissions:
-      contents: write
+    # The version, for `release`.
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       # Full history, because the version is the commit count — a shallow clone
       # counts 1 — and because the release notes are the log since the last
@@ -231,6 +231,7 @@ jobs:
       # downgrade, across minor bumps included. The overrides reach Tauri as one
       # more `--config`, merged over the file, in the APK step.
       - name: Work out the version
+        id: version
         run: |
           set -eu
           base=$(jq -r .version crates/sapling-desktop/tauri.conf.json)
@@ -241,6 +242,7 @@ jobs:
           count=$(git rev-list --count HEAD)
           version="${base%.*}.$count"
           echo "SAPLING_VERSION=$version" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "SAPLING_ANDROID_CONFIG=$(jq -nc --arg v "$version" --argjson c "$count" \
             '{version: $v, bundle: {android: {versionCode: $c}}}')" >> "$GITHUB_ENV"
           echo "Sapling $version (versionCode $count)"
@@ -458,52 +460,6 @@ jobs:
           path: crates/sapling-desktop/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
           if-no-files-found: error
 
-      # The same APK as a prerelease, for Obtainium (docs/desktop.md). Pushes to
-      # `main` only, and only when it carries the real key: a debug-signed APK
-      # cannot update an installed one, so publishing it would only strand
-      # whoever followed it. A re-run of a published commit finds its tag and
-      # stops. The release is created through the API (`gh`), so the tag is
-      # made on GitHub at `GITHUB_SHA`; nothing is pushed from here. Pruning
-      # keeps the newest ten `v*` prereleases and deletes the rest with their
-      # tags — anything that is not a prerelease is never touched.
-      - name: Publish the prerelease
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          HAS_RELEASE_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
-        run: |
-          set -eu
-          if [ "$HAS_RELEASE_KEY" != true ]; then
-            echo "No ANDROID_KEYSTORE_BASE64, so this APK is debug-signed and is not published."
-            exit 0
-          fi
-          tag="v$SAPLING_VERSION"
-          if gh release view "$tag" > /dev/null 2>&1; then
-            echo "$tag is already published (a re-run); nothing to do."
-            exit 0
-          fi
-          asset="$RUNNER_TEMP/sapling-$SAPLING_VERSION.apk"
-          cp crates/sapling-desktop/gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk "$asset"
-          notes="$RUNNER_TEMP/notes.md"
-          prev=$(git describe --tags --abbrev=0 --match 'v*' HEAD 2> /dev/null || true)
-          {
-            echo "Built from ${GITHUB_SHA::12}."
-            echo
-            if [ -n "$prev" ]; then
-              git log --no-merges --max-count=50 --format='- %s' "$prev..HEAD"
-            else
-              git log -1 --format='- %s'
-            fi
-          } > "$notes"
-          gh release create "$tag" "$asset" \
-            --prerelease --target "$GITHUB_SHA" \
-            --title "Sapling $SAPLING_VERSION" --notes-file "$notes"
-          gh release list --limit 200 --json tagName,isPrerelease \
-            --jq '.[] | select(.isPrerelease and (.tagName | startswith("v"))) | .tagName' |
-            tail -n +11 |
-            while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
-
   appimage:
     # Pinned, not `ubuntu-latest`: an AppImage runs on any glibc at least as
     # new as the one it was linked against, so the build wants the oldest
@@ -612,12 +568,21 @@ jobs:
       # so the image is unpacked, pruned and packed again with the same
       # appimage plugin Tauri just downloaded into its tool cache — which is
       # appimagetool with the AppDir it already made, so nothing else changes.
+      #
+      # The same repack also clears the host's `GIO_EXTRA_MODULES` in the GTK
+      # hook. GIO scans that list before the image's `GIO_MODULE_DIR` and skips
+      # any later module with the same file name, so NixOS's glib-networking
+      # `libgiognutls.so` stands in for the bundled one, fails against the
+      # bundled gnutls (`GNUTLS_3_7_4' not found`), and the webview has no TLS
+      # backend at all (measured 2026-11-29). Host GIO modules are built for
+      # the host's glib, never the image's, so none of them belongs in here.
       - name: Drop libwayland from the AppImage
         run: |
           set -eux
           image=$(ls target/release/bundle/appimage/*.AppImage)
           "$image" --appimage-extract > /dev/null
           rm -v squashfs-root/usr/lib/libwayland-*.so*
+          echo 'unset GIO_EXTRA_MODULES' >> squashfs-root/apprun-hooks/linuxdeploy-plugin-gtk.sh
           rm "$image"
           APPIMAGE_EXTRACT_AND_RUN=1 OUTPUT="$image" ARCH=x86_64 \
             ~/.cache/tauri/linuxdeploy-plugin-appimage.AppImage --appdir squashfs-root
@@ -627,7 +592,7 @@ jobs:
       # What is checked is the image, not the build log: that it is a Linux
       # binary rather than a nix one (an interpreter under `/nix/store` means
       # the header's warning was ignored somewhere), that the libwayland
-      # pruning above held, and that the GStreamer plugins actually made it
+      # pruning and the GIO hook above held, and that the GStreamer plugins actually made it
       # in — without them the first `<video>` takes the web process down
       # (docs/desktop.md).
       - name: Check the AppImage
@@ -647,6 +612,10 @@ jobs:
             echo "libwayland is still in the image — the pruning step above did not take." >&2
             exit 1
           fi
+          if ! grep -qx 'unset GIO_EXTRA_MODULES' squashfs-root/apprun-hooks/linuxdeploy-plugin-gtk.sh; then
+            echo "The GTK hook does not clear GIO_EXTRA_MODULES — HTTPS breaks on NixOS." >&2
+            exit 1
+          fi
           echo "--- GStreamer plugins in the image"
           find squashfs-root -name 'libgst*.so' | head -n 20
           n=$(find squashfs-root -name 'libgst*.so' | wc -l)
@@ -662,3 +631,83 @@ jobs:
           name: sapling-linux-x86_64-appimage
           path: target/release/bundle/appimage/*.AppImage
           if-no-files-found: error
+
+  # The APK and the AppImage as one prerelease `v<version>`, for Obtainium
+  # (docs/desktop.md). Pushes to `main` only, and only when the APK carries the
+  # real key: a debug-signed APK cannot update an installed one, so publishing
+  # it would only strand whoever followed it. It waits for both builds but needs
+  # only the APK — a red `appimage` publishes the release without the image. A
+  # re-run of a published commit finds its tag and stops. The release is
+  # created through the API (`gh`), so the tag is made on GitHub at
+  # `GITHUB_SHA`; nothing is pushed from here. Pruning keeps the newest ten `v*`
+  # prereleases and deletes the rest with their tags — anything that is not a
+  # prerelease is never touched.
+  release:
+    needs: [android, appimage]
+    if: >-
+      always() && needs.android.result == 'success' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # The one job that writes; the workflow default stays `read`.
+    permissions:
+      contents: write
+    steps:
+      # Full history: the notes are the log since the last `v*` tag.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: sapling-android-apk
+          path: ${{ runner.temp }}/apk
+
+      - uses: actions/download-artifact@v7
+        if: needs.appimage.result == 'success'
+        with:
+          name: sapling-linux-x86_64-appimage
+          path: ${{ runner.temp }}/appimage
+
+      - name: Publish the prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HAS_RELEASE_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          SAPLING_VERSION: ${{ needs.android.outputs.version }}
+        run: |
+          set -eu
+          if [ "$HAS_RELEASE_KEY" != true ]; then
+            echo "No ANDROID_KEYSTORE_BASE64, so this APK is debug-signed and is not published."
+            exit 0
+          fi
+          tag="v$SAPLING_VERSION"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag is already published (a re-run); nothing to do."
+            exit 0
+          fi
+          assets=("$RUNNER_TEMP/sapling-$SAPLING_VERSION.apk")
+          mv "$RUNNER_TEMP"/apk/*.apk "${assets[0]}"
+          if ls "$RUNNER_TEMP"/appimage/*.AppImage > /dev/null 2>&1; then
+            assets+=("$RUNNER_TEMP/sapling-$SAPLING_VERSION-x86_64.AppImage")
+            mv "$RUNNER_TEMP"/appimage/*.AppImage "${assets[1]}"
+          else
+            echo "No AppImage (the appimage job failed); publishing the APK alone."
+          fi
+          notes="$RUNNER_TEMP/notes.md"
+          prev=$(git describe --tags --abbrev=0 --match 'v*' HEAD 2> /dev/null || true)
+          {
+            echo "Built from ${GITHUB_SHA::12}."
+            echo
+            if [ -n "$prev" ]; then
+              git log --no-merges --max-count=50 --format='- %s' "$prev..HEAD"
+            else
+              git log -1 --format='- %s'
+            fi
+          } > "$notes"
+          gh release create "$tag" "${assets[@]}" \
+            --prerelease --target "$GITHUB_SHA" \
+            --title "Sapling $SAPLING_VERSION" --notes-file "$notes"
+          gh release list --limit 200 --json tagName,isPrerelease \
+            --jq '.[] | select(.isPrerelease and (.tagName | startswith("v"))) | .tagName' |
+            tail -n +11 |
+            while read -r old; do gh release delete "$old" --yes --cleanup-tag; done

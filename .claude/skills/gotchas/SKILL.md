@@ -254,6 +254,15 @@ rewrite; a dated line about a real incident is worth more than a tidy rule.
   files and packs it again with the `linuxdeploy-plugin-appimage.AppImage`
   Tauri caches beside it (appimagetool over the same AppDir), and the check
   step fails if any made it back in.
+- **The AppImage must clear `GIO_EXTRA_MODULES` (2026-11-29).** NixOS exports
+  it (glib-networking, dconf, gvfs). GIO scans those directories before the
+  image's `GIO_MODULE_DIR` and blocks duplicates by file name, so the host's
+  `libgiognutls.so` shadows the bundled one, fails against the bundled gnutls
+  (`version 'GNUTLS_3_7_4' not found`), and the webview has **no TLS backend**:
+  every HTTPS fetch fails. The `undefined symbol: g_task_set_static_name` /
+  `g_assertion_message_cmpint` lines are the same mismatch against the bundled
+  glib 2.72. The `appimage` job's repack appends `unset GIO_EXTRA_MODULES` to
+  `apprun-hooks/linuxdeploy-plugin-gtk.sh`, and the check step greps for it.
 - **`fetchPnpmDeps` needs `fetcherVersion = 4` with pnpm 11 (2026-09-21)**, and
   its hash covers the whole pnpm store the lockfile describes, so it rots on
   every `pnpm-lock.yaml` change: set it to `""`, build, copy the `got:` value
