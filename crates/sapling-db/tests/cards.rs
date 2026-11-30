@@ -1,15 +1,18 @@
 //! Cards (`docs/cards.md`): each card folds its own reviews whatever the
 //! arrival order, an undo takes its review out before or after it lands,
 //! statuses and settings are last-writer-wins, legacy reviews fold as `read`,
-//! entry is derived at read time, and the Words deck's queue buries siblings
-//! and keeps to its daily new limit.
+//! entry is derived at read time, and the Words deck's queue buries siblings,
+//! keeps to its daily new limit, serves reviews in its order and holds them —
+//! and new cards with them — to its daily review cap.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use sapling_db::cards::QueueKind;
 use sapling_db::Core;
-use sapling_domain::cards::{CardStatus, EntrySetting, ReviewSettings, Template, TemplateSettings};
+use sapling_domain::cards::{
+    CardStatus, DeckSettings, EntrySetting, ReviewOrder, ReviewSettings, Template, TemplateSettings,
+};
 use sapling_domain::types::KnowledgeItem;
 use sapling_domain::Utc;
 use sapling_store::rusqlite_sql::RusqliteSql;
@@ -314,6 +317,164 @@ fn the_words_deck_buries_siblings_and_keeps_its_new_limit() {
     );
     assert!(core.review_card("read:gone", 3.0, 0.0).is_err());
     assert!(core.review_card("read:w01", 5.0, 0.0).is_err());
+}
+
+/// The Words deck's settings, everything else at its default.
+fn set_words_deck(core: &Core, cap: Option<f64>, order: Option<ReviewOrder>) {
+    let mut settings = core.get_review_settings().unwrap();
+    settings.decks.words = Some(DeckSettings {
+        new_per_day: 20.0,
+        reviews_per_day: cap,
+        review_order: order,
+    });
+    core.set_review_settings(&settings).unwrap();
+}
+
+fn review_cards(core: &Core) -> Vec<String> {
+    core.review_queue()
+        .unwrap()
+        .cards
+        .into_iter()
+        .filter(|c| c.queue == QueueKind::Review)
+        .map(|c| c.card)
+        .collect()
+}
+
+#[test]
+fn the_words_deck_serves_its_reviews_in_the_order_it_is_set_to() {
+    // `a` is Easy on its first review: long stability, due first, but well
+    // remembered by now. `b` graduated later through two Good steps: short
+    // stability, due later, and weaker now.
+    let clock = Rc::new(Cell::new(T0 + 14.0 * DAY));
+    let core = open(clock);
+    core.apply_remote(&[
+        added(1, "a", "gato"),
+        added(2, "b", "perro"),
+        reviewed(3, "ra", "read:a", T0, 4),
+        reviewed(4, "rb1", "read:b", T0 + 7.0 * DAY, 3),
+        reviewed(5, "rb2", "read:b", T0 + 7.0 * DAY + 600_000.0, 3),
+    ])
+    .unwrap();
+    let a = item(&core, "a").cards.unwrap().read.unwrap();
+    let b = item(&core, "b").cards.unwrap().read.unwrap();
+    assert!(a.retrievability > b.retrievability && a.due < b.due);
+
+    assert_eq!(
+        review_cards(&core),
+        ["read:b", "read:a"],
+        "weakest by default"
+    );
+    for (order, expected) in [
+        (ReviewOrder::Weakest, ["read:b", "read:a"]),
+        (ReviewOrder::Strongest, ["read:a", "read:b"]),
+        (ReviewOrder::Due, ["read:a", "read:b"]),
+    ] {
+        set_words_deck(&core, None, Some(order));
+        assert_eq!(review_cards(&core), expected, "{order:?}");
+    }
+}
+
+/// Four words with a `read` card owed in the review state (their `recall`
+/// and `listen` entered and new), one with a learning step owed, and five
+/// never reviewed.
+fn backlog_core() -> Core {
+    let now = T0 + 20.0 * DAY;
+    let core = open(Rc::new(Cell::new(now)));
+    let mut log: Vec<Value> = (0..10)
+        .map(|i| added(i + 1, &format!("w{i}"), &format!("t{i}")))
+        .collect();
+    for i in 0..4 {
+        log.push(reviewed(
+            20 + i,
+            &format!("r{i}"),
+            &format!("read:w{i}"),
+            T0 + f64::from(i) * 1000.0,
+            4,
+        ));
+    }
+    // Again on a new card: a one-minute step, owed four minutes ago.
+    log.push(reviewed(30, "rl", "read:w4", now - 300_000.0, 1));
+    core.apply_remote(&log).unwrap();
+    core
+}
+
+#[test]
+fn without_a_cap_every_owed_card_is_due() {
+    let core = backlog_core();
+    let queue = core.review_queue().unwrap();
+    assert_eq!(queue.due, 5.0);
+    assert_eq!(queue.owed, 5.0);
+    // Five unreviewed `read` cards, and the Easy words' recall and listen.
+    assert_eq!(queue.new, 13.0);
+    assert_eq!(queue.cards[0].queue, QueueKind::Learning);
+    let decks = core.review_decks().unwrap();
+    assert_eq!((decks[0].due, decks[0].owed), (5.0, 5.0));
+}
+
+#[test]
+fn a_review_cap_holds_back_reviews_and_new_cards_but_never_a_learning_step() {
+    let core = backlog_core();
+    set_words_deck(&core, Some(2.0), None);
+    let queue = core.review_queue().unwrap();
+    assert_eq!(queue.due, 3.0, "the learning step and two reviews");
+    assert_eq!(queue.owed, 5.0, "what is owed, the cap ignored");
+    assert_eq!(queue.new, 0.0, "no new card while reviews wait");
+    let kinds: Vec<QueueKind> = queue.cards.iter().map(|c| c.queue).collect();
+    assert_eq!(
+        kinds,
+        [QueueKind::Learning, QueueKind::Review, QueueKind::Review]
+    );
+    let decks = core.review_decks().unwrap();
+    assert_eq!((decks[0].due, decks[0].owed), (3.0, 5.0));
+
+    // A cap of nothing leaves the learning step.
+    set_words_deck(&core, Some(0.0), None);
+    let queue = core.review_queue().unwrap();
+    assert_eq!((queue.due, queue.owed, queue.new), (1.0, 5.0, 0.0));
+
+    // A cap the backlog fits in holds nothing back, new cards included.
+    set_words_deck(&core, Some(4.0), None);
+    let queue = core.review_queue().unwrap();
+    assert_eq!((queue.due, queue.owed, queue.new), (5.0, 5.0, 13.0));
+}
+
+#[test]
+fn a_review_cap_spends_reviews_filed_earlier_today_but_not_learning_steps() {
+    let core = backlog_core();
+    set_words_deck(&core, Some(3.0), None);
+    assert_eq!(review_cards(&core).len(), 3);
+
+    // The learning step, graded: its state before was learning, so the cap
+    // is untouched.
+    core.review_card("read:w4", 3.0, 1000.0).unwrap();
+    assert_eq!(review_cards(&core).len(), 3);
+
+    // A review card graded spends one; three are left owed, two may show.
+    let head = review_cards(&core)[0].clone();
+    core.review_card(&head, 3.0, 1000.0).unwrap();
+    let queue = core.review_queue().unwrap();
+    assert_eq!(review_cards(&core).len(), 2);
+    assert_eq!(queue.owed, 3.0);
+    assert_eq!(queue.new, 0.0, "one review still waits");
+
+    // A lapse spends one too: it was in the review state when graded.
+    let head = review_cards(&core)[0].clone();
+    let lapse = core.review_card(&head, 1.0, 1000.0).unwrap();
+    let queue = core.review_queue().unwrap();
+    assert_eq!(
+        queue
+            .cards
+            .iter()
+            .filter(|c| c.queue == QueueKind::Review)
+            .count(),
+        1,
+        "two left owed, one may show"
+    );
+    assert_eq!(queue.new, 0.0);
+
+    // An undone review gives its place back.
+    core.undo_card_review(&lapse.review_id).unwrap();
+    assert_eq!(review_cards(&core).len(), 2);
 }
 
 #[test]

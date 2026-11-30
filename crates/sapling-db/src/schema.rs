@@ -267,7 +267,12 @@ pub fn review_key(item_id: &str, at: f64, device: &str) -> String {
 /// Bumped for 21 when `studySessions` began counting reviews (Taal cards):
 /// `reviewTime` no longer keeps legacy `itemReviewed`s, which were practice
 /// answers already counted as such.
-pub const DERIVED_SCHEMA_VERSION: u32 = 21;
+///
+/// Bumped for 22 when a deck's settings gained `reviewsPerDay` and
+/// `reviewOrder`: `reviewSettings` holds the winning payload as this build
+/// re-serialises it, so an older build stored a newer device's settings with
+/// both stripped, and only the rebuild reads them back from the log.
+pub const DERIVED_SCHEMA_VERSION: u32 = 22;
 
 /// Every read table the materializer owns; `events`, `meta` and `objects`
 /// survive a rebuild.

@@ -19,8 +19,8 @@ use crate::schema::review_key;
 use crate::sql::{Error, Param, Result, Row, Sql};
 use sapling_domain::cards::write::{next_level, Written};
 use sapling_domain::cards::{
-    CardId, CardMemory, CardState, CardStatus, Deck, Entry, Face, ReviewSettings, Template,
-    WordCards, LEECH_LAPSES,
+    CardId, CardMemory, CardState, CardStatus, Deck, Entry, Face, ReviewOrder, ReviewSettings,
+    Template, WordCards, LEECH_LAPSES,
 };
 use sapling_domain::day::LocalDay;
 use sapling_domain::events::{
@@ -779,7 +779,11 @@ pub struct QueuedCard {
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ReviewQueue {
+    /// Owed cards queued now: learning steps, and review cards within the
+    /// day's cap.
     pub due: f64,
+    /// Every owed card, the cap ignored: `due` plus what the cap held back.
+    pub owed: f64,
     pub new: f64,
     pub cards: Vec<QueuedCard>,
     /// The next learning step due later today, when nothing else is.
@@ -794,6 +798,8 @@ pub struct ReviewQueue {
 pub struct DeckSummary {
     pub deck: Deck,
     pub due: f64,
+    /// Every owed card, a review cap ignored; equal to `due` without one.
+    pub owed: f64,
     pub new: f64,
 }
 
@@ -816,12 +822,15 @@ pub fn owed(row: &CardRow, now: f64) -> Option<QueueKind> {
     }
 }
 
-/// Learning first by due, then reviews lowest retrievability first, id last.
-pub fn order_owed(owed: &mut [(QueueKind, &CardRow)], now: f64) {
+/// Learning first by due, then reviews in the deck's order — lowest
+/// retrievability, highest, or earliest due — id last.
+pub fn order_owed(owed: &mut [(QueueKind, &CardRow)], now: f64, order: ReviewOrder) {
     owed.sort_by(|(ka, a), (kb, b)| {
-        let key = |k: &QueueKind, r: &CardRow| match k {
-            QueueKind::Learning => (0, r.fsrs.due),
-            _ => (1, current_retrievability(&r.fsrs, now)),
+        let key = |k: &QueueKind, r: &CardRow| match (k, order) {
+            (QueueKind::Learning, _) => (0, r.fsrs.due),
+            (_, ReviewOrder::Weakest) => (1, current_retrievability(&r.fsrs, now)),
+            (_, ReviewOrder::Strongest) => (1, -current_retrievability(&r.fsrs, now)),
+            (_, ReviewOrder::Due) => (1, r.fsrs.due),
         };
         let ((ga, va), (gb, vb)) = (key(ka, a), key(kb, b));
         ga.cmp(&gb)
@@ -856,6 +865,57 @@ pub fn new_today(sql: &dyn Sql, deck: Deck, now: f64, view_day: &dyn LocalDay) -
             count += 1;
         }
     }
+    Ok(count)
+}
+
+/// How many reviews today the Words deck's cards took while in the review
+/// state — what a daily review cap spends. Exact rather than estimated: each
+/// card reviewed today is replayed from its first review (as [`refold`]
+/// does), and a review counts when the state before it was `REVIEW`, so a new
+/// card's learning steps and a lapse's relearning steps spend nothing, while
+/// the lapse itself does. Legacy reviews were practice answers and never
+/// count; an undone review has already left `cardReviews`.
+pub fn reviews_today(sql: &dyn Sql, view: &WordView) -> Result<u32> {
+    let rows = sql.query(
+        &format!(
+            "SELECT r.id AS id, r.card AS card, r.at AS at, r.grade AS grade,
+                    r.durationMs AS durationMs, r.legacy AS legacy, r.facts AS facts
+             FROM cardReviews r
+             WHERE r.template IN {WORD_TEMPLATES}
+               AND EXISTS (SELECT 1 FROM items i WHERE i.id = r.subject)
+               AND r.card IN (SELECT card FROM cardReviews
+                              WHERE template IN {WORD_TEMPLATES} AND at >= ?)
+             ORDER BY r.card, r.at, r.id"
+        ),
+        &[Param::number(view.now - DAY_WINDOW_MS)],
+    )?;
+    let mut count = 0;
+    let mut tally = |card: Option<CardId>, reviews: &mut Vec<Review>| -> Result<()> {
+        if let Some(card) = card {
+            let states = replay(reviews, view.settings.retention(card.template))?;
+            for (i, r) in reviews.iter().enumerate() {
+                let before = if i == 0 { 0 } else { states[i - 1].state };
+                if before == REVIEW && !r.legacy && view.is_today(r.at) {
+                    count += 1;
+                }
+            }
+        }
+        reviews.clear();
+        Ok(())
+    };
+    let mut current: Option<CardId> = None;
+    let mut reviews = Vec::new();
+    for row in &rows {
+        let Some(card) = CardId::parse(row.text("card")?) else {
+            continue;
+        };
+        if current.as_ref() != Some(&card) {
+            tally(current.take(), &mut reviews)?;
+            current = Some(card.clone());
+        }
+        reviews.push(review_from(row, &card)?);
+    }
+    tally(current, &mut reviews)?;
     Ok(count)
 }
 
@@ -915,7 +975,28 @@ pub fn words_queue(sql: &dyn Sql, view: &WordView, items: &[KnowledgeItem]) -> R
             }
         }
     }
-    order_owed(&mut owed_cards, now);
+    order_owed(
+        &mut owed_cards,
+        now,
+        view.settings.review_order(Deck::Words),
+    );
+    // The daily review cap: learning steps are never held back; review cards
+    // past what is left of the cap today wait, in the deck's order. While the
+    // cap holds any back, no new card is offered — a backlog is not grown.
+    let owed_total = owed_cards.len();
+    let mut held_back = false;
+    if let Some(cap) = view.settings.reviews_per_day(Deck::Words) {
+        let allowed = cap.saturating_sub(reviews_today(sql, view)?) as usize;
+        let mut kept = 0;
+        owed_cards.retain(|(kind, _)| {
+            if *kind != QueueKind::Review {
+                return true;
+            }
+            kept += 1;
+            kept <= allowed
+        });
+        held_back = owed_cards.len() < owed_total;
+    }
     new_read.sort_by(|(a, _), (b, _)| {
         a.introduced_at
             .total_cmp(&b.introduced_at)
@@ -926,10 +1007,13 @@ pub fn words_queue(sql: &dyn Sql, view: &WordView, items: &[KnowledgeItem]) -> R
             .then_with(|| a.id.cmp(&b.id))
             .then(ta.cmp(tb))
     });
-    let left = view
-        .settings
-        .new_per_day(Deck::Words)
-        .saturating_sub(new_today(sql, Deck::Words, now, view.day)?) as usize;
+    let left = if held_back {
+        0
+    } else {
+        view.settings
+            .new_per_day(Deck::Words)
+            .saturating_sub(new_today(sql, Deck::Words, now, view.day)?) as usize
+    };
     let fresh: Vec<(&KnowledgeItem, Template)> = new_read
         .into_iter()
         .chain(new_rule.into_iter().map(|(i, t, _)| (i, t)))
@@ -954,6 +1038,7 @@ pub fn words_queue(sql: &dyn Sql, view: &WordView, items: &[KnowledgeItem]) -> R
     }
     Ok(ReviewQueue {
         due: owed_cards.len() as f64,
+        owed: owed_total as f64,
         new: fresh.len() as f64,
         later: if cards.is_empty() { later } else { None },
         cards,

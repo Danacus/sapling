@@ -349,10 +349,43 @@ pub struct TemplateSettings {
     pub retention: f64,
 }
 
+/// The order a deck serves its owed review cards in. Learning steps come
+/// first whatever it says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ReviewOrder {
+    /// Lowest current retrievability first: the card nearest forgetting.
+    #[default]
+    Weakest,
+    /// Highest current retrievability first: the cards a backlog can still
+    /// save cheaply, before they slip too.
+    Strongest,
+    /// Earliest due first.
+    Due,
+}
+
+/// A deck's limits and order. `newPerDay` is required, as it always was, so
+/// every stored payload parses; the rest are optional and absent is the
+/// default — no review cap, weakest first.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DeckSettings {
     pub new_per_day: f64,
+    /// Review-state cards served a day; absent is no cap.
+    #[serde(
+        default,
+        deserialize_with = "absent_or",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[ts(optional)]
+    pub reviews_per_day: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "absent_or",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[ts(optional)]
+    pub review_order: Option<ReviewOrder>,
 }
 
 /// Per template; a template left out is at its defaults.
@@ -422,7 +455,10 @@ pub struct ReviewSettings {
 }
 
 impl ReviewSettings {
-    /// Every template and deck present, at its default where unset.
+    /// Every template and deck present, at its default where unset. The
+    /// Words deck's order is filled in too, so the settings page sees it; its
+    /// review cap stays absent, since no cap is the default. Writing has
+    /// neither: its queue keeps weakest first and no cap.
     pub fn filled(&self) -> ReviewSettings {
         let mut out = self.clone();
         for template in Template::ALL {
@@ -449,10 +485,22 @@ impl ReviewSettings {
                 let new_per_day = deck.templates().first().map_or(0, |t| t.spec().new_per_day);
                 *at = Some(DeckSettings {
                     new_per_day: f64::from(new_per_day),
+                    reviews_per_day: None,
+                    review_order: None,
                 });
+            }
+            if let (Deck::Words, Some(d)) = (deck, at) {
+                d.review_order.get_or_insert_default();
             }
         }
         out
+    }
+
+    fn deck(&self, deck: Deck) -> Option<DeckSettings> {
+        match deck {
+            Deck::Words => self.decks.words,
+            Deck::Writing => self.decks.writing,
+        }
     }
 
     fn template_slot(&mut self, template: Template) -> &mut Option<TemplateSettings> {
@@ -487,16 +535,26 @@ impl ReviewSettings {
     }
 
     pub fn new_per_day(&self, deck: Deck) -> u32 {
-        let filled = self.filled();
-        let settings = match deck {
-            Deck::Words => filled.decks.words,
-            Deck::Writing => filled.decks.writing,
-        };
-        settings.map_or(0, |d| d.new_per_day.max(0.0) as u32)
+        self.filled()
+            .deck(deck)
+            .map_or(0, |d| d.new_per_day.max(0.0) as u32)
+    }
+
+    /// Review-state cards the deck serves a day, or `None` for no cap.
+    pub fn reviews_per_day(&self, deck: Deck) -> Option<u32> {
+        self.deck(deck)
+            .and_then(|d| d.reviews_per_day)
+            .map(|n| n.max(0.0) as u32)
+    }
+
+    pub fn review_order(&self, deck: Deck) -> ReviewOrder {
+        self.deck(deck)
+            .and_then(|d| d.review_order)
+            .unwrap_or_default()
     }
 
     /// Numbers a payload may carry: finite, entry days not negative,
-    /// retention a probability.
+    /// retention a probability, limits finite and not negative.
     pub fn is_valid(&self) -> bool {
         let templates = [
             &self.templates.read,
@@ -511,10 +569,10 @@ impl ReviewSettings {
                 EntrySetting::Off(_) => true,
             };
             entry && t.retention > 0.0 && t.retention < 1.0
-        }) && decks
-            .iter()
-            .flat_map(|d| d.iter())
-            .all(|d| d.new_per_day.is_finite() && d.new_per_day >= 0.0)
+        }) && decks.iter().flat_map(|d| d.iter()).all(|d| {
+            let limit = |n: f64| n.is_finite() && n >= 0.0;
+            limit(d.new_per_day) && d.reviews_per_day.is_none_or(limit)
+        })
     }
 }
 
@@ -575,6 +633,96 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&set).unwrap()["templates"]["recall"]["entry"],
             json!("off")
+        );
+    }
+
+    #[test]
+    fn a_deck_has_no_review_cap_and_serves_the_weakest_first_by_default() {
+        let empty = ReviewSettings::default();
+        assert_eq!(empty.reviews_per_day(Deck::Words), None);
+        assert_eq!(empty.review_order(Deck::Words), ReviewOrder::Weakest);
+        let filled = empty.filled();
+        let words = filled.decks.words.unwrap();
+        assert_eq!(words.reviews_per_day, None, "no cap stays absent");
+        assert_eq!(words.review_order, Some(ReviewOrder::Weakest));
+        assert_eq!(
+            filled.decks.writing.unwrap().review_order,
+            None,
+            "Writing has no order to set"
+        );
+
+        // A deck that names only its new limit — every payload before these
+        // fields — keeps the defaults, and filling it names the order.
+        let old: ReviewSettings =
+            serde_json::from_value(json!({ "decks": { "words": { "newPerDay": 5 } } })).unwrap();
+        assert_eq!(old.reviews_per_day(Deck::Words), None);
+        assert_eq!(old.review_order(Deck::Words), ReviewOrder::Weakest);
+        assert_eq!(
+            old.filled().decks.words.unwrap().review_order,
+            Some(ReviewOrder::Weakest)
+        );
+        assert_eq!(old.filled().decks.words.unwrap().new_per_day, 5.0);
+    }
+
+    #[test]
+    fn a_review_cap_and_order_round_trip_and_are_checked() {
+        let raw = json!({ "decks": { "words": {
+            "newPerDay": 10, "reviewsPerDay": 50, "reviewOrder": "strongest"
+        } } });
+        let set: ReviewSettings = serde_json::from_value(raw.clone()).unwrap();
+        assert_eq!(set.reviews_per_day(Deck::Words), Some(50));
+        assert_eq!(set.review_order(Deck::Words), ReviewOrder::Strongest);
+        assert_eq!(set.reviews_per_day(Deck::Writing), None);
+        assert!(set.is_valid());
+        let back: ReviewSettings =
+            serde_json::from_value(serde_json::to_value(&set).unwrap()).unwrap();
+        assert_eq!(back, set);
+        assert_eq!(
+            serde_json::to_value(&set).unwrap()["decks"]["words"]["reviewOrder"],
+            json!("strongest")
+        );
+        let plain = serde_json::to_value(ReviewSettings::default().filled()).unwrap();
+        assert!(
+            plain["decks"]["words"].get("reviewsPerDay").is_none(),
+            "no cap is omitted, never null"
+        );
+
+        let due: ReviewSettings = serde_json::from_value(
+            json!({ "decks": { "words": { "newPerDay": 0, "reviewsPerDay": 0, "reviewOrder": "due" } } }),
+        )
+        .unwrap();
+        assert_eq!(due.review_order(Deck::Words), ReviewOrder::Due);
+        assert_eq!(due.reviews_per_day(Deck::Words), Some(0));
+        assert!(due.is_valid(), "a cap of zero is a cap");
+
+        let negative: ReviewSettings = serde_json::from_value(
+            json!({ "decks": { "words": { "newPerDay": 1, "reviewsPerDay": -1 } } }),
+        )
+        .unwrap();
+        assert!(!negative.is_valid());
+        let infinite = ReviewSettings {
+            decks: DeckSettingsMap {
+                words: Some(DeckSettings {
+                    new_per_day: 1.0,
+                    reviews_per_day: Some(f64::INFINITY),
+                    review_order: None,
+                }),
+                writing: None,
+            },
+            ..ReviewSettings::default()
+        };
+        assert!(!infinite.is_valid());
+
+        assert!(serde_json::from_value::<ReviewSettings>(
+            json!({ "decks": { "words": { "newPerDay": 1, "reviewOrder": "random" } } })
+        )
+        .is_err());
+        assert!(
+            serde_json::from_value::<ReviewSettings>(
+                json!({ "decks": { "words": { "newPerDay": 1, "reviewsPerDay": null } } })
+            )
+            .is_err(),
+            "absent, never null"
         );
     }
 }

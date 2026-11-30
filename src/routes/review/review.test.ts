@@ -4,6 +4,7 @@ import type { Clip, QueuedCard } from '$lib/types';
 
 import {
 	clipPicker,
+	countsOf,
 	durationOf,
 	formatInterval,
 	gradeForKey,
@@ -112,5 +113,21 @@ describe('the review screen', () => {
 			{ text: ' and a gatos', reading: null }
 		];
 		expect(markTerm(tokens, 'gato').map((t) => t.marked)).toEqual([false, true, false]);
+	});
+});
+
+describe("a deck's counts line", () => {
+	it('reads due and new while nothing is held back', () => {
+		expect(countsOf({ due: 3, owed: 3, new: 5 })).toEqual([
+			{ value: 3, label: 'due', kind: 'due' },
+			{ value: 5, label: 'new', kind: 'new' }
+		]);
+	});
+
+	it('reads today and owed while a review cap holds cards back', () => {
+		expect(countsOf({ due: 50, owed: 212, new: 0 })).toEqual([
+			{ value: 50, label: 'today', kind: 'due' },
+			{ value: 212, label: 'owed', kind: 'owed' }
+		]);
 	});
 });

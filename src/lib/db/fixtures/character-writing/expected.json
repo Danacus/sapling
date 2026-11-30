@@ -556,7 +556,8 @@
 		},
 		"decks": {
 			"words": {
-				"newPerDay": 20
+				"newPerDay": 20,
+				"reviewOrder": "weakest"
 			},
 			"writing": {
 				"newPerDay": 5
@@ -565,6 +566,7 @@
 	},
 	"reviewQueue": {
 		"due": 2,
+		"owed": 2,
 		"new": 4,
 		"cards": [
 			{
@@ -959,11 +961,13 @@
 		{
 			"deck": "words",
 			"due": 2,
+			"owed": 2,
 			"new": 4
 		},
 		{
 			"deck": "writing",
 			"due": 2,
+			"owed": 2,
 			"new": 1
 		}
 	],

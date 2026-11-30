@@ -13,7 +13,7 @@ use ts_rs::TS;
 
 use crate::cards::{self, order_owed, owed, CardRow, QueueKind};
 use crate::sql::{Result, Row, Sql};
-use sapling_domain::cards::{CardId, CardMemory, CardStatus, Deck, Entry, Template};
+use sapling_domain::cards::{CardId, CardMemory, CardStatus, Deck, Entry, ReviewOrder, Template};
 use sapling_domain::day::LocalDay;
 use sapling_domain::writing::is_han;
 
@@ -165,7 +165,9 @@ pub fn session(
         .filter(|row| !suspended(&row.id.id()))
         .filter_map(|row| owed(row, now).map(|kind| (kind, row)))
         .collect();
-    order_owed(&mut due, now);
+    // The review order and cap are the Words deck's; Writing keeps weakest
+    // first and no cap, which the settings page does not offer it.
+    order_owed(&mut due, now, ReviewOrder::Weakest);
     let mut out = Vec::new();
     let mut owed_count = 0;
     for (_, row) in &due {

@@ -4,7 +4,9 @@
   `recall`, `listen`) and Writing (`write`, which is the `/write` screen) —
   each with its due and new counts. The core decides the queue (`reviewQueue`:
   learning steps, then reviews, then new cards to the daily limit, siblings
-  buried); this page shows its head, front first.
+  buried, reviews held to the day's cap); this page shows its head, front
+  first. While a cap holds owed cards back the counts read "N today · M owed"
+  (`countsOf`); the deck's limits and order are `/review/options`.
 
   Show answer (Space) turns the card over; Again/Hard/Good/Easy (1–4) grade it,
   each button carrying the interval the core computed. A grade is one
@@ -45,6 +47,7 @@
 
 	import {
 		clipPicker,
+		countsOf,
 		durationOf,
 		formatInterval,
 		GRADES,
@@ -272,7 +275,10 @@
 			</div>
 			{#if queue}
 				<p class="counts" aria-live="polite">
-					<span class="due">{queue.due}</span> due · <span class="new">{queue.new}</span> new
+					{#each countsOf(queue) as count, i (count.kind)}{#if i > 0}
+							·
+						{/if}<span class={count.kind}>{count.value}</span>
+						{count.label}{/each}
 				</p>
 			{/if}
 			<!-- Up here, out of the thumb's way: the foot holds only the card's buttons. -->
@@ -375,6 +381,12 @@
 					<p>A learning step is still to come today. This page brings it when it is time.</p>
 				{:else}
 					<h2>Done for today</h2>
+					{#if queue && queue.owed > queue.due}
+						<p>
+							{queue.owed - queue.due} more are owed. Your daily review limit keeps them for tomorrow
+							(<a href="/review/options">options</a>).
+						</p>
+					{/if}
 					<p>Practice uses the words you have learnt here.</p>
 					<a class="btn btn-primary" href="/learn">Practise</a>
 				{/if}
@@ -397,14 +409,20 @@
 			<div class="loading"><Spinner /></div>
 		{:else}
 			<div class="decks">
-				<a class="card deck ll-rise" href="/review?deck=words">
-					<h2>Words</h2>
+				<!-- The heading's link covers the card; Options sits above it. -->
+				<div class="card deck ll-rise">
+					<h2><a class="deck-open" href="/review?deck=words">Words</a></h2>
 					<p class="deck-copy">Read, recall and hear your words.</p>
-					<p class="deck-counts">
-						<span class="due">{words?.due ?? 0}</span> due ·
-						<span class="new">{words?.new ?? 0}</span> new
-					</p>
-				</a>
+					<div class="deck-foot">
+						<p class="deck-counts">
+							{#each countsOf(words ?? { due: 0, owed: 0, new: 0 }) as count, i (count.kind)}{#if i > 0}
+									·
+								{/if}<span class={count.kind}>{count.value}</span>
+								{count.label}{/each}
+						</p>
+						<a class="btn btn-ghost deck-options" href="/review/options">Options</a>
+					</div>
+				</div>
 				{#if chinese}
 					<a class="card deck ll-rise" href="/write" style="animation-delay: 60ms">
 						<h2>Writing</h2>
@@ -484,6 +502,10 @@
 
 	.due {
 		color: var(--primary-strong);
+	}
+
+	.owed {
+		color: var(--danger);
 	}
 
 	.new {
@@ -677,8 +699,35 @@
 	}
 
 	.deck {
+		position: relative;
 		color: inherit;
 		text-decoration: none;
+	}
+
+	.deck-open {
+		color: inherit;
+		text-decoration: none;
+	}
+
+	/* The whole card opens the deck, as it did when it was one link. */
+	.deck-open::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+	}
+
+	.deck-foot {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		align-self: stretch;
+	}
+
+	.deck-options {
+		position: relative;
+		z-index: 1;
 	}
 
 	.error {

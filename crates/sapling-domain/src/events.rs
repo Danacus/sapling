@@ -1151,7 +1151,10 @@ mod tests {
                         "listen": { "entry": 3, "retention": 0.9 },
                         "write": { "entry": 7, "retention": 0.9 }
                     },
-                    "decks": { "words": { "newPerDay": 20 }, "writing": { "newPerDay": 5 } }
+                    "decks": {
+                        "words": { "newPerDay": 20, "reviewsPerDay": 100, "reviewOrder": "strongest" },
+                        "writing": { "newPerDay": 5 }
+                    }
                 }),
             ),
         ]

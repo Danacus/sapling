@@ -44,15 +44,26 @@ A card **enters** when it may be introduced as new. Entry is decided at read tim
 
 The Review tab has two decks: **Words** (`read`, `recall`, `listen`) and **Writing** (`write`, the writing screen). Each shows its due and new counts. A deck's queue is, in order:
 
-1. Learning and relearning cards whose step is due now.
-2. Review cards due now, lowest retrievability first.
-3. New cards — entered, never reviewed, not suspended — up to the deck's daily new limit (Words: 20; Writing: 5). Count first reviews filed today, across that deck's templates. `read` cards come first, by the word's `introducedAt`; then cards entered by a rule or set `active`, strongest `read` first, ties by id.
+1. Learning and relearning cards whose step is due now, earliest first. These are never held back.
+2. Review cards due now, in the deck's **review order**, ties by id:
+   - *Weakest first* (the default): lowest current retrievability first, the card nearest forgetting.
+   - *Most saveable first*: highest retrievability first. With a backlog, these are the cards still cheap to keep, before they slip as well.
+   - *Oldest due first*: earliest `due` first.
+
+   Then the deck's **daily review limit**, if it has one (none by default): only that many review cards a day, less the reviews already spent today. A review spends the limit when its card was in the review state as it was graded — a lapse spends it, a new card's learning steps and a relearning step do not. It is counted exactly, by replaying each card reviewed today. An undone review gives its place back.
+3. New cards — entered, never reviewed, not suspended — up to the deck's daily new limit (Words: 20; Writing: 5). Count first reviews filed today, across that deck's templates. `read` cards come first, by the word's `introducedAt`; then cards entered by a rule or set `active`, strongest `read` first, ties by id. **While the review limit holds any review card back, no new card is offered**: a backlog is worked down, never grown.
+
+The deck counts both what is queued and what is owed. While the limit holds cards back the Review tab reads "N today · M owed" instead of "N due · K new", and the finished screen says how many wait for tomorrow.
+
+The review order and limit are the Words deck's. The Writing deck keeps weakest first and no limit.
 
 A day is the local day the app uses for streaks and activity.
 
 **Siblings are buried.** Once one card of a word has been reviewed today, its other word cards are not shown again today. The reviewed card's own learning steps still come back. `write` cards are not siblings of anything.
 
-There is no daily review limit.
+### Options
+
+`/review/options` edits the whole of the review settings and saves them as one object: the Words deck's new cards per day, reviews per day (blank for no limit) and review order; each word template's retention (70–99%) and entry threshold in days of `read` stability, or off (`read` only on or off); and, for a Chinese target, the Writing deck's new characters per day. What the page does not show — the `write` template, the Writing deck elsewhere — is saved as it was. The Words deck on the Review tab links to it.
 
 ### A review
 
@@ -74,9 +85,9 @@ There is no daily review limit.
 | `cardReviewed` | `card`, `grade` (1–4), `durationMs`; `legacy?` (an imported old history); `write` adds `level`, `mistakes`, `hinted`, `itemId`, `word` | every one folds; order `(at, event id)` |
 | `cardReviewUndone` | `reviewId` (the `cardReviewed`'s event id) | that review leaves the fold, whenever it arrives |
 | `cardStatusSet` | `card`, `status` (`auto`/`active`/`suspended`) | last writer wins by `(at, device, event id)` |
-| `reviewSettingsSet` | per template: `entry` (days, or `"off"`), `retention`; per deck: `newPerDay`; a template or deck left out is at its default | last writer wins by `(at, device, event id)`, whole object |
+| `reviewSettingsSet` | per template: `entry` (days, or `"off"`), `retention`; per deck: `newPerDay`, `reviewsPerDay?` (absent: no limit), `reviewOrder?` (`weakest`/`strongest`/`due`; absent: `weakest`); a template or deck left out is at its default | last writer wins by `(at, device, event id)`, whole object |
 
-The envelope carries `id` and `at`. A payload naming a card whose template does not exist, a `write` card that is not one Han character or lacks its facts, a grade outside 1–4, a status that is not one, or a retention outside (0, 1), does not parse.
+The envelope carries `id` and `at`. A payload naming a card whose template does not exist, a `write` card that is not one Han character or lacks its facts, a grade outside 1–4, a status that is not one, a retention outside (0, 1), a limit that is negative or not finite, or a review order that is not one, does not parse.
 
 A deleted word takes its `read`/`recall`/`listen` cards, their reviews and statuses with it, and a review of it arriving later is dropped. A word-card review of a word the log never adds folds, but no read shows it. A `write` card belongs to its character and survives any one word.
 

@@ -1,7 +1,8 @@
 /**
  * The Review tab's pure bookkeeping (`docs/cards.md`): what the next card is
  * given what this session skipped or holds back, the label a grade button
- * carries, the keys a review answers to, which of the found clips a card
+ * carries, the keys a review answers to, a deck's counts line (held back by
+ * a review cap or not), which of the found clips a card
  * shows and where the word sits in its line. The core decides the queue; this
  * only reads it.
  */
@@ -10,6 +11,31 @@ import type { RomanizedToken } from '$lib/romanize';
 import { Grade } from '$lib/srs';
 import { termKey } from '$lib/text';
 import type { Clip, QueuedCard } from '$lib/types';
+
+/** One figure of a deck's counts line, and the colour class it wears. */
+export interface DeckCount {
+	value: number;
+	label: string;
+	kind: 'due' | 'owed' | 'new';
+}
+
+/**
+ * A deck's counts line. "N due · M new" as a rule; while a daily review cap
+ * holds owed cards back (`owed > due`) it reads "N today · M owed" — the
+ * core offers no new card then, so there is no new count to show.
+ */
+export function countsOf(deck: { due: number; owed: number; new: number }): DeckCount[] {
+	if (deck.owed > deck.due) {
+		return [
+			{ value: deck.due, label: 'today', kind: 'due' },
+			{ value: deck.owed, label: 'owed', kind: 'owed' }
+		];
+	}
+	return [
+		{ value: deck.due, label: 'due', kind: 'due' },
+		{ value: deck.new, label: 'new', kind: 'new' }
+	];
+}
 
 /** The longest a review counts for, front to grade (the core caps it too). */
 export const MAX_DURATION_MS = 60_000;

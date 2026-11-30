@@ -750,11 +750,13 @@ impl Core {
             DeckSummary {
                 deck: Deck::Words,
                 due: words.due,
+                owed: words.owed,
                 new: words.new,
             },
             DeckSummary {
                 deck: Deck::Writing,
                 due: owed as f64,
+                owed: owed as f64,
                 new: (writing.len() - owed) as f64,
             },
         ])
