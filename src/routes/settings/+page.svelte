@@ -1346,7 +1346,7 @@
 					<div class="field">
 						<span class="label">Study time</span>
 						<p class="hint">
-							Your reading, conversations and practice count in your Taal challenge.
+							Your reading, conversations, practice and reviews count in your Taal challenge.
 						</p>
 						<p
 							class="sync-state"

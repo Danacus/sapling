@@ -412,7 +412,8 @@ pub struct StudySession {
     pub at: f64,
     pub mode: StudyMode,
     /// Active minutes in the hour, to 0.1 — `0` for practice, words and
-    /// writing, which are counted instead; `review` is its reviews' durations.
+    /// writing, which are counted instead; `review` is counted and has its
+    /// reviews' durations too.
     pub minutes: f64,
     /// Challenges answered in the hour — practice only, `0` otherwise.
     pub answers: f64,
@@ -420,6 +421,9 @@ pub struct StudySession {
     pub words: f64,
     /// Characters practised in the hour — `writing` mode only, `0` otherwise.
     pub characters: f64,
+    /// Word cards reviewed in the hour — `review` mode only, `0` otherwise.
+    /// The same hour's `minutes` are those reviews' durations.
+    pub reviews: f64,
 }
 
 /* -------------------------------------------------------------------------- */

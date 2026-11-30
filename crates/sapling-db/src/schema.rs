@@ -36,7 +36,8 @@ CREATE INDEX IF NOT EXISTS cardReviews_subject ON cardReviews(subject);
 CREATE INDEX IF NOT EXISTS cardReviews_at ON cardReviews(at);
 -- The time of every word-card review not undone, kept when its word is
 -- deleted (or was never added): study time a leaderboard was handed must not
--- shrink, as `studied` spans are kept.
+-- shrink, as `studied` spans are kept. Legacy `itemReviewed`s are left out:
+-- they were practice answers, which `results` already counts.
 CREATE TABLE IF NOT EXISTS reviewTime (
   id TEXT PRIMARY KEY, at REAL NOT NULL, durationMs REAL NOT NULL);
 -- Every undone review, so one that arrives after its undo stays out.
@@ -262,7 +263,11 @@ pub fn review_key(item_id: &str, at: f64, device: &str) -> String {
 /// `reviewTime`, `cardUndos`, `cardStatuses` and `reviewSettings` arrived, every legacy
 /// review and character practice folds into them, and `items`, `reviews`,
 /// `characters` and `characterPractices` lost or dropped their memory.
-pub const DERIVED_SCHEMA_VERSION: u32 = 20;
+///
+/// Bumped for 21 when `studySessions` began counting reviews (Taal cards):
+/// `reviewTime` no longer keeps legacy `itemReviewed`s, which were practice
+/// answers already counted as such.
+pub const DERIVED_SCHEMA_VERSION: u32 = 21;
 
 /// Every read table the materializer owns; `events`, `meta` and `objects`
 /// survive a rebuild.

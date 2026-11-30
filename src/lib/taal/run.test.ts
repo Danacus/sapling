@@ -158,7 +158,7 @@ describe('pushTaal', () => {
 		});
 	});
 
-	it('sends characters written as Taal study, a minute per five', async () => {
+	it('sends characters written as Taal cards, one each', async () => {
 		setTaalCode(CODE);
 		for (const character of ['学', '生', '中', '文', '字']) {
 			await recordWriting({
@@ -180,7 +180,7 @@ describe('pushTaal', () => {
 			sessions: {
 				mapValue: {
 					fields: {
-						[path.slice(10, -1)]: { mapValue: { fields: { study: { integerValue: '1' } } } }
+						[path.slice(10, -1)]: { mapValue: { fields: { cards: { integerValue: '5' } } } }
 					}
 				}
 			}

@@ -26,7 +26,7 @@ Chinese only: the learner writes a character, blanked inside a word they know, s
 
 - **Stroke data is hanzi-writer's own jsDelivr loader**, never bundled (`hanzi-writer-data` would blow the Pages file limit). A character that does not load (offline) shows a short message and a Skip; nothing is filed for it. The component (`CharacterWriter.svelte`) emits `{mistakes, hinted}` and writes nothing; `/write` files it through the repository with the time since the card was shown, reveals the word and waits for Next; the level is never shown.
 
-- **Study time.** `studySessions` counts every `write` card review (hinted or not) into a `writing` session per local hour (`characters`, no minutes); `sapling-taal` sends it as Taal `study` at `SECONDS_PER_CHARACTER` (12 s, a minute per five characters). `/write` runs `syncRemotes()` when a session ends and when the page is left, if it filed anything.
+- **Study time.** `studySessions` counts every `write` card review (hinted or not) into a `writing` session per local hour (`characters`, no minutes); `sapling-taal` sends it as Taal `cards`, one per character, which Taal counts as `review` (five a minute). `/write` runs `syncRemotes()` when a session ends and when the page is left, if it filed anything.
 
 - `/write` renders `BackLink` to `/review`, whose Writing deck is its only door and is listed only for a Chinese target language; the route says so for any other. The page is a plain loop, not a `tasks/` task.
 

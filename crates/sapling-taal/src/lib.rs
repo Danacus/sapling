@@ -10,8 +10,8 @@
 //! field rather than re-deriving it. We do not use Taal's tracker: the core
 //! already folds study time per mode and local hour (`studySessions`), and
 //! what is sent here is that read, mapped — the read stays neutral, and every
-//! weight a leaderboard puts on it ([`CARDS_PER_ANSWER`], [`SECONDS_PER_WORD`],
-//! [`SECONDS_PER_CHARACTER`]) lives here.
+//! weight a leaderboard puts on it ([`CARDS_PER_ANSWER`], [`SECONDS_PER_WORD`])
+//! lives here.
 //!
 //! Host-agnostic like `sapling-sync`. The HTTP request is a [`Transport`] and
 //! the study-time read a [`TaalStore`], both injected; the code, the profile,
@@ -62,10 +62,6 @@ pub const CARDS_PER_ANSWER: f64 = 1.0;
 /// what it means is study the clock never saw. Tunable like
 /// [`CARDS_PER_ANSWER`], and a changed value reaches Taal the same way.
 pub const SECONDS_PER_WORD: f64 = 30.0;
-
-/// Taal `study` seconds per character practised in the writing module: at
-/// `12.0` five characters are a minute. Tunable like [`SECONDS_PER_WORD`].
-pub const SECONDS_PER_CHARACTER: f64 = 12.0;
 
 /// The text a code that does not look like one answers.
 pub const BAD_CODE: &str = "This is not a Taal code.";
@@ -131,21 +127,30 @@ pub struct TaalSession {
     pub cards: f64,
 }
 
-/// Maps one of the core's sessions onto Taal's modes. Reading and following a
-/// recording are `input`, a conversation `output`, the textbook page viewer
-/// `study` minutes, words added `study` at [`SECONDS_PER_WORD`] each,
-/// characters written `study` at [`SECONDS_PER_CHARACTER`] each, card
-/// reviews `study` minutes, and practice is cards — never `study` or Taal's
-/// `review` minutes, which would count it twice. The id is prefixed with `profile`: the core's ids are per profile,
-/// and two languages studied in the same hour must stay two sessions at Taal.
+/// Maps one of the core's sessions onto Taal's modes, by Taal's own rule:
+/// time on a screen goes as minutes, anything graded one item at a time as
+/// cards, which Taal turns into `review` minutes itself (five cards a minute).
+///
+/// - Minutes: reading and following a recording are `input`, a conversation
+///   `output`, the textbook page viewer `study`.
+/// - Cards: a word card reviewed is one card, a character written is one
+///   card, a practice answer [`CARDS_PER_ANSWER`] cards. Never Taal's
+///   `review` minutes as well — a card screen's time would then count twice —
+///   so a `review` session's own minutes stay on the activity page.
+/// - Words added are `study` at [`SECONDS_PER_WORD`] each: no clock saw them
+///   and they are not a review.
+///
+/// The id is prefixed with `profile`: the core's ids are per profile, and two
+/// languages studied in the same hour must stay two sessions at Taal.
 pub fn to_taal(profile: &str, session: &StudySession) -> TaalSession {
     let (mut input, mut output, mut study, mut cards) = (0.0, 0.0, 0.0, 0.0);
     match session.mode {
         StudyMode::Input => input = session.minutes,
         StudyMode::Output => output = session.minutes,
-        StudyMode::Textbook | StudyMode::Review => study = session.minutes,
+        StudyMode::Textbook => study = session.minutes,
         StudyMode::Words => study = session.words * SECONDS_PER_WORD / 60.0,
-        StudyMode::Writing => study = session.characters * SECONDS_PER_CHARACTER / 60.0,
+        StudyMode::Review => cards = session.reviews,
+        StudyMode::Writing => cards = session.characters,
         StudyMode::Practice => cards = session.answers * CARDS_PER_ANSWER,
     }
     TaalSession {

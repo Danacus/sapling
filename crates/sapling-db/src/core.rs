@@ -120,7 +120,8 @@ const HOUR_MS: f64 = 3_600_000.0;
 struct Bucket {
     at: Option<f64>,
     ms: f64,
-    /// Answers for practice, words added for words, characters for writing.
+    /// Answers for practice, words added for words, characters for writing,
+    /// word-card reviews for review.
     count: f64,
 }
 
@@ -1086,10 +1087,10 @@ impl Core {
     /// answers counted into the hour they were given, and **words** the words
     /// added (`items.introducedAt`, as `get_daily_activity`'s `added`), and
     /// **writing** the characters written (every `write` card review, hinted
-    /// or not), all three with no minutes. **Review** is the summed durations
-    /// of the hour's word-card reviews (`reviewTime`, kept when the word is
-    /// deleted, as `studied` spans are). Any other hour whose minutes round to
-    /// nothing is left out.
+    /// or not), all three with no minutes. **Review** counts the hour's
+    /// word-card reviews and sums their durations (`reviewTime`, kept when the
+    /// word is deleted, as `studied` spans are). Any other hour whose minutes
+    /// round to nothing is left out.
     pub fn study_sessions(&self, since: f64) -> Result<Vec<StudySession>> {
         let mut buckets: BTreeMap<(StudyMode, i64), Bucket> = BTreeMap::new();
 
@@ -1174,6 +1175,7 @@ impl Core {
             let bucket = buckets.entry((StudyMode::Review, hour)).or_default();
             bucket.touch(at);
             bucket.ms += row.f64("durationMs")?;
+            bucket.count += 1.0;
         }
 
         let mut sessions: Vec<StudySession> = buckets
@@ -1183,7 +1185,7 @@ impl Core {
                 let minutes = minutes_of(bucket.ms);
                 let counted = matches!(
                     mode,
-                    StudyMode::Practice | StudyMode::Words | StudyMode::Writing
+                    StudyMode::Practice | StudyMode::Words | StudyMode::Writing | StudyMode::Review
                 );
                 if !counted && minutes <= 0.0 {
                     return None;
@@ -1197,6 +1199,7 @@ impl Core {
                     answers: count(StudyMode::Practice),
                     words: count(StudyMode::Words),
                     characters: count(StudyMode::Writing),
+                    reviews: count(StudyMode::Review),
                 })
             })
             .collect();

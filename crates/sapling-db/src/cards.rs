@@ -362,7 +362,8 @@ fn insert(sql: &dyn Sql, r: Review) -> Result<()> {
     }
     // Study time outlives the word: a total handed to a leaderboard must not
     // shrink, so a word-card review's minutes are kept whatever its word does.
-    if r.card.template != Template::Write {
+    // A legacy review was a practice answer, already counted by `results`.
+    if r.card.template != Template::Write && !r.legacy {
         sql.exec(
             "INSERT OR IGNORE INTO reviewTime (id, at, durationMs) VALUES (?, ?, ?)",
             &[

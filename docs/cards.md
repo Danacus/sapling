@@ -108,7 +108,7 @@ Every read that hands out a word attaches its cards: `cards: { read?, recall?, l
 - **The garden** (`/words`) shows each word's cards side by side and is where status is set: add a card now, suspend, unsuspend. Filters and sorts work per template, with `read` as the default. Beds and bars use `read` strength.
 - **Home** recommends Review when anything is due or new ("N to review"), otherwise Practice or Explore. "Reviewed today" counts `cardReviewed`.
 - **The extension, the assistant's tools, word check and activity** read `read` where they read "the word's card" today.
-- **Study time**: `studySessions` gives each local hour a `review` session from the summed `durationMs` of that hour's word-card reviews. Those minutes outlive the word: a deleted word's reviews leave its cards but stay in study time, as reading spans do, because a total already handed to a leaderboard must not shrink. `write` reviews stay `writing` sessions, counted as today. Taal receives `review` as study minutes.
+- **Study time**: `studySessions` gives each local hour a `review` session with the count (`reviews`) and summed `durationMs` (`minutes`) of that hour's word-card reviews; legacy `itemReviewed`s are left out, since they were practice answers that `results` already counts. Those minutes outlive the word: a deleted word's reviews leave its cards but stay in study time, as reading spans do, because a total already handed to a leaderboard must not shrink. `write` reviews stay `writing` sessions, counted as today. Taal receives `review` and `writing` as cards, one per review or character — Taal's rule for flashcards, which it turns into review minutes itself (five a minute); the minutes are not sent, or they would count twice.
 
 ## Legacy facts
 

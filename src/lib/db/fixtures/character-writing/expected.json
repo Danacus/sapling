@@ -403,7 +403,8 @@
 			"minutes": 0,
 			"answers": 0,
 			"words": 3,
-			"characters": 0
+			"characters": 0,
+			"reviews": 0
 		},
 		{
 			"id": "writing-1710086400000",
@@ -412,7 +413,8 @@
 			"minutes": 0,
 			"answers": 0,
 			"words": 0,
-			"characters": 1
+			"characters": 1,
+			"reviews": 0
 		},
 		{
 			"id": "writing-1710172800000",
@@ -421,7 +423,8 @@
 			"minutes": 0,
 			"answers": 0,
 			"words": 0,
-			"characters": 2
+			"characters": 2,
+			"reviews": 0
 		},
 		{
 			"id": "writing-1710259200000",
@@ -430,7 +433,8 @@
 			"minutes": 0,
 			"answers": 0,
 			"words": 0,
-			"characters": 1
+			"characters": 1,
+			"reviews": 0
 		},
 		{
 			"id": "writing-1710432000000",
@@ -439,7 +443,8 @@
 			"minutes": 0,
 			"answers": 0,
 			"words": 0,
-			"characters": 1
+			"characters": 1,
+			"reviews": 0
 		}
 	],
 	"getTexts": [],

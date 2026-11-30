@@ -27,6 +27,7 @@ fn session(mode: StudyMode, hour: f64, minutes: f64, answers: f64) -> StudySessi
         answers,
         words: 0.0,
         characters: 0.0,
+        reviews: 0.0,
     }
 }
 
@@ -237,9 +238,15 @@ fn modes_map_to_taals_and_ids_carry_the_profile() {
     let textbook = to_taal("p1", &session(StudyMode::Textbook, hour, 8.5, 0.0));
     assert_eq!(textbook.id, format!("p1-textbook-{hour}"));
     assert_eq!(parts(&textbook), (0.0, 0.0, 8.5, 0.0));
-    let review = to_taal("p1", &session(StudyMode::Review, hour, 3.5, 0.0));
+    let mut reviewed = session(StudyMode::Review, hour, 3.5, 0.0);
+    reviewed.reviews = 12.0;
+    let review = to_taal("p1", &reviewed);
     assert_eq!(review.id, format!("p1-review-{hour}"));
-    assert_eq!(parts(&review), (0.0, 0.0, 3.5, 0.0));
+    assert_eq!(
+        parts(&review),
+        (0.0, 0.0, 0.0, 12.0),
+        "a card per review, never its minutes too"
+    );
     let mut added = session(StudyMode::Words, hour, 0.0, 0.0);
     added.words = 5.0;
     let words = to_taal("p1", &added);
@@ -254,8 +261,8 @@ fn modes_map_to_taals_and_ids_carry_the_profile() {
     assert_eq!(writing.id, format!("p1-writing-{hour}"));
     assert_eq!(
         parts(&writing),
-        (0.0, 0.0, 1.0, 0.0),
-        "five characters, one minute"
+        (0.0, 0.0, 0.0, 5.0),
+        "a card per character"
     );
     // `at` goes as whole milliseconds, an integer at Taal.
     let mut odd = session(StudyMode::Input, hour, 1.0, 0.0);
@@ -283,21 +290,26 @@ fn words_added_reach_taal_as_study_minutes() {
 }
 
 #[test]
-fn characters_written_reach_taal_as_study_minutes() {
+fn characters_written_and_cards_reviewed_reach_taal_as_cards() {
     let hour = NOW - DAY;
     let mut practised = session(StudyMode::Writing, hour, 0.0, 0.0);
     practised.characters = 7.0;
+    let mut reviewed = session(StudyMode::Review, hour, 2.4, 0.0);
+    reviewed.reviews = 9.0;
     let fake = Fake::new(&[200]);
-    let outcome = run(&fake, &Store::of(vec![practised]), &args(None));
-    assert_eq!(outcome.sent, 1);
-    let fields = &fake.bodies()[0]["writes"][1]["update"]["fields"]["sessions"]["mapValue"]
-        ["fields"][format!("p1-writing-{hour}")]["mapValue"]["fields"];
+    let outcome = run(&fake, &Store::of(vec![practised, reviewed]), &args(None));
+    assert_eq!(outcome.sent, 2);
+    let sessions =
+        &fake.bodies()[0]["writes"][1]["update"]["fields"]["sessions"]["mapValue"]["fields"];
+    let at = json!({ "integerValue": format!("{}", hour + 60_000.0) });
     assert_eq!(
-        fields,
-        &json!({
-            "at": { "integerValue": format!("{}", hour + 60_000.0) },
-            "study": { "doubleValue": 1.4 },
-        })
+        sessions[format!("p1-writing-{hour}")]["mapValue"]["fields"],
+        json!({ "at": at, "cards": { "integerValue": "7" } })
+    );
+    assert_eq!(
+        sessions[format!("p1-review-{hour}")]["mapValue"]["fields"],
+        json!({ "at": at, "cards": { "integerValue": "9" } }),
+        "the review's minutes stay home"
     );
 }
 

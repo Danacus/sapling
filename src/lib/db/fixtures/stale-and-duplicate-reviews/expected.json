@@ -131,7 +131,8 @@
 			"minutes": 0,
 			"answers": 0,
 			"words": 1,
-			"characters": 0
+			"characters": 0,
+			"reviews": 0
 		}
 	],
 	"getTexts": [],

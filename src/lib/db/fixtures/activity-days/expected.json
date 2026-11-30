@@ -354,7 +354,8 @@
 			"minutes": 0,
 			"answers": 0,
 			"words": 2,
-			"characters": 0
+			"characters": 0,
+			"reviews": 0
 		},
 		{
 			"id": "practice-1710061200000",
@@ -363,7 +364,8 @@
 			"minutes": 0,
 			"answers": 3,
 			"words": 0,
-			"characters": 0
+			"characters": 0,
+			"reviews": 0
 		},
 		{
 			"id": "words-1710237600000",
@@ -372,7 +374,8 @@
 			"minutes": 0,
 			"answers": 0,
 			"words": 1,
-			"characters": 0
+			"characters": 0,
+			"reviews": 0
 		}
 	],
 	"getTexts": [],

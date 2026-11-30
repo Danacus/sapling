@@ -102,6 +102,7 @@ fn session(mode: StudyMode, hour: f64, at: f64, minutes: f64, answers: f64) -> S
         answers,
         words: 0.0,
         characters: 0.0,
+        reviews: 0.0,
     }
 }
 

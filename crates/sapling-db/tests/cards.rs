@@ -323,14 +323,14 @@ fn practice_and_a_word_card_review_count_as_study_time() {
     core.apply_remote(&[added(1, "w", "gato")]).unwrap();
     core.review_card("read:w", 3.0, 30_000.0).unwrap();
     core.review_card("read:w", 3.0, 30_000.0).unwrap();
-    let review: Vec<f64> = core
+    let review: Vec<(f64, f64)> = core
         .study_sessions(0.0)
         .unwrap()
         .iter()
         .filter(|s| s.mode.as_str() == "review")
-        .map(|s| s.minutes)
+        .map(|s| (s.minutes, s.reviews))
         .collect();
-    assert_eq!(review, [1.0]);
+    assert_eq!(review, [(1.0, 2.0)], "two reviews, a minute between them");
     let day = core.get_daily_activity().unwrap();
     assert_eq!(day.last().unwrap().reviewed, 2.0);
 }
@@ -355,14 +355,18 @@ fn review_minutes_outlive_a_deleted_word_in_either_arrival_order() {
         let core = open(Rc::new(Cell::new(T0 + DAY)));
         core.apply_remote(&order).unwrap();
         assert!(core.get_item("w").unwrap().is_none());
-        let review: Vec<f64> = core
+        let review: Vec<(f64, f64)> = core
             .study_sessions(0.0)
             .unwrap()
             .iter()
             .filter(|s| s.mode.as_str() == "review")
-            .map(|s| s.minutes)
+            .map(|s| (s.minutes, s.reviews))
             .collect();
-        assert_eq!(review, [1.5], "the deleted word's minutes are kept");
+        assert_eq!(
+            review,
+            [(1.5, 3.0)],
+            "the deleted word's minutes and reviews are kept"
+        );
     }
 }
 

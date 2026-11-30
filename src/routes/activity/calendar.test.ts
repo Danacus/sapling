@@ -23,7 +23,8 @@ describe('study log', () => {
 		minutes: number,
 		answers = 0,
 		words = 0,
-		characters = 0
+		characters = 0,
+		reviews = 0
 	): StudySession => ({
 		id: `${mode}-${when}`,
 		at: when,
@@ -31,7 +32,8 @@ describe('study log', () => {
 		minutes,
 		answers,
 		words,
-		characters
+		characters,
+		reviews
 	});
 
 	it("keeps one local day's sessions, oldest first", () => {

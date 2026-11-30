@@ -48,7 +48,7 @@ The deck's owed cards first — learning steps due, then reviews due, lowest rec
 
 ## Study time
 
-Every write, hinted or not, counts toward study time: `studySessions` gives each local hour a `writing` session with its count of characters, and Taal receives it as study at a minute per five characters. The page sends it when a session ends or is left.
+Every write, hinted or not, counts toward study time: `studySessions` gives each local hour a `writing` session with its count of characters, and Taal receives it as cards, one per character, which Taal counts as review time (five cards a minute). The page sends it when a session ends or is left.
 
 ## Stroke data
 
