@@ -509,11 +509,14 @@ jobs:
           key: tauri-bundler-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
           restore-keys: tauri-bundler-${{ runner.os }}-
 
-      # Ubuntu's WebKitGTK stack, which is what the binary links and what the
-      # image expects to find on the host (WebKitGTK itself is never bundled).
+      # Ubuntu's WebKitGTK stack, which is what the binary links and what
+      # linuxdeploy copies into the image (WebKitGTK and its web process included).
       # The GStreamer packages are for `bundleMediaFramework`: linuxdeploy's
       # GStreamer plugin copies the *system's* plugins into the image, so they
-      # have to be installed for there to be anything to copy. The two `-dev`
+      # have to be installed for there to be anything to copy. `gstreamer1.0-gl`
+      # is WebKit's GL video sink; without it the image logs "WebKit wasn't able
+      # to find the GL video sink dependencies" and YouTube in fullscreen froze
+      # and took the web process down (2026-12-02). The two `-dev`
       # packages are `sapling-media`'s, which links GStreamer to read a local
       # recording; they drag in `libunwind-dev`, which conflicts with the runner
       # image's `libunwind-14-dev`, so that one is removed first.
@@ -524,7 +527,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libwebkit2gtk-4.1-dev librsvg2-dev patchelf libasound2-dev \
             libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-gl \
             gstreamer1.0-plugins-bad gstreamer1.0-libav
 
       # The one toolchain the image can be linked with (see the header). No

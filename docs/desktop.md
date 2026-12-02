@@ -1285,9 +1285,11 @@ would put nix's `cc` in front of Ubuntu's and link nix's glibc after all.
 `bundle.linux.appimage.bundleMediaFramework` is on, so the GStreamer plugins
 travel inside the image; without them the first `<video>` on a host that has
 none takes the web process down ([What the webview cannot
-do](#what-the-webview-cannot-do)). WebKitGTK itself is not bundled and never
-is — the host needs `libwebkit2gtk-4.1`. One library linuxdeploy *would*
-bundle is kept out on purpose: Ubuntu 22.04's `libwayland-*`, which on a host
+do](#what-the-webview-cannot-do)). WebKitGTK is bundled too —
+Ubuntu 22.04's `libwebkit2gtk-4.1` and its `WebKitWebProcess` — so the image's
+webview is older than the nix package's and lacks what newer WebKit added (async
+iteration on `ReadableStream`, which pdf.js needs and `src/lib/ocr/stream-iterator.ts`
+polyfills). One library linuxdeploy *would* bundle is kept out on purpose: Ubuntu 22.04's `libwayland-*`, which on a host
 with a newer mesa (NixOS under `appimage-run`, measured 2026-09-21) makes
 WebKit abort with `Could not create default EGL display: EGL_BAD_PARAMETER` —
 a window that never paints. Tauri hands linuxdeploy a fixed argument list and

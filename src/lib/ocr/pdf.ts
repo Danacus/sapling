@@ -115,12 +115,18 @@ export function linesOfItems(
 		.map(({ text, box, edges, score }) => ({ text, box, edges, score }));
 }
 
+let loaded: Promise<typeof import('pdfjs-dist')> | undefined;
+
 /** pdf.js with its worker configured; imported once, on first use. */
-async function pdfjsModule() {
-	const pdfjs = await import('pdfjs-dist');
-	const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
-	pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
-	return pdfjs;
+function pdfjsModule() {
+	return (loaded ??= (async () => {
+		await import('./stream-iterator');
+		const pdfjs = await import('pdfjs-dist');
+		pdfjs.GlobalWorkerOptions.workerPort = new Worker(new URL('./pdf.worker.ts', import.meta.url), {
+			type: 'module'
+		});
+		return pdfjs;
+	})());
 }
 
 /**
