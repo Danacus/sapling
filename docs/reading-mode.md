@@ -569,7 +569,10 @@ the picture fills the screen on black, the caption grows a notch, and the word
 card floats top right *over* the picture rather than beside it, since a second
 column would shrink the picture back to what fullscreen was asked to escape. An
 exit control sits on the picture; Esc works as everywhere. Leaving the follow view
-leaves fullscreen. Where element fullscreen does not exist (iPhone Safari,
+leaves fullscreen. On the Tauri host there is no element fullscreen: the
+window goes fullscreen (`setFullscreen`, `core:window:allow-set-fullscreen`)
+and `.is-fs` fills it, because the AppImage's WebKitGTK freezes and loses its
+web process on element fullscreen over the framed YouTube player. Where element fullscreen does not exist (iPhone Safari,
 `document.fullscreenEnabled` false) the control is not offered and the view is
 as before; Firefox ignores `controlslist`,
 so a local file's own button still shows there.

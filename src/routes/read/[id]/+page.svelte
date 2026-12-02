@@ -68,6 +68,7 @@
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 
 	import { addWords } from '$lib/assistant';
+	import { inTauri } from '$lib/platform';
 	import {
 		deleteText,
 		getAllItems,
@@ -254,20 +255,41 @@
 	  and the word card — the two things fullscreen is for here — so both are
 	  switched off and the whole spread goes fullscreen instead. CSS under `.is-fs`
 	  makes the picture fill the screen and floats the card over it.
+	  On the desktop host it is the window that goes fullscreen, with `.is-fs`
+	  filling it: the AppImage's older WebKitGTK freezes and drops its web
+	  process on element fullscreen over the framed YouTube player.
 	*/
 	let spreadEl = $state<HTMLDivElement | null>(null);
 	let fullscreen = $state(false);
 	/** Element fullscreen exists at all — not on iPhone Safari, where the control is not offered. */
 	let canFullscreen = $state(false);
 
+	const windowFullscreen = inTauri();
+
 	function toggleFullscreen(): void {
 		if (!canFullscreen) return;
-		if (document.fullscreenElement) void document.exitFullscreen();
+		if (windowFullscreen) void setWindowFullscreen(!fullscreen);
+		else if (document.fullscreenElement) void document.exitFullscreen();
 		else void spreadEl?.requestFullscreen();
 	}
 
+	function exitFullscreen(): void {
+		if (windowFullscreen) void setWindowFullscreen(false);
+		else if (document.fullscreenElement) void document.exitFullscreen();
+	}
+
+	async function setWindowFullscreen(on: boolean): Promise<void> {
+		fullscreen = on;
+		try {
+			const { getCurrentWindow } = await import('@tauri-apps/api/window');
+			await getCurrentWindow().setFullscreen(on);
+		} catch {
+			// Android has no window to resize; `.is-fs` already fills the screen.
+		}
+	}
+
 	$effect(() => {
-		canFullscreen = document.fullscreenEnabled === true;
+		canFullscreen = windowFullscreen || document.fullscreenEnabled === true;
 	});
 
 	$effect(() => {
@@ -277,7 +299,7 @@
 	});
 
 	$effect(() => {
-		if (!following && fullscreen) void document.exitFullscreen();
+		if (!following && fullscreen) exitFullscreen();
 	});
 	/**
 	 * The player could not be loaded — offline, or blocked. One line in the
@@ -1323,6 +1345,7 @@
 <svelte:window
 	onkeydown={(event) => {
 		if (event.key === 'Escape') {
+			if (windowFullscreen && fullscreen) exitFullscreen();
 			close();
 			return;
 		}
