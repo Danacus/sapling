@@ -67,6 +67,16 @@
 	let pendingError = $state<{ text: string; message: string } | null>(null);
 	/** Teacher turns whose translation the learner asked to see, by index. */
 	let revealed = $state<Record<number, boolean>>({});
+	/** Latest goal resolution recorded on any teacher turn in this scene. */
+	const resolution = $derived.by(() => {
+		for (let i = turns.length - 1; i >= 0; i--) {
+			const turn = turns[i];
+			if (turn.role === 'teacher' && turn.outcome) {
+				return { outcome: turn.outcome, note: turn.outcomeNote };
+			}
+		}
+		return null;
+	});
 
 	// -- Dictation ------------------------------------------------------------
 	//
@@ -341,12 +351,26 @@
 			</p>
 		{/if}
 
-		<section class="scene ll-rise" aria-label="The scene">
+		<section
+			class="scene ll-rise"
+			class:is-achieved={resolution?.outcome === 'achieved'}
+			aria-label="The scene"
+		>
 			<p class="scene-setting">{scenario.setting}</p>
 			<p class="scene-roles">
 				<span>You are <strong>{scenario.learnerRole}</strong>.</span>
 				<span>I am <strong>{scenario.teacherRole}</strong>.</span>
 			</p>
+			{#if scenario.goal}
+				<p class="scene-goal" class:is-achieved={resolution?.outcome === 'achieved'}>
+					{#if resolution?.outcome === 'achieved'}
+						<svg class="ico goal-ico" viewBox="0 0 24 24" aria-hidden="true">
+							<path d="m5 12.8 4.4 4.4L19 7.6" />
+						</svg>
+					{/if}
+					<span><strong>Goal:</strong> {scenario.goal}</span>
+				</p>
+			{/if}
 		</section>
 
 		<div
@@ -443,6 +467,38 @@
 					</div>
 				{/if}
 			{/each}
+
+			{#if resolution && !busy}
+				<div
+					class="outcome-card"
+					class:is-achieved={resolution.outcome === 'achieved'}
+					class:is-failed={resolution.outcome === 'failed'}
+					role="status"
+				>
+					<div class="outcome-head">
+						{#if resolution.outcome === 'achieved'}
+							<svg class="ico outcome-ico" viewBox="0 0 24 24" aria-hidden="true">
+								<path d="m5 12.8 4.4 4.4L19 7.6" />
+							</svg>
+							<strong>Goal achieved</strong>
+						{:else}
+							<strong>Scene ended</strong>
+						{/if}
+					</div>
+					{#if resolution.note}
+						<p class="outcome-note">{resolution.note}</p>
+					{/if}
+					{#if scenario.complication}
+						<p class="outcome-secret">
+							<strong>Behind the scenes:</strong>
+							{scenario.complication}
+						</p>
+					{/if}
+					<div class="outcome-actions">
+						<a class="btn btn-primary outcome-new" href="/converse">Play another scene</a>
+					</div>
+				</div>
+			{/if}
 
 			{#if busy}
 				<div class="row teacher-row">
@@ -637,6 +693,99 @@
 		margin: 0;
 		color: var(--text-muted);
 		font-size: 0.82rem;
+	}
+
+	.scene.is-achieved {
+		border-left-color: var(--primary-strong);
+	}
+
+	.scene-goal {
+		display: flex;
+		align-items: flex-start;
+		gap: 0.35rem;
+		margin: 0.45rem 0 0;
+		padding-top: 0.45rem;
+		border-top: 1px dashed var(--border-strong);
+		font-size: 0.86rem;
+		line-height: 1.4;
+		color: var(--text);
+	}
+
+	.scene-goal.is-achieved {
+		color: var(--primary-strong);
+	}
+
+	.goal-ico {
+		width: 0.95rem;
+		height: 0.95rem;
+		margin-top: 0.18rem;
+		stroke-width: 2.2;
+	}
+
+	.outcome-card {
+		align-self: stretch;
+		max-width: var(--measure);
+		margin-top: 0.35rem;
+		padding: 0.9rem 1rem;
+		border: 1px solid var(--border);
+		border-left: 3px solid var(--border-strong);
+		border-radius: var(--radius);
+		background: var(--surface);
+		animation: ll-rise 0.28s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+	}
+
+	.outcome-card.is-achieved {
+		border-color: color-mix(in srgb, var(--primary) 35%, var(--border));
+		border-left-color: var(--primary-strong);
+		background: color-mix(in srgb, var(--primary-soft) 55%, var(--surface));
+	}
+
+	.outcome-card.is-failed {
+		border-left-color: var(--accent);
+	}
+
+	.outcome-head {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		font-family: var(--font-display);
+		font-size: 1.05rem;
+	}
+
+	.outcome-card.is-achieved .outcome-head {
+		color: var(--primary-strong);
+	}
+
+	.outcome-ico {
+		width: 1.1rem;
+		height: 1.1rem;
+		stroke-width: 2.2;
+	}
+
+	.outcome-note {
+		margin: 0.35rem 0 0;
+		font-size: 0.9rem;
+		line-height: 1.45;
+	}
+
+	.outcome-secret {
+		margin: 0.5rem 0 0;
+		padding-top: 0.45rem;
+		border-top: 1px dashed var(--border-strong);
+		color: var(--text-muted);
+		font-size: 0.82rem;
+		line-height: 1.4;
+	}
+
+	.outcome-actions {
+		margin-top: 0.75rem;
+	}
+
+	.outcome-new {
+		display: inline-flex;
+		padding: 0.5rem 0.95rem;
+		font-size: 0.85rem;
+		text-decoration: none;
 	}
 
 	.messages {

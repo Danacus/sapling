@@ -24,6 +24,8 @@ describe('startConversation', () => {
 		expect(scene.firstSpeaker).toBe('teacher');
 		expect(scene.opener?.text).toBeTruthy();
 		expect(scene.openerTranslation).toBeTruthy();
+		expect(scene.goal).toBeTruthy();
+		expect(scene.complication).toBeTruthy();
 		expect(scene.setting).toContain('helados');
 	});
 });
@@ -61,5 +63,9 @@ describe('sendTurn', () => {
 		expect(second).toMatchObject({ correction: { corrected: { text: 'Un helado.' } } });
 		expect(third).toMatchObject({ heard: { text: 'Agua.' } });
 		expect(third).not.toHaveProperty('correction');
+
+		const fourth = await sendTurn(turns, scene, '¿tienen un sabor secreto?', profile, { tools });
+		expect(fourth.teacher.outcome).toBe('achieved');
+		expect(fourth.teacher.outcomeNote).toBeTruthy();
 	});
 });

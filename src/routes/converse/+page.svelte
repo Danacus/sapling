@@ -32,8 +32,14 @@
 	import BackLink from '$lib/ui/BackLink.svelte';
 	import Spinner from '$lib/ui/Spinner.svelte';
 
-	/** Nudges, not choices — the same shape `/read` offers over its topic box. */
-	const EXAMPLE_TOPICS = ['Ordering coffee', 'Asking for directions', 'Arguing about football'];
+	/** Nudges, not choices — scenarios with stakes and mild friction. */
+	const EXAMPLE_TOPICS = [
+		'Get your deposit back from a stubborn landlord',
+		'Haggle for a souvenir at a night market',
+		'Track down a missing package with a nosy neighbour',
+		'Redirect a lost taxi driver before your train leaves',
+		'Talk your way into a fully booked restaurant'
+	];
 
 	let loading = $state(true);
 	let loadError = $state('');
@@ -255,7 +261,15 @@
 							<li class="chat">
 								<a class="chat-row" href="/converse/{chat.id}">
 									<span class="chat-title">{chat.scenario.setting}</span>
+									{#if chat.scenario.goal}
+										<span class="chat-goal">{chat.scenario.goal}</span>
+									{/if}
 									<span class="chat-meta">
+										{#if chat.outcome === 'achieved'}
+											<span class="badge outcome-achieved">Goal met</span>
+										{:else if chat.outcome === 'failed'}
+											<span class="badge outcome-failed">Ended</span>
+										{/if}
 										{#if chat.topic}
 											<span class="badge">{chat.topic}</span>
 										{/if}
@@ -532,6 +546,14 @@
 		overflow-wrap: anywhere;
 	}
 
+	.chat-goal {
+		display: block;
+		margin-top: 0.2rem;
+		color: var(--text-muted);
+		font-size: 0.84rem;
+		line-height: 1.35;
+	}
+
 	.chat-meta {
 		display: flex;
 		flex-wrap: wrap;
@@ -552,6 +574,16 @@
 		font-size: 0.7rem;
 		font-weight: 700;
 		letter-spacing: 0.04em;
+	}
+
+	.badge.outcome-achieved {
+		background: var(--primary-soft);
+		color: var(--primary-strong);
+	}
+
+	.badge.outcome-failed {
+		background: var(--surface-alt);
+		color: var(--text-muted);
 	}
 
 	.forget-block {

@@ -3,6 +3,8 @@
     "setting": "An ice cream shop on a hot afternoon.",
     "teacherRole": "the person behind the counter",
     "learnerRole": "a customer",
+    "goal": "Talk the seller into letting you try the secret off-menu flavour.",
+    "complication": "You only serve the secret pistachio-chili flavour to customers who ask politely and show genuine curiosity about something special.",
     "firstSpeaker": "teacher",
     "opener": { "text": "¡Hola! ¿Qué te pongo?", "reading": null },
     "openerTranslation": "Hello! What can I get you?"
@@ -11,7 +13,8 @@
     { "text": "Muy bien. ¿Algo más?", "translation": "Very good. Anything else?" },
     { "text": "¿Y para beber?", "translation": "And to drink?" },
     { "text": "Perfecto. ¿Aquí o para llevar?", "translation": "Perfect. Here or to take away?" },
-    { "text": "Claro. ¿Cómo te llamas?", "translation": "Of course. What is your name?" }
+    { "text": "¡Venga, prueba este sabor secreto!", "translation": "Go on then, try this secret flavour!" }
   ],
-  "note": "A sentence opens with a capital and closes with a full stop."
+  "note": "A sentence opens with a capital and closes with a full stop.",
+  "outcomeNote": "You won the seller over and got a scoop of the secret flavour."
 }

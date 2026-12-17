@@ -589,6 +589,14 @@ pub struct ConversationLine {
     pub reading: Option<String>,
 }
 
+/// Whether a goal-driven scene has reached its resolution on a teacher turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum ConversationOutcome {
+    Achieved,
+    Failed,
+}
+
 /// The scene both sides play, fixed for a conversation's whole life.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -598,6 +606,23 @@ pub struct ConversationScenario {
     pub setting: String,
     pub teacher_role: String,
     pub learner_role: String,
+    /// Native language: the concrete thing the learner is trying to accomplish.
+    #[serde(
+        default,
+        deserialize_with = "absent_or",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[ts(optional)]
+    pub goal: Option<String>,
+    /// Native language: the obstacle or hidden constraint the teacher plays.
+    /// Kept out of the learner's view while the scene is in play.
+    #[serde(
+        default,
+        deserialize_with = "absent_or",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[ts(optional)]
+    pub complication: Option<String>,
     pub first_speaker: Speaker,
     /// The teacher's opening line — present exactly when it speaks first.
     #[serde(
@@ -664,6 +689,7 @@ pub struct ConversationLearnerTurn {
 
 /// One teacher line, with whatever it filed away while writing it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct ConversationTeacherTurn {
     pub role: TeacherRole,
     pub reply: ConversationLine,
@@ -675,6 +701,22 @@ pub struct ConversationTeacherTurn {
     #[ts(optional)]
     pub translation: Option<String>,
     pub actions: Vec<ConversationAction>,
+    /// Present on the turn where the scene's goal resolves (won or lost).
+    #[serde(
+        default,
+        deserialize_with = "absent_or",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[ts(optional)]
+    pub outcome: Option<ConversationOutcome>,
+    /// Short native-language note summarizing how the scene ended.
+    #[serde(
+        default,
+        deserialize_with = "absent_or",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[ts(optional)]
+    pub outcome_note: Option<String>,
 }
 
 /// A role-played conversation, as the library lists it. The scene is
@@ -732,6 +774,10 @@ pub struct ConversationSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub last_turn_at: Option<f64>,
+    /// Latest goal resolution across the transcript, when the scene has ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub outcome: Option<ConversationOutcome>,
 }
 
 /// `getConversation`'s answer: the scene and its whole transcript in `index`

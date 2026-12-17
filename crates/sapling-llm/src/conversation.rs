@@ -10,8 +10,8 @@ use serde_json::{json, Value};
 use ts_rs::TS;
 
 use sapling_domain::types::{
-    ConversationCorrection, ConversationLearnerTurn, ConversationLine, ConversationScenario,
-    ConversationTeacherTurn, KnowledgeItem, Level, Speaker, TeacherRole,
+    ConversationCorrection, ConversationLearnerTurn, ConversationLine, ConversationOutcome,
+    ConversationScenario, ConversationTeacherTurn, KnowledgeItem, Level, Speaker, TeacherRole,
 };
 
 use crate::client::{ChatRequest, Completion, ErrorKind, Llm, LlmError, Message, Transport};
@@ -99,6 +99,8 @@ struct SceneReply {
     setting: String,
     teacher_role: String,
     learner_role: String,
+    goal: Option<String>,
+    complication: Option<String>,
     first_speaker: FirstSpeaker,
     opener: Option<Line>,
     opener_translation: Option<String>,
@@ -110,12 +112,31 @@ struct CorrectionReply {
     note: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+enum OutcomeReply {
+    Achieved,
+    Failed,
+}
+
+impl From<OutcomeReply> for ConversationOutcome {
+    fn from(value: OutcomeReply) -> Self {
+        match value {
+            OutcomeReply::Achieved => ConversationOutcome::Achieved,
+            OutcomeReply::Failed => ConversationOutcome::Failed,
+        }
+    }
+}
+
 #[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 struct TurnReply {
     reply: Line,
     translation: Option<String>,
     heard: Option<Line>,
     correction: Option<CorrectionReply>,
+    outcome: Option<OutcomeReply>,
+    outcome_note: Option<String>,
 }
 
 /// A line with its text, or none; a blank reading is no reading.
@@ -181,6 +202,8 @@ pub fn parse_scenario(raw: &str) -> Result<ConversationScenario, LlmError> {
         setting,
         teacher_role,
         learner_role,
+        goal: owned(reply.goal.as_deref()),
+        complication: owned(reply.complication.as_deref()),
         first_speaker: if opener.is_some() {
             Speaker::Teacher
         } else {
@@ -256,6 +279,21 @@ pub fn system_prompt(
     let target = profile.target_language.as_str();
     // `items` is the whole word list the host lent, so its size is the library's.
     let level = level_for(items.len());
+    let goal_block = match scenario.goal.as_deref() {
+        Some(goal) => {
+            let mut block = format!("\nThe learner's goal: {goal}");
+            if let Some(complication) = scenario.complication.as_deref() {
+                block.push_str(&format!(
+                    "\nYour private brief (do not reveal it directly unless the learner earns it): {complication}"
+                ));
+            }
+            block.push_str(&format!(
+                "\nPlay the obstacle honestly: do not give in on the first turn, push back naturally in character, and stay fair — once the learner makes a reasonable case or solves the problem in {target}, let them succeed."
+            ));
+            block
+        }
+        None => String::new(),
+    };
     let rules = template(
         TEACHER_PROMPT,
         &[
@@ -265,6 +303,7 @@ pub fn system_prompt(
             ("setting", &scenario.setting),
             ("teacher_role", &scenario.teacher_role),
             ("learner_role", &scenario.learner_role),
+            ("goal_block", &goal_block),
             ("reply_length", reply_length(level)),
         ],
     );
@@ -303,6 +342,8 @@ fn history_messages(history: &[ConversationTurn]) -> Vec<Message> {
                         "corrected": replay(&c.corrected),
                         "note": c.note,
                     })),
+                    "outcome": teacher.outcome,
+                    "outcomeNote": teacher.outcome_note,
                 });
                 Message::Assistant {
                     content: envelope.to_string(),
@@ -318,12 +359,18 @@ struct Parsed {
     translation: Option<String>,
     heard: Option<ConversationLine>,
     correction: Option<ConversationCorrection>,
+    outcome: Option<ConversationOutcome>,
+    outcome_note: Option<String>,
 }
 
 /// A reply that will not parse is prose, and prose is the line; a broken
 /// envelope is never shown, so it becomes a pause.
 fn parse_turn(raw: &str) -> Parsed {
     let envelope = parse_reply::<TurnReply>(raw).and_then(|reply| {
+        let outcome = reply.outcome.map(ConversationOutcome::from);
+        let outcome_note = outcome
+            .as_ref()
+            .and_then(|_| owned(reply.outcome_note.as_deref()));
         Some(Parsed {
             reply: line(reply.reply)?,
             translation: owned(reply.translation.as_deref()),
@@ -334,6 +381,8 @@ fn parse_turn(raw: &str) -> Parsed {
                     note: owned(c.note.as_deref()),
                 })
             }),
+            outcome,
+            outcome_note,
         })
     });
     envelope.unwrap_or_else(|| {
@@ -351,6 +400,8 @@ fn parse_turn(raw: &str) -> Parsed {
             translation: None,
             heard: None,
             correction: None,
+            outcome: None,
+            outcome_note: None,
         }
     })
 }
@@ -412,12 +463,20 @@ pub async fn send<T: Transport, C: ToolContext>(
             .or(unneeded)
             .filter(|line| line.text != args.text.trim()),
     };
+    // Only scenes with a goal can resolve with an outcome.
+    let (outcome, outcome_note) = if args.scenario.goal.is_some() {
+        (parsed.outcome, parsed.outcome_note)
+    } else {
+        (None, None)
+    };
     Ok(TurnResult {
         teacher: ConversationTeacherTurn {
             role: TeacherRole::Teacher,
             reply: parsed.reply,
             translation: parsed.translation,
             actions: ran.actions,
+            outcome,
+            outcome_note,
         },
         heard,
         correction,
@@ -456,6 +515,7 @@ fn mock_turn(args: &TurnArgs, messages: &[Message]) -> Completion {
     let replies = fixture["replies"].as_array().expect("mock replies");
     let reply = &replies[spoken % replies.len()];
     let rewrite = tidied(&args.text).map(|text| json!({ "text": text, "reading": null }));
+    let resolved = spoken == 3 && args.scenario.goal.is_some();
     let envelope = json!({
         "reply": { "text": reply["text"], "reading": null },
         "translation": reply["translation"],
@@ -464,6 +524,8 @@ fn mock_turn(args: &TurnArgs, messages: &[Message]) -> Completion {
             (1, Some(corrected)) => Some(json!({ "corrected": corrected, "note": fixture["note"] })),
             _ => None,
         },
+        "outcome": if resolved { Some("achieved") } else { None },
+        "outcomeNote": if resolved { Some(&fixture["outcomeNote"]) } else { None },
     });
     Completion {
         content: fenced(&envelope),
@@ -501,6 +563,8 @@ mod tests {
             setting: "A tea house.".into(),
             teacher_role: "the waiter".into(),
             learner_role: "a guest".into(),
+            goal: None,
+            complication: None,
             first_speaker: Speaker::Teacher,
             opener: None,
             opener_translation: None,
@@ -525,6 +589,8 @@ mod tests {
             },
             translation: Some("t".into()),
             actions: vec![],
+            outcome: None,
+            outcome_note: None,
         })
     }
 
@@ -549,6 +615,8 @@ mod tests {
             "translation": "What do you want?",
             "heard": heard,
             "correction": correction,
+            "outcome": null,
+            "outcomeNote": null,
         })
     }
 
@@ -561,6 +629,7 @@ mod tests {
         let scene = parse_scenario(
             &json!({
                 "setting": " A market. ", "teacherRole": "a seller", "learnerRole": "a buyer",
+                "goal": " Talk the price down. ", "complication": " Seller starts high. ",
                 "firstSpeaker": "teacher", "opener": { "text": "你好!", "reading": " nǐ hǎo! " },
                 "openerTranslation": "Hello!",
             })
@@ -568,18 +637,23 @@ mod tests {
         )
         .unwrap();
         assert_eq!(scene.setting, "A market.");
+        assert_eq!(scene.goal.as_deref(), Some("Talk the price down."));
+        assert_eq!(scene.complication.as_deref(), Some("Seller starts high."));
         assert_eq!(scene.first_speaker, Speaker::Teacher);
         assert_eq!(scene.opener.unwrap().reading.as_deref(), Some("nǐ hǎo!"));
 
         let no_opener = parse_scenario(
             &json!({
                 "setting": "s", "teacherRole": "a", "learnerRole": "b",
+                "goal": null, "complication": " ",
                 "firstSpeaker": "teacher", "opener": null, "openerTranslation": "Hello!",
             })
             .to_string(),
         )
         .unwrap();
         assert_eq!(no_opener.first_speaker, Speaker::Learner);
+        assert_eq!(no_opener.goal, None);
+        assert_eq!(no_opener.complication, None);
         assert_eq!(no_opener.opener_translation, None);
 
         for broken in [
@@ -603,11 +677,11 @@ mod tests {
         });
         let (name, schema) = request.schema.unwrap();
         assert_eq!(name, "conversation_scenario");
-        assert_eq!(schema["required"].as_array().unwrap().len(), 6);
+        assert_eq!(schema["required"].as_array().unwrap().len(), 8);
         match &request.messages[..] {
             [Message::System(system), Message::User(user)] => {
                 assert!(system.starts_with(
-                    "You set up role-play scenes for a elementary learner of Mandarin"
+                    "You set up goal-driven role-play scenes for a elementary learner of Mandarin"
                 ));
                 assert_eq!(
                     user.chars().count(),
@@ -622,7 +696,7 @@ mod tests {
             topic: None,
         });
         assert!(matches!(&fresh.messages[0], Message::System(system)
-            if system.starts_with("You set up role-play scenes for a beginner learner")));
+            if system.starts_with("You set up goal-driven role-play scenes for a beginner learner")));
     }
 
     #[test]
@@ -701,7 +775,7 @@ mod tests {
         let first: Value = serde_json::from_str(messages[1]["content"].as_str().unwrap()).unwrap();
         assert_eq!(
             first,
-            json!({ "reply": { "text": "你好", "reading": null }, "translation": "t", "heard": null, "correction": null })
+            json!({ "reply": { "text": "你好", "reading": null }, "translation": "t", "heard": null, "correction": null, "outcome": null, "outcomeNote": null })
         );
         assert_eq!(
             messages[2],
@@ -828,6 +902,42 @@ mod tests {
         let third = block_on(send(&llm, &ctx, &turn_args("agua", history))).unwrap();
         assert_eq!(third.heard.unwrap().text, "Agua.");
         assert_eq!(third.correction, None);
+        assert_eq!(third.teacher.outcome, None);
         assert!(fake.requests.borrow().is_empty());
+    }
+
+    #[test]
+    fn goal_driven_scenes_inject_brief_and_resolve_with_outcome() {
+        let mut goal_scene = scene();
+        goal_scene.goal = Some("Get a full refund.".into());
+        goal_scene.complication = Some("Refuse until they show a receipt.".into());
+
+        let prompt = system_prompt(&profile(), &goal_scene, &[]);
+        assert!(prompt.contains("The learner's goal: Get a full refund."));
+        assert!(prompt.contains("Refuse until they show a receipt."));
+
+        let resolved_reply = json!({
+            "reply": { "text": "好吧，给你退款。", "reading": "hǎo ba, gěi nǐ tuìkuǎn." },
+            "translation": "Fine, here is your refund.",
+            "heard": null,
+            "correction": null,
+            "outcome": "achieved",
+            "outcomeNote": "You got the full refund."
+        });
+        let fake = Fake::new(vec![reply(resolved_reply.clone())]);
+        let mut args = turn_args("我有发票", vec![]);
+        args.scenario = goal_scene;
+        let result = run(&fake, &args);
+        assert_eq!(result.teacher.outcome, Some(ConversationOutcome::Achieved));
+        assert_eq!(
+            result.teacher.outcome_note.as_deref(),
+            Some("You got the full refund.")
+        );
+
+        // A scene without a goal drops any spurious outcome from the model.
+        let fake_no_goal = Fake::new(vec![reply(resolved_reply)]);
+        let no_goal = run(&fake_no_goal, &turn_args("我有发票", vec![]));
+        assert_eq!(no_goal.teacher.outcome, None);
+        assert_eq!(no_goal.teacher.outcome_note, None);
     }
 }

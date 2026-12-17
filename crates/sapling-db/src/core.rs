@@ -42,9 +42,9 @@ use sapling_domain::events::{
 use sapling_domain::objects::{object_refs, ContentObject, TextContent, MAX_OBJECT_BYTES};
 use sapling_domain::types::{
     valid_media, ChallengeResult, Conversation, ConversationDetail, ConversationExchange,
-    ConversationLearnerTurn, ConversationSummary, ConversationTeacherTurn, DailyActivity, DeckDay,
-    HistoryEntry, KnowledgeItem, Profile, ReadingMedia, ReadingText, StudyMode, StudySession,
-    StudySource, Verdict,
+    ConversationLearnerTurn, ConversationOutcome, ConversationSummary, ConversationTeacherTurn,
+    DailyActivity, DeckDay, HistoryEntry, KnowledgeItem, Profile, ReadingMedia, ReadingText,
+    StudyMode, StudySession, StudySource, Verdict,
 };
 
 /// Envelope version `export_data` writes: v4 is v3's log plus the content
@@ -1581,12 +1581,17 @@ impl Core {
         self.commit(Payload::TurnAdded(exchange.clone()))
     }
 
-    /// Every conversation, newest first, each with its turn count and last activity.
+    /// Every conversation, newest first, each with its turn count, last activity and outcome.
     pub fn get_conversations(&self) -> Result<Vec<ConversationSummary>> {
         self.sql
             .query(
                 "SELECT c.id, c.scenario, c.topic, c.createdAt,
-				        count(t.idx) AS turnCount, max(t.at) AS lastTurnAt
+				        count(t.idx) AS turnCount, max(t.at) AS lastTurnAt,
+				        (SELECT json_extract(t2.teacher, '$.outcome')
+				         FROM conversationTurns t2
+				         WHERE t2.conversationId = c.id
+				           AND json_extract(t2.teacher, '$.outcome') IS NOT NULL
+				         ORDER BY t2.idx DESC LIMIT 1) AS outcome
 				 FROM conversations c
 				 LEFT JOIN conversationTurns t ON t.conversationId = c.id
 				 GROUP BY c.id
@@ -1595,10 +1600,16 @@ impl Core {
             )?
             .iter()
             .map(|row| {
+                let outcome = match row.opt_text("outcome")? {
+                    Some("achieved") => Some(ConversationOutcome::Achieved),
+                    Some("failed") => Some(ConversationOutcome::Failed),
+                    _ => None,
+                };
                 Ok(ConversationSummary {
                     conversation: conversation_from(row)?,
                     turn_count: row.f64("turnCount")?,
                     last_turn_at: row.opt_f64("lastTurnAt")?,
+                    outcome,
                 })
             })
             .collect()
