@@ -95,7 +95,21 @@ export {
 } from './pages';
 export type { PageRange, Pagination, Piece } from './pages';
 
-export { tokenizeByTerms, wordKey } from './tokenize';
+export { createTermTokenizer, tokenizeByTerms, wordKey } from './tokenize';
+
+export {
+	MASTERED_FLOOR,
+	READY_FLOOR,
+	STRETCH_FLOOR,
+	SWEET_SPOT,
+	bandOf,
+	buildProgressIndex,
+	measureLibraryProgress,
+	measureSegments,
+	recommendText,
+	recommendationScore
+} from './progress';
+export type { ComprehensionBand, ProgressIndex, TextProgress } from './progress';
 
 export { studyTracker } from './study';
 export type { StudySignal, StudySpan, StudyTracker } from './study';

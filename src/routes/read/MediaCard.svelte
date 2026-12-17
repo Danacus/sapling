@@ -21,15 +21,17 @@
 
 <script lang="ts">
 	import { youtubeOf } from '$lib/media';
+	import type { TextProgress } from '$lib/reading';
 	import type { ReadingText } from '$lib/types';
 
 	import { SOURCE_NAMES, duration, excerpt, extent, isVideo, sourceOf } from './compose';
 
 	interface Props {
 		text: ReadingText;
+		progress?: TextProgress;
 	}
 
-	let { text }: Props = $props();
+	let { text, progress }: Props = $props();
 
 	const kind = $derived(sourceOf(text));
 	const videoId = $derived(youtubeOf(text.media));
@@ -38,6 +40,17 @@
 	let thumbFailed = $state(false);
 	const runs = $derived(video ? duration(text.segments) : undefined);
 	const opening = $derived(video ? '' : excerpt(text.segments));
+	const hasProgress = $derived(progress !== undefined && progress.totalTokens > 0);
+	const knownPct = $derived(progress ? Math.round(progress.knownRatio * 1000) / 10 : 0);
+	const queuedPct = $derived(
+		progress ? Math.round((progress.trackedRatio - progress.knownRatio) * 1000) / 10 : 0
+	);
+	const detailLabel = $derived.by(() => {
+		if (!progress || progress.totalTokens === 0) return '';
+		if (progress.unknownUnique === 0 && progress.queuedUnique === 0) return 'All known';
+		if (progress.unknownUnique === 0) return `${progress.queuedUnique} in review`;
+		return `${progress.unknownUnique} new`;
+	});
 </script>
 
 <a class="media-card" href="/read/{text.id}">
@@ -75,6 +88,24 @@
 		<span aria-hidden="true">·</span>
 		<span>{dates.format(text.createdAt)}</span>
 	</span>
+	{#if hasProgress && progress}
+		<span class="coverage" class:is-mastered={progress.band === 'mastered'}>
+			<span class="cov-track" aria-hidden="true">
+				{#if knownPct > 0}
+					<span class="cov-known" style={`width: ${knownPct}%`}></span>
+				{/if}
+				{#if queuedPct > 0}
+					<span class="cov-queued" style={`width: ${queuedPct}%`}></span>
+				{/if}
+			</span>
+			<span class="cov-row">
+				<span class="cov-pct" class:is-ready={progress.band === 'ready'}>
+					{progress.percent}% known
+				</span>
+				<span class="cov-detail">{detailLabel}</span>
+			</span>
+		</span>
+	{/if}
 </a>
 
 <style>
@@ -219,5 +250,58 @@
 		margin: 0.3rem 0.2rem 0;
 		font-size: 0.75rem;
 		color: var(--text-muted);
+	}
+
+	.coverage {
+		display: flex;
+		flex-direction: column;
+		gap: 0.3rem;
+		margin: auto 0.2rem 0;
+		padding-top: 0.6rem;
+	}
+
+	.coverage.is-mastered {
+		opacity: 0.72;
+	}
+
+	.cov-track {
+		display: flex;
+		height: 4px;
+		overflow: hidden;
+		border-radius: 999px;
+		background: var(--surface-alt);
+	}
+
+	.cov-known {
+		height: 100%;
+		background: var(--primary-strong);
+	}
+
+	.cov-queued {
+		height: 100%;
+		background: var(--amber);
+	}
+
+	.cov-row {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 0.4rem;
+		font-size: 0.73rem;
+		font-variant-numeric: tabular-nums;
+		color: var(--text-muted);
+	}
+
+	.cov-pct {
+		font-weight: 700;
+		color: var(--text);
+	}
+
+	.cov-pct.is-ready {
+		color: var(--primary-strong);
+	}
+
+	.cov-detail {
+		white-space: nowrap;
 	}
 </style>

@@ -21,7 +21,12 @@
 
 	import { getAllItems, getKnownTerms, getProfile, getTexts } from '$lib/db';
 	import { isMockMode } from '$lib/llm';
-	import { MAX_FOCUS_WORDS, MAX_TOPIC_CHARS } from '$lib/reading';
+	import {
+		MAX_FOCUS_WORDS,
+		MAX_TOPIC_CHARS,
+		measureLibraryProgress,
+		recommendText
+	} from '$lib/reading';
 	import { selectSessionItems } from '$lib/srs';
 	import { targetTagOf } from '$lib/text';
 	import { SETTLED, rootOf, startTask, taskOutcome } from '$lib/tasks';
@@ -31,8 +36,8 @@
 	import BackLink from '$lib/ui/BackLink.svelte';
 	import Spinner from '$lib/ui/Spinner.svelte';
 
-	import { isVideo, libraryHref, showFrom, shown, tabFrom } from './compose';
-	import type { Show, Tab } from './compose';
+	import { isVideo, libraryHref, showFrom, shown, sortFrom, sortTexts, tabFrom } from './compose';
+	import type { Show, Sort, Tab } from './compose';
 	import MediaCard from './MediaCard.svelte';
 	import TextImport from './TextImport.svelte';
 	import VideoImport from './VideoImport.svelte';
@@ -48,15 +53,24 @@
 	/** Nudges, not choices — the same shape `/converse` offers over its topic box. */
 	const EXAMPLE_TOPICS = ['A morning at the market', 'A letter from home', 'Something spooky'];
 
+	const SORTS: readonly { id: Sort; label: string }[] = [
+		{ id: 'recent', label: 'Recent' },
+		{ id: 'recommended', label: 'Best fit' },
+		{ id: 'easiest', label: 'Easiest' },
+		{ id: 'hardest', label: 'Hardest' }
+	];
+
 	let loading = $state(true);
 	let loadError = $state('');
 	let profile = $state<Profile | undefined>(undefined);
 	let items = $state<KnowledgeItem[]>([]);
+	let knownTerms = $state<string[]>([]);
 	let texts = $state<ReadingText[]>([]);
 	let mockMode = $state(false);
 
 	const tab = $derived(tabFrom(page.url.searchParams.get('tab')));
 	const show = $derived(showFrom(page.url.searchParams.get('show')));
+	const sort = $derived(sortFrom(page.url.searchParams.get('sort')));
 	const heading = $derived(TABS.find(({ id }) => id === tab)?.heading ?? '');
 
 	const videoCount = $derived(texts.filter(isVideo).length);
@@ -65,7 +79,21 @@
 		{ id: 'videos', label: 'Videos', count: videoCount },
 		{ id: 'texts', label: 'Texts', count: texts.length - videoCount }
 	]);
-	const visible = $derived(shown(texts, show));
+	const progressById = $derived(
+		measureLibraryProgress(texts, items, knownTerms, targetTagOf(profile))
+	);
+	const filtered = $derived(shown(texts, show));
+	const visible = $derived(sortTexts(filtered, progressById, sort));
+	const recommendation = $derived(
+		filtered.length >= 2 ? recommendText(filtered, progressById) : undefined
+	);
+	const allMastered = $derived(
+		filtered.length >= 2 &&
+			filtered.every((text) => {
+				const progress = progressById.get(text.id);
+				return progress !== undefined && progress.totalTokens > 0 && progress.band === 'mastered';
+			})
+	);
 
 	let topic = $state('');
 	/** A text being written, read from the runner so it survives leaving and coming back. */
@@ -97,13 +125,14 @@
 		loading = true;
 		loadError = '';
 
-		Promise.all([getProfile(), getAllItems(), getTexts()])
-			.then(([loadedProfile, loadedItems, loadedTexts]) => {
+		Promise.all([getProfile(), getAllItems(), getKnownTerms(), getTexts()])
+			.then(([loadedProfile, loadedItems, loadedKnown, loadedTexts]) => {
 				if (cancelled) return;
 				// `undefined` means the root layout is about to redirect to onboarding.
 				if (!loadedProfile) return;
 				profile = loadedProfile;
 				items = loadedItems;
+				knownTerms = loadedKnown;
 				texts = loadedTexts;
 				mockMode = isMockMode();
 				loading = false;
@@ -210,7 +239,7 @@
 						<a
 							class="adder"
 							class:is-on={tab === id}
-							href={libraryHref(tab === id ? undefined : id, show)}
+							href={libraryHref(tab === id ? undefined : id, show, sort)}
 							aria-expanded={tab === id}
 							aria-controls="add-drawer"
 							data-sveltekit-replacestate
@@ -270,7 +299,7 @@
 					<h2 id="add-drawer-heading">{heading}</h2>
 					<a
 						class="drawer-close"
-						href={libraryHref(undefined, show)}
+						href={libraryHref(undefined, show, sort)}
 						aria-label="Close"
 						data-sveltekit-replacestate
 						data-sveltekit-noscroll
@@ -356,23 +385,90 @@
 						Your media <span class="shelf-count">{texts.length}</span>
 					</h2>
 					{#if texts.length > 0}
-						<nav class="filters" aria-label="Show">
-							{#each filters as { id, label, count } (id)}
-								<a
-									class="filter"
-									class:is-on={show === id}
-									href={libraryHref(tab, id)}
-									aria-current={show === id ? 'true' : undefined}
-									data-sveltekit-replacestate
-									data-sveltekit-noscroll
-									data-sveltekit-keepfocus
-								>
-									{label} <span class="filter-count">· {count}</span>
-								</a>
-							{/each}
-						</nav>
+						<div class="shelf-controls">
+							<nav class="filters" aria-label="Show">
+								{#each filters as { id, label, count } (id)}
+									<a
+										class="filter"
+										class:is-on={show === id}
+										href={libraryHref(tab, id, sort)}
+										aria-current={show === id ? 'true' : undefined}
+										data-sveltekit-replacestate
+										data-sveltekit-noscroll
+										data-sveltekit-keepfocus
+									>
+										{label} <span class="filter-count">· {count}</span>
+									</a>
+								{/each}
+							</nav>
+							{#if texts.length > 1}
+								<nav class="filters" aria-label="Sort">
+									{#each SORTS as { id, label } (id)}
+										<a
+											class="filter"
+											class:is-on={sort === id}
+											href={libraryHref(tab, show, id)}
+											aria-current={sort === id ? 'true' : undefined}
+											data-sveltekit-replacestate
+											data-sveltekit-noscroll
+											data-sveltekit-keepfocus
+										>
+											{label}
+										</a>
+									{/each}
+								</nav>
+							{/if}
+						</div>
 					{/if}
 				</div>
+
+				{#if recommendation}
+					<div class="pick">
+						<div class="pick-copy">
+							<p class="pick-kicker">
+								{recommendation.progress.band === 'ready'
+									? 'Good fit right now'
+									: 'Best match on this shelf'}
+							</p>
+							<a class="pick-title" href="/read/{recommendation.text.id}">
+								{recommendation.text.title}
+							</a>
+							<p class="pick-meta">
+								<span>{recommendation.progress.percent}% known</span>
+								{#if recommendation.progress.unknownUnique > 0}
+									<span aria-hidden="true">·</span>
+									<span>
+										{recommendation.progress.unknownUnique} new word{recommendation.progress
+											.unknownUnique === 1
+											? ''
+											: 's'}
+									</span>
+								{:else if recommendation.progress.queuedUnique > 0}
+									<span aria-hidden="true">·</span>
+									<span>{recommendation.progress.queuedUnique} waiting in review</span>
+								{/if}
+							</p>
+						</div>
+						<div class="pick-actions">
+							<a class="btn btn-primary pick-go" href="/read/{recommendation.text.id}">
+								{isVideo(recommendation.text) ? 'Watch' : 'Read'}
+							</a>
+							{#if recommendation.progress.unknownUnique > 0}
+								<a class="btn btn-ghost pick-words" href="/read/{recommendation.text.id}/words">
+									Prep words
+								</a>
+							{/if}
+						</div>
+					</div>
+				{:else if allMastered}
+					<p class="hint mastered-note">
+						You already know almost every word in {show === 'videos'
+							? 'these videos'
+							: show === 'texts'
+								? 'these texts'
+								: 'this shelf'} — time to import something harder.
+					</p>
+				{/if}
 
 				{#if texts.length === 0}
 					<p class="hint empty">
@@ -387,7 +483,7 @@
 				{:else}
 					<ul class="grid">
 						{#each visible as text (text.id)}
-							<li><MediaCard {text} /></li>
+							<li><MediaCard {text} progress={progressById.get(text.id)} /></li>
 						{/each}
 					</ul>
 				{/if}
@@ -698,6 +794,13 @@
 		color: var(--text-muted);
 	}
 
+	.shelf-controls {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
+	}
+
 	/* Which of the shelf is showing: a segmented control, since it is one
 	   choice of three. Links, so the filter is a URL fact the way back keeps. */
 	.filters {
@@ -777,5 +880,79 @@
 		margin: 0;
 		padding: 1rem 0;
 		text-wrap: balance;
+	}
+
+	/* One recommended pick above the grid: quiet paper card with a sage left
+	   rule, matching `/converse`'s scene card. */
+	.pick {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem 1.25rem;
+		margin-bottom: 1rem;
+		padding: 0.85rem 1rem;
+		border: 1px solid var(--border);
+		border-left: 3px solid var(--primary);
+		border-radius: var(--radius);
+		background: var(--surface);
+	}
+
+	.pick-copy {
+		min-width: 0;
+		flex: 1 1 16rem;
+	}
+
+	.pick-kicker {
+		margin: 0 0 0.15rem;
+		font-size: 0.68rem;
+		font-weight: 700;
+		letter-spacing: 0.12em;
+		text-transform: uppercase;
+		color: var(--primary-strong);
+	}
+
+	.pick-title {
+		display: block;
+		color: var(--text);
+		font-family: var(--font-display);
+		font-size: 1.05rem;
+		font-weight: 700;
+		line-height: 1.25;
+		text-decoration: none;
+		overflow-wrap: anywhere;
+	}
+
+	.pick-title:hover {
+		color: var(--primary-strong);
+	}
+
+	.pick-meta {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 0.35rem;
+		margin: 0.25rem 0 0;
+		font-size: 0.8rem;
+		font-variant-numeric: tabular-nums;
+		color: var(--text-muted);
+	}
+
+	.pick-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
+		flex: 0 0 auto;
+	}
+
+	.pick-go,
+	.pick-words {
+		padding: 0.5rem 0.9rem;
+		font-size: 0.84rem;
+		text-decoration: none;
+	}
+
+	.mastered-note {
+		margin: 0 0 1rem;
 	}
 </style>

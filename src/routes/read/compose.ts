@@ -4,6 +4,8 @@
  * URL facts the library page is, its open drawer and its filter.
  */
 
+import { recommendationScore } from '$lib/reading';
+import type { TextProgress } from '$lib/reading';
 import type { ReadingText, Segment, SubtitleFormat } from '$lib/types';
 
 /** A default title is a shelf label, and a first line can be a whole paragraph. */
@@ -72,15 +74,23 @@ export function showFrom(value: string | null): Show {
 	return value === 'videos' || value === 'texts' ? value : 'all';
 }
 
+export type Sort = 'recent' | 'recommended' | 'easiest' | 'hardest';
+
+/** The library sort a `?sort=` names; absent or unknown keeps newest-first. */
+export function sortFrom(value: string | null): Sort {
+	return value === 'recommended' || value === 'easiest' || value === 'hardest' ? value : 'recent';
+}
+
 /**
- * The library's URL with this drawer and this filter. The two are independent
- * facts, so every link that changes one carries the other through unchanged,
- * and a default is left out rather than spelled.
+ * The library's URL with this drawer, filter and sort. All three are
+ * independent facts, so every link that changes one carries the others through
+ * unchanged, and defaults are left out rather than spelled.
  */
-export function libraryHref(tab: Tab | undefined, show: Show): string {
+export function libraryHref(tab: Tab | undefined, show: Show, sort: Sort = 'recent'): string {
 	const params = new URLSearchParams();
 	if (tab) params.set('tab', tab);
 	if (show !== 'all') params.set('show', show);
+	if (sort !== 'recent') params.set('sort', sort);
 	const query = params.toString();
 	return query ? `/read?${query}` : '/read';
 }
@@ -94,6 +104,38 @@ export function isVideo(text: Pick<ReadingText, 'media'>): boolean {
 export function shown<T extends Pick<ReadingText, 'media'>>(texts: readonly T[], show: Show): T[] {
 	if (show === 'all') return [...texts];
 	return texts.filter((text) => isVideo(text) === (show === 'videos'));
+}
+
+/**
+ * Orders `texts` according to `sort`, using comprehension `progress` for the
+ * readiness/difficulty sorts and keeping the incoming order (`recent`) on ties.
+ */
+export function sortTexts<T extends Pick<ReadingText, 'id'>>(
+	texts: readonly T[],
+	progress: ReadonlyMap<string, TextProgress>,
+	sort: Sort
+): T[] {
+	if (sort === 'recent') return [...texts];
+	return texts
+		.map((text, index) => ({ text, index, p: progress.get(text.id) }))
+		.sort((a, b) => {
+			if (sort === 'recommended') {
+				const diff = recommendationScore(b.p) - recommendationScore(a.p);
+				if (Math.abs(diff) > 1e-9) return diff;
+			} else {
+				const aHas = (a.p?.totalTokens ?? 0) > 0;
+				const bHas = (b.p?.totalTokens ?? 0) > 0;
+				if (aHas !== bHas) return aHas ? -1 : 1;
+				if (aHas && bHas) {
+					const aRatio = a.p!.knownRatio;
+					const bRatio = b.p!.knownRatio;
+					const diff = sort === 'easiest' ? bRatio - aRatio : aRatio - bRatio;
+					if (Math.abs(diff) > 1e-9) return diff;
+				}
+			}
+			return a.index - b.index;
+		})
+		.map(({ text }) => text);
 }
 
 export type SourceKind = 'youtube' | 'file' | 'imported' | 'generated';

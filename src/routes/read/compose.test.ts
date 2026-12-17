@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import type { TextProgress } from '$lib/reading';
 import type { ReadingText } from '$lib/types';
 
 import {
@@ -16,6 +17,8 @@ import {
 	libraryHref,
 	showFrom,
 	shown,
+	sortFrom,
+	sortTexts,
 	sourceOf,
 	tabFrom
 } from './compose';
@@ -82,21 +85,90 @@ describe('showFrom', () => {
 	});
 });
 
+describe('sortFrom', () => {
+	it('names the comprehension sorts and defaults to recent', () => {
+		expect(sortFrom('recommended')).toBe('recommended');
+		expect(sortFrom('easiest')).toBe('easiest');
+		expect(sortFrom('hardest')).toBe('hardest');
+		expect(sortFrom(null)).toBe('recent');
+		expect(sortFrom('recent')).toBe('recent');
+		expect(sortFrom('nonsense')).toBe('recent');
+	});
+});
+
 describe('libraryHref', () => {
 	it('leaves the defaults out', () => {
 		expect(libraryHref(undefined, 'all')).toBe('/read');
+		expect(libraryHref(undefined, 'all', 'recent')).toBe('/read');
 	});
 
-	it('carries the drawer and the filter independently', () => {
+	it('carries the drawer, filter and sort independently', () => {
 		expect(libraryHref('text', 'all')).toBe('/read?tab=text');
 		expect(libraryHref(undefined, 'videos')).toBe('/read?show=videos');
-		expect(libraryHref('write', 'texts')).toBe('/read?tab=write&show=texts');
+		expect(libraryHref(undefined, 'all', 'recommended')).toBe('/read?sort=recommended');
+		expect(libraryHref('write', 'texts', 'easiest')).toBe(
+			'/read?tab=write&show=texts&sort=easiest'
+		);
 	});
 
 	it('round-trips through the parsers', () => {
-		const url = new URL(libraryHref('video', 'texts'), 'https://sapling.test');
+		const url = new URL(libraryHref('video', 'texts', 'hardest'), 'https://sapling.test');
 		expect(tabFrom(url.searchParams.get('tab'))).toBe('video');
 		expect(showFrom(url.searchParams.get('show'))).toBe('texts');
+		expect(sortFrom(url.searchParams.get('sort'))).toBe('hardest');
+	});
+});
+
+describe('sortTexts', () => {
+	const makeProgress = (ratio: number, band: TextProgress['band'], total = 20): TextProgress => ({
+		totalTokens: total,
+		knownTokens: Math.round(ratio * total),
+		queuedTokens: 0,
+		knownRatio: ratio,
+		trackedRatio: ratio,
+		percent: Math.round(ratio * 100),
+		unknownUnique: band === 'mastered' ? 0 : 4,
+		queuedUnique: 0,
+		totalUnique: total,
+		band
+	});
+
+	const rows = [{ id: 'done' }, { id: 'hard' }, { id: 'sweet' }, { id: 'empty' }];
+	const map = new Map<string, TextProgress>([
+		['done', makeProgress(1, 'mastered')],
+		['hard', makeProgress(0.3, 'hard')],
+		['sweet', makeProgress(0.85, 'ready')],
+		['empty', makeProgress(0, 'hard', 0)]
+	]);
+
+	it('keeps incoming order for recent', () => {
+		expect(sortTexts(rows, map, 'recent').map((r) => r.id)).toEqual([
+			'done',
+			'hard',
+			'sweet',
+			'empty'
+		]);
+	});
+
+	it('orders by best match, easiest, and hardest with empty texts last', () => {
+		expect(sortTexts(rows, map, 'recommended').map((r) => r.id)).toEqual([
+			'sweet',
+			'hard',
+			'done',
+			'empty'
+		]);
+		expect(sortTexts(rows, map, 'easiest').map((r) => r.id)).toEqual([
+			'done',
+			'sweet',
+			'hard',
+			'empty'
+		]);
+		expect(sortTexts(rows, map, 'hardest').map((r) => r.id)).toEqual([
+			'hard',
+			'sweet',
+			'done',
+			'empty'
+		]);
 	});
 });
 

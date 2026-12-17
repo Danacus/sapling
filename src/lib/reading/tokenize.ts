@@ -231,6 +231,25 @@ function tokenizeSegmented(
 }
 
 /**
+ * Pre-compiles `terms` into a reusable tokenizer function.
+ *
+ * Useful when scanning many segments or a whole library against the same
+ * vocabulary so {@link prepareTerms} runs once instead of on every line.
+ */
+export function createTermTokenizer(
+	terms: readonly string[] = []
+): (text: string) => RomanizedToken[] {
+	const buckets = prepareTerms(terms);
+	return (text: string): RomanizedToken[] => {
+		if (!text) return [];
+		const chars = [...text];
+		return usesInterWordSpaces(text)
+			? tokenizeSpaced(chars, buckets)
+			: tokenizeSegmented(text, chars, buckets);
+	};
+}
+
+/**
  * Splits `text` into display tokens, grouped around `terms`, with no readings.
  *
  * Which of the two walks runs is decided once, from the whole string — the same
@@ -242,10 +261,5 @@ function tokenizeSegmented(
  */
 export function tokenizeByTerms(text: string, terms: readonly string[] = []): RomanizedToken[] {
 	if (!text) return [];
-
-	const chars = [...text];
-	const buckets = prepareTerms(terms);
-	return usesInterWordSpaces(text)
-		? tokenizeSpaced(chars, buckets)
-		: tokenizeSegmented(text, chars, buckets);
+	return createTermTokenizer(terms)(text);
 }
