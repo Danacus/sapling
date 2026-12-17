@@ -307,6 +307,14 @@
 							</a>
 						{/each}
 					</div>
+					{#if canGenerate && learnt > 0}
+						<a class="quick-story-link" href="/read?tab=write">
+							<span>Write a 2-minute micro-story from your words</span>
+							<svg class="ico row-arrow" viewBox="0 0 24 24" aria-hidden="true"
+								><path d="M4.8 12h14" /><path d="m13.4 6.6 5.4 5.4-5.4 5.4" /></svg
+							>
+						</a>
+					{/if}
 				</section>
 			{/if}
 
@@ -603,6 +611,25 @@
 		width: 1rem;
 		height: 1rem;
 		color: var(--text-muted);
+	}
+	.quick-story-link {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.6rem;
+		margin-top: 0.6rem;
+		padding-top: 0.75rem;
+		border-top: 1px dashed var(--border-strong);
+		color: var(--primary-strong);
+		font-size: 0.85rem;
+		font-weight: 700;
+		text-decoration: none;
+	}
+	.quick-story-link:hover {
+		text-decoration: underline;
+	}
+	.quick-story-link .row-arrow {
+		color: var(--primary-strong);
 	}
 	.garden-total {
 		display: flex;

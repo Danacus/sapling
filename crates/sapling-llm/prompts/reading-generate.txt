@@ -7,6 +7,7 @@ Rules:
 - "vocabulary" is everything the learner can already read, and it is what you build with: most of the text is made of those words.
 - Every word in "focus" appears at least once, used naturally. They are what this text is for.
 - A few words outside "vocabulary" are welcome and wanted — this is comprehension practice, not a drill — but a sentence should never have more than one of them.
+- When "style" is "micro-story": write a punchy 1–2 paragraph micro-story (with a fun hook, dry humour, or small twist) built almost entirely from "vocabulary" and "focus" (~93–95% familiar words). Introduce at most 1–2 extra words in the entire piece, and only when the plot truly needs them — the goal is an effortless, enjoyable read.
 - Write at the learner's "level": sentence length, tense range and register all follow it.
 - With a "topic", the whole piece is about it. With no topic, take the subject from "about" when there is one; otherwise choose one yourself.
 - "about" is the learner in their own words. Set the piece in their life where it fits; never recite it back to them and never contradict it.

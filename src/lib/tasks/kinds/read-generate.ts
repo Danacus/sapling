@@ -11,7 +11,7 @@
 import { addText } from '$lib/db';
 import { newUuid } from '$lib/device';
 import { generateReadingText } from '$lib/reading';
-import type { FocusWord } from '$lib/reading';
+import type { FocusWord, ReadingStyle } from '$lib/reading';
 import type { Profile, ReadingText } from '$lib/types';
 import type { TaskKindDef } from '../types';
 
@@ -27,6 +27,8 @@ export interface ReadGenerateInput {
 	 * counts the words marked known. Rust reads the level off it.
 	 */
 	wordCount: number;
+	/** Optional style: `'micro-story'` writes a tight, high-comprehension read. */
+	style?: ReadingStyle;
 }
 
 /** What landed: enough for the page to open it, and for the tray to name it. */
@@ -39,18 +41,25 @@ export const readGenerateTask = {
 	serial: true,
 
 	title(input) {
+		if (input.style === 'micro-story') {
+			return input.topic ? `Writing a story: “${input.topic}”` : 'Writing a micro-story';
+		}
 		return input.topic ? `Writing “${input.topic}”` : 'Writing a text';
 	},
 
 	async run(input, ctx) {
-		ctx.step('write', 'Writing the text');
+		ctx.step(
+			'write',
+			input.style === 'micro-story' ? 'Writing your micro-story' : 'Writing the text'
+		);
 		const draft = await generateReadingText(
 			{
 				profile: input.profile,
 				vocabulary: input.vocabulary,
 				focus: input.focus,
 				wordCount: input.wordCount,
-				...(input.topic ? { topic: input.topic } : {})
+				...(input.topic ? { topic: input.topic } : {}),
+				...(input.style ? { style: input.style } : {})
 			},
 			{ signal: ctx.signal }
 		);

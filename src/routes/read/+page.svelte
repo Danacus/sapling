@@ -25,8 +25,10 @@
 		MAX_FOCUS_WORDS,
 		MAX_TOPIC_CHARS,
 		measureLibraryProgress,
-		recommendText
+		recommendText,
+		selectMicroStoryWords
 	} from '$lib/reading';
+	import type { ReadingStyle } from '$lib/reading';
 	import { selectSessionItems } from '$lib/srs';
 	import { targetTagOf } from '$lib/text';
 	import { SETTLED, rootOf, startTask, taskOutcome } from '$lib/tasks';
@@ -50,7 +52,13 @@
 		{ id: 'write', label: 'Write one for me', short: 'Write', heading: 'Write one for me' }
 	];
 
-	/** Nudges, not choices — the same shape `/converse` offers over its topic box. */
+	/** Nudges, not choices — fun story hooks for micro-stories, everyday ones for standard texts. */
+	const STORY_TOPICS = [
+		'A cat who runs a noodle shop',
+		'Locked out in pyjamas',
+		'A weird message from the future',
+		'A suspiciously cheap apartment'
+	];
 	const EXAMPLE_TOPICS = ['A morning at the market', 'A letter from home', 'Something spooky'];
 
 	const SORTS: readonly { id: Sort; label: string }[] = [
@@ -96,6 +104,9 @@
 	);
 
 	let topic = $state('');
+	let writeStyle = $state<ReadingStyle>('micro-story');
+	const storyPreview = $derived(selectMicroStoryWords(items, knownTerms, Date.now()));
+	const topicNudges = $derived(writeStyle === 'micro-story' ? STORY_TOPICS : EXAMPLE_TOPICS);
 	/** A text being written, read from the runner so it survives leaving and coming back. */
 	const busy = $derived(taskStore.running.some((task) => task.kind === 'read-generate'));
 	let composeError = $state('');
@@ -148,12 +159,6 @@
 		};
 	});
 
-	/** The garden plus legacy known marks: everything the model may use freely. */
-	async function vocabularyNow(): Promise<string[]> {
-		const known = await getKnownTerms();
-		return [...items.map((item) => item.term), ...known];
-	}
-
 	// Outcomes are read from the runner's records, not the promise `startTask`
 	// returned: a Retry in the tray is a new record with a new promise.
 	$effect(() => {
@@ -184,24 +189,36 @@
 		composeError = '';
 		const chosen = topic.trim();
 
-		let vocabulary: string[];
+		let known: string[];
 		try {
-			vocabulary = await vocabularyNow();
+			known = await getKnownTerms();
 		} catch (cause) {
 			composeError = cause instanceof Error ? cause.message : 'Could not write a text just now.';
 			return;
 		}
-		// The schedule's most overdue words, so a text is a genuine review too.
-		const { reviewItems } = selectSessionItems(items, {
-			now: Date.now(),
-			maxItems: MAX_FOCUS_WORDS
-		});
+
+		let vocabulary: string[];
+		let focus: { term: string; meaning: string }[];
+		if (writeStyle === 'micro-story') {
+			const picked = selectMicroStoryWords(items, known, Date.now());
+			vocabulary = picked.vocabulary;
+			focus = picked.focus;
+		} else {
+			vocabulary = [...items.map((item) => item.term), ...known];
+			// The schedule's most overdue words, so a text is a genuine review too.
+			const { reviewItems } = selectSessionItems(items, {
+				now: Date.now(),
+				maxItems: MAX_FOCUS_WORDS
+			});
+			focus = reviewItems.map((item) => ({ term: item.term, meaning: item.meaning }));
+		}
 
 		const { id } = startTask('read-generate', {
 			profile,
 			vocabulary,
-			focus: reviewItems.map((item) => ({ term: item.term, meaning: item.meaning })),
+			focus,
 			wordCount: items.length,
+			style: writeStyle,
 			...(chosen ? { topic: chosen } : {})
 		});
 		mine.add(id);
@@ -327,12 +344,37 @@
 
 				{#if tab === 'write'}
 					<div class="pane">
+						<div class="style-toggle" role="group" aria-label="Text style">
+							<button
+								type="button"
+								class="style-option"
+								class:is-on={writeStyle === 'micro-story'}
+								aria-pressed={writeStyle === 'micro-story'}
+								disabled={busy}
+								onclick={() => (writeStyle = 'micro-story')}
+							>
+								Micro-story
+								<span class="style-sub">~95% known · 1–2 paragraphs</span>
+							</button>
+							<button
+								type="button"
+								class="style-option"
+								class:is-on={writeStyle === 'standard'}
+								aria-pressed={writeStyle === 'standard'}
+								disabled={busy}
+								onclick={() => (writeStyle = 'standard')}
+							>
+								Reading text
+								<span class="style-sub">Longer · more stretch words</span>
+							</button>
+						</div>
+
 						<label class="field tight">
 							<span class="label">What about?</span>
 							<input
 								class="input"
 								type="text"
-								placeholder="Leave it blank and I'll choose"
+								placeholder="Leave it blank and I'll surprise you"
 								maxlength={MAX_TOPIC_CHARS}
 								disabled={busy}
 								bind:value={topic}
@@ -343,7 +385,7 @@
 						</label>
 
 						<div class="examples">
-							{#each EXAMPLE_TOPICS as example (example)}
+							{#each topicNudges as example (example)}
 								<button
 									type="button"
 									class="example-chip"
@@ -361,16 +403,42 @@
 							disabled={busy}
 							onclick={() => void generate()}
 						>
-							{busy ? 'Writing…' : composeError ? 'Try again' : 'Generate'}
+							{#if busy}
+								Writing…
+							{:else if composeError}
+								Try again
+							{:else if writeStyle === 'micro-story'}
+								Write a micro-story
+							{:else}
+								Generate
+							{/if}
 						</button>
 
 						<p class="hint">
 							{#if items.length === 0}
 								Your garden is empty, so this one is written from scratch.
+							{:else if writeStyle === 'micro-story'}
+								{#if storyPreview.knownCount > 0}
+									Built from your {storyPreview.knownCount} known word{storyPreview.knownCount === 1
+										? ''
+										: 's'}{storyPreview.focus.length > 0
+										? `, quietly weaving in ${storyPreview.focus.length} word${storyPreview.focus.length === 1 ? '' : 's'} you're still locking in.`
+										: '.'}
+								{:else}
+									Written from your {items.length} word{items.length === 1 ? '' : 's'}.
+								{/if}
 							{:else}
 								Written from your {items.length} word{items.length === 1 ? '' : 's'}.
 							{/if}
 						</p>
+
+						{#if writeStyle === 'micro-story' && storyPreview.focus.length > 0}
+							<div class="focus-preview" aria-label="Words woven in">
+								{#each storyPreview.focus as word (word.term)}
+									<span class="focus-pill">{word.term}</span>
+								{/each}
+							</div>
+						{/if}
 
 						{#if composeError}
 							<p class="error" role="alert">{composeError}</p>
@@ -713,6 +781,71 @@
 
 	.pane-video {
 		max-width: var(--measure-broad);
+	}
+
+	.style-toggle {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 0.4rem;
+		margin-bottom: 1rem;
+	}
+
+	.style-option {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0.12rem;
+		padding: 0.6rem 0.75rem;
+		border: 1px solid var(--border-strong);
+		border-radius: var(--radius-sm);
+		background: var(--surface);
+		color: var(--text);
+		font: inherit;
+		font-size: 0.88rem;
+		font-weight: 700;
+		text-align: left;
+		cursor: pointer;
+		transition:
+			border-color 0.15s ease,
+			background 0.15s ease;
+	}
+
+	.style-option:hover:not(:disabled):not(.is-on) {
+		background: var(--surface-alt);
+	}
+
+	.style-option.is-on {
+		border-color: var(--primary);
+		background: color-mix(in srgb, var(--primary-soft) 70%, var(--surface));
+		color: var(--primary-strong);
+	}
+
+	.style-option:focus-visible {
+		outline: none;
+		box-shadow: var(--ring);
+	}
+
+	.style-sub {
+		font-size: 0.74rem;
+		font-weight: 400;
+		color: var(--text-muted);
+	}
+
+	.focus-preview {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.35rem;
+		margin-top: 0.5rem;
+	}
+
+	.focus-pill {
+		padding: 0.15rem 0.55rem;
+		border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border));
+		border-radius: 999px;
+		background: var(--primary-soft);
+		color: var(--primary-strong);
+		font-size: 0.78rem;
+		font-weight: 600;
 	}
 
 	.field.tight {

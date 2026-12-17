@@ -34,6 +34,17 @@ pub struct FocusWord {
     pub meaning: String,
 }
 
+/// What kind of generated reading text to write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReadingStyle {
+    #[default]
+    Standard,
+    /// A short 1–2 paragraph micro-story built almost entirely from words the
+    /// learner already knows, weaving in a few weak words for effortless flow.
+    MicroStory,
+}
+
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct GenerateTextArgs {
@@ -49,6 +60,11 @@ pub struct GenerateTextArgs {
     /// off ([`level_for`]). Not `vocabulary`'s length: that also carries the
     /// words marked known, which are not in the library.
     pub word_count: usize,
+    /// Absent or `standard` writes a regular reading text; `micro-story`
+    /// writes a tight, high-comprehension 1–2 paragraph story.
+    #[serde(default)]
+    #[ts(optional)]
+    pub style: Option<ReadingStyle>,
 }
 
 #[derive(Debug, Clone, Deserialize, TS)]
@@ -128,6 +144,8 @@ struct GeneratePayload<'a> {
     native: &'a str,
     target: &'a str,
     level: Level,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    style: Option<ReadingStyle>,
     sentence_count: u32,
     // Before `about`: the topic outranks it, and earlier keys weigh more.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -168,6 +186,16 @@ pub fn sentence_count(level: Level) -> u32 {
     }
 }
 
+/// Tighter sentence target for a 1–2 paragraph micro-story.
+pub fn micro_story_sentence_count(level: Level) -> u32 {
+    match level {
+        Level::Beginner => 5,
+        Level::Elementary => 6,
+        Level::Intermediate => 7,
+        Level::Advanced => 8,
+    }
+}
+
 /// Trimmed, blanks dropped, deduplicated case-insensitively, capped — in order.
 fn capped_terms(terms: &[String], limit: usize) -> Vec<&str> {
     let mut seen = std::collections::HashSet::new();
@@ -193,11 +221,17 @@ fn request(system: &str, payload: &impl Serialize, schema: (&str, Value)) -> Cha
 pub fn generate_request(args: &GenerateTextArgs) -> ChatRequest {
     let profile = &args.profile;
     let level = level_for(args.word_count);
+    let style = args.style.filter(|s| *s != ReadingStyle::Standard);
+    let sentences = match style {
+        Some(ReadingStyle::MicroStory) => micro_story_sentence_count(level),
+        _ => sentence_count(level),
+    };
     let payload = GeneratePayload {
         native: &profile.native_language,
         target: &profile.target_language,
         level,
-        sentence_count: sentence_count(level),
+        style,
+        sentence_count: sentences,
         topic: non_blank(args.topic.as_deref()).map(|topic| truncated(topic, MAX_TOPIC_CHARS)),
         about: non_blank(profile.about.as_deref()).map(|about| truncated(about, MAX_ABOUT_CHARS)),
         focus: args
@@ -393,6 +427,7 @@ mod tests {
             focus: vec![],
             topic: None,
             word_count: ELEMENTARY,
+            style: None,
         }
     }
 
@@ -495,6 +530,22 @@ mod tests {
         }));
         assert_eq!(lookup["level"], "advanced");
         assert!(!GENERATE_PROMPT.contains("interests"));
+    }
+
+    #[test]
+    fn micro_story_sets_style_and_shorter_sentence_count() {
+        let mut args = generate_args();
+        args.style = Some(ReadingStyle::MicroStory);
+        args.word_count = crate::ADVANCED_WORDS;
+        let payload = user_payload(&generate_request(&args));
+        assert_eq!(payload["style"], "micro-story");
+        assert_eq!(payload["sentenceCount"], 8);
+
+        // Standard style is omitted from the payload, matching the default.
+        args.style = Some(ReadingStyle::Standard);
+        let standard = user_payload(&generate_request(&args));
+        assert!(standard.get("style").is_none());
+        assert_eq!(standard["sentenceCount"], 12);
     }
 
     #[test]

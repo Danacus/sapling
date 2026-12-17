@@ -70,6 +70,7 @@ export type {
 	LookupWordArgs,
 	ProgressStep,
 	ProgressStepId,
+	ReadingStyle,
 	ReadingTextDraft,
 	SuggestedWord,
 	TokenUsage,

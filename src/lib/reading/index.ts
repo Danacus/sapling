@@ -78,6 +78,7 @@ export type {
 	GenerateTextArgs,
 	GlossEntry,
 	LookupWordArgs,
+	ReadingStyle,
 	ReadingTextDraft,
 	TranslateLineArgs
 } from '$lib/llm';
@@ -110,6 +111,9 @@ export {
 	recommendationScore
 } from './progress';
 export type { ComprehensionBand, ProgressIndex, TextProgress } from './progress';
+
+export { MICRO_STORY_FOCUS_WORDS, selectMicroStoryWords } from './story';
+export type { MicroStorySelection } from './story';
 
 export { studyTracker } from './study';
 export type { StudySignal, StudySpan, StudyTracker } from './study';

@@ -36,6 +36,16 @@ describe('the reading entry points', () => {
 		expect(text.title).toBeTruthy();
 		expect(text.segments.length).toBeGreaterThan(0);
 		expect(text.segments.every((segment) => segment.start === undefined)).toBe(true);
+
+		const story = await generateReadingText({
+			profile,
+			vocabulary: ['mesa'],
+			focus: [],
+			wordCount: 1,
+			style: 'micro-story'
+		});
+		expect(story.title).toBeTruthy();
+		expect(story.segments.length).toBeGreaterThan(0);
 	});
 
 	it('lookUpWord returns one gloss for the word it was given', async () => {
