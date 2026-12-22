@@ -684,7 +684,7 @@ mod tests {
         );
         assert_eq!(
             add["properties"]["words"]["items"]["properties"]["notes"],
-            json!({ "anyOf": [{ "type": "string" }, { "type": "null" }] })
+            json!({ "type": ["string", "null"] })
         );
         assert!(!add.to_string().contains("$ref"));
     }
