@@ -43,7 +43,6 @@ Desktop packages, the AppImage and the APK: `docs/desktop.md`. Scoring the diffi
 - Comments are sparse: a line or two, only for a why the code cannot show.
 - Investigation notes and measurements go in the commit message. `docs/` holds contracts and runbooks only.
 - `.claude/rules/*.md` are the contracts per area and load by path. Change them in the same change as the code.
-- Agents: `locate` (find things), `verify` (run the gates), `build` (implement a scoped slice). An agent with an explicit `tools:` list loses `Skill` unless it is listed.
 - Skills: `add-challenge-type`, `add-assistant-tool`, `prompt-tuning`, `gotchas` (read it when a failure makes no sense).
 
 ## Architecture
