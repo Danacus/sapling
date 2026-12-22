@@ -31,24 +31,27 @@ describe('the beds', () => {
 });
 
 describe('a plant', () => {
-	it('stays the species it is, and only grows', () => {
-		const item = word('mesa', 0.5);
-		const [weak, strong] = [plantOf(item, 'solid', 0.5), plantOf(item, 'solid', 1)];
+	const ids = Array.from({ length: 60 }, (_, i) => `id-${i}`);
+	const TREES = ['round', 'leaf', 'blossom'];
+	const at = (id: string, strength: number, stability: number) =>
+		plantOf(id, 'solid', { strength, stability });
+
+	it('keeps its flower while it grows', () => {
+		const [weak, strong] = [at('mesa', 0.5, 5), at('mesa', 1, 40)];
 		expect(strong).toEqual({ ...weak, size: strong.size });
 		expect(strong.size).toBeGreaterThan(weak.size);
 	});
 
-	it('is a tree for a grammar point and never for a word', () => {
-		const trees = ['round', 'leaf', 'blossom'];
-		for (let i = 0; i < 40; i++) {
-			const item = word(`id-${i}`, 1);
-			expect(trees).not.toContain(plantOf(item, 'solid', 1).species);
-			expect(trees).toContain(plantOf({ ...item, kind: 'grammar' }, 'solid', 1).species);
+	it('is a tree once it has held for long enough, however its strength sags', () => {
+		for (const id of ids) {
+			expect(TREES).not.toContain(at(id, 1, 59).species);
+			expect(TREES).toContain(at(id, 1, 60).species);
+			expect(at(id, 0.6, 60).species).toBe(at(id, 1, 60).species);
 		}
 	});
 
 	it('comes in many kinds', () => {
-		const looks = Array.from({ length: 60 }, (_, i) => plantOf(word(`id-${i}`, 1), 'solid', 1));
-		expect(new Set(looks.map((look) => look.species)).size).toBe(6);
+		expect(new Set(ids.map((id) => at(id, 1, 5).species)).size).toBe(6);
+		expect(new Set(ids.map((id) => at(id, 1, 90).species)).size).toBe(3);
 	});
 });

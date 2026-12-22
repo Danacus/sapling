@@ -21,7 +21,7 @@
 		onpick: (id: string) => void;
 	} = $props();
 
-	const plant = $derived(plantOf(row.item, stage, row.card.strength));
+	const plant = $derived(plantOf(row.item.id, stage, row.card));
 	const resting = $derived(row.card.status === 'suspended');
 	const state = $derived(
 		[row.due && 'due now', row.card.leech && 'leech', resting && 'suspended']

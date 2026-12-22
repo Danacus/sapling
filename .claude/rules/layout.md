@@ -23,7 +23,7 @@ paths:
 The app is a garden, by day in the light theme and by night in the dark one.
 
 - **`Meadow` is the one illustration.** It draws the learner's real counts, and adding a word never moves a plant (`meadow.ts`). Home has it, and the Garden page puts its bare sky over the beds; do not decorate other pages with it.
-- **The Garden page is one plant per word** (`words/plot.ts`). A word keeps its species for good; its `read` card sets the bed, the height, the droop (due) and the snail (leech). What is drawn outdoors takes its colours from `.scenery`.
+- **The Garden page is one plant per word** (`words/plot.ts`). A word keeps its flower, and becomes a tree at 60 days of stability; its `read` card also sets the bed, the height, the droop (due) and the snail (leech). What is drawn outdoors takes its colours from `.scenery`.
 - Colour has jobs: green grows and is right, `--accent` (blossom) is new, `--warn` (pollen) is a streak or a notice, `--sky` is picked or focused. A choice never wears green or red before it is graded. Tints are the `-soft` tokens; no gradients, no washes.
 - `--leaf` is the shape of the brand: icon badges (`.leaf`), the navigation's marker, the vine, the petals. Cards and controls keep the plain radii.
 - `--font` is Andika, because it has every pinyin tone mark, Vietnamese and Cyrillic; check that before changing it. `--font-display` is for titles, big numbers and prompts.

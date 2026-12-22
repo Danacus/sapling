@@ -1,10 +1,10 @@
 /**
- * The garden's beds: every word is one plant. A word keeps its own species for good, and what it
- * looks like today (its bed, its height, its thirst) comes from its `read` card.
+ * The garden's beds: every word is one plant. Its id picks its flower and the tree that flower
+ * becomes; what it looks like today comes from its `read` card.
  */
 
 import { maturityOf, type Maturity } from '$lib/challenges/serve';
-import type { KnowledgeItem } from '$lib/types';
+import type { CardMemory } from '$lib/types';
 import { GROWTH, type Species } from '$lib/ui/meadow';
 
 import type { WordRow } from './view';
@@ -29,6 +29,9 @@ export const bedLabel = (stage: Maturity): string =>
 const FLOWERS: readonly Species[] = ['tulip', 'daisy', 'sunflower', 'poppy', 'bell', 'bush'];
 const TREES: readonly Species[] = ['round', 'leaf', 'blossom'];
 
+/** Days of stability that make a tree. Not strength, which sags before every review. */
+const TREE_FROM = 60;
+
 /** A tree is pruned to its row, or it would hide the words behind it. */
 const PRUNED = 0.74;
 
@@ -41,10 +44,14 @@ function hash(text: string): number {
 	return (value ^ (value >>> 15)) >>> 0;
 }
 
-/** A grammar point grows into a tree, a word into a flower or a bush. */
-export function plantOf(item: KnowledgeItem, stage: Maturity, strength: number): WordPlant {
-	const seed = hash(item.id);
-	const grown = item.kind === 'grammar' ? TREES : FLOWERS;
+/** A rooted word flowers, and once it has held for long enough it is a tree. */
+export function plantOf(
+	id: string,
+	stage: Maturity,
+	{ strength, stability }: Pick<CardMemory, 'strength' | 'stability'>
+): WordPlant {
+	const seed = hash(id);
+	const grown = stability >= TREE_FROM ? TREES : FLOWERS;
 	const pruned = stage === 'solid' && grown === TREES ? PRUNED : 1;
 	const species =
 		stage === 'new' ? 'sprout' : stage === 'young' ? 'shoot' : grown[seed % grown.length];

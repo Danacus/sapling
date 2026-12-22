@@ -31,7 +31,7 @@
 	} = $props();
 
 	const stage = $derived(maturityOf(row.item));
-	const plant = $derived(plantOf(row.item, stage, row.card.strength));
+	const plant = $derived(plantOf(row.item.id, stage, row.card));
 	const standing = $derived(
 		row.card.due === undefined
 			? bedLabel(stage)
