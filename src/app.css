@@ -99,6 +99,50 @@
 	color-scheme: dark;
 }
 
+/* What anything drawn outdoors is coloured with: the meadow and the garden's beds. */
+.scenery {
+	--air: #cdeaf3;
+	--hill-0: #b5dfaa;
+	--hill-1: #7fc784;
+	--hill-2: #46a566;
+	--plant-1: #1b7444;
+	--plant-2: #3f9f52;
+	--plant-3: #a6d65f;
+	--plant-4: #258a68;
+	--soil: #c79a72;
+	--soil-ink: #3b2417;
+	--furrow: #a8764f;
+	--wood: #7a4f35;
+	--wood-ink: #fff6e6;
+	--picket: #fffaf0;
+	--tag: #fffaf0;
+	--tag-ink: #2c2018;
+}
+
+:root[data-theme='dark'] .scenery {
+	--air: #11303f;
+	--hill-0: #1c4f4a;
+	--hill-1: #18423f;
+	--hill-2: #113331;
+	--plant-1: #2f8a5c;
+	--plant-2: #4bab70;
+	--plant-3: #8fd07c;
+	--plant-4: #2b7d74;
+	--plant-bloom: #d9739b;
+	--plant-bloom-deep: #b64c7c;
+	--plant-petal: #f4e6ee;
+	--plant-wood: #8a6a58;
+	--plant-seed: #2a1b17;
+	--soil: #3d2c2a;
+	--soil-ink: #ecdccb;
+	--furrow: #2b1e1e;
+	--wood: #6a4836;
+	--wood-ink: #fbeeda;
+	--picket: #6f8c88;
+	--tag: #e9dcc6;
+	--tag-ink: #2c2018;
+}
+
 @media (min-width: 48rem) {
 	:root {
 		--gutter: 2rem;

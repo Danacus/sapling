@@ -55,13 +55,20 @@ export function toWordRow(
 export type WordFilter = 'all' | 'due' | 'leech' | CardState;
 
 export const WORD_FILTERS: readonly { value: WordFilter; label: string }[] = [
-	{ value: 'all', label: 'Words' },
+	{ value: 'all', label: 'All' },
 	{ value: 'due', label: 'Due now' },
 	{ value: 'leech', label: 'Leeches' },
 	...(['new', 'learning', 'review', 'relearning'] as const).map((value) => ({
 		value,
 		label: STATE_LABELS[value]
 	}))
+];
+
+/** The filters the garden can show: its beds stand in for the card states. */
+export const PLOT_FILTERS: typeof WORD_FILTERS = [
+	{ value: 'all', label: 'All' },
+	{ value: 'due', label: 'Thirsty' },
+	{ value: 'leech', label: 'Leeches' }
 ];
 
 export function matchesFilter(row: WordRow, filter: WordFilter): boolean {

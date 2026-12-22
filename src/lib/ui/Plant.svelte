@@ -14,6 +14,7 @@
 	};
 
 	const PETALS = [0, 45, 90, 135, 180, 225, 270, 315];
+	const RAYS = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
 </script>
 
 {#snippet pair(y: number, length: number, turn: number)}
@@ -45,6 +46,32 @@
 			{/each}
 			<circle class="pollen" r="6" />
 		</g>
+	{:else if species === 'sunflower'}
+		<path class="stem" d="M0 0V-62" />
+		{@render pair(-10, 26, 62)}
+		{@render pair(-28, 20, 66)}
+		<g transform="translate(0 -72)">
+			{#each RAYS as turn (turn)}
+				<path class="ray" d={leaf(22, 0.34)} transform="rotate({turn})" />
+			{/each}
+			<circle class="seeds" r="9.5" />
+		</g>
+	{:else if species === 'poppy'}
+		<path class="stem" d="M0 0C0 -20 6 -30 1 -50" />
+		{@render pair(-4, 26, 40)}
+		<g transform="translate(1 -52)">
+			<path class="bloom deep" d={leaf(27, 0.75)} transform="rotate(-48)" />
+			<path class="bloom deep" d={leaf(27, 0.75)} transform="rotate(48)" />
+			<path class="bloom" d={leaf(27, 0.8)} />
+			<circle class="seeds" cy="-7" r="4.5" />
+		</g>
+	{:else if species === 'bell'}
+		<path class="stem" d="M0 0V-70" />
+		{@render pair(0, 34, 20)}
+		{#each [[-26, -118], [-38, 122], [-50, -126], [-61, 132]] as [y, turn] (y)}
+			<path class="bloom" d={leaf(19, 0.55)} transform="translate(0 {y}) rotate({turn})" />
+		{/each}
+		<path class="bloom deep" d={leaf(14, 0.5)} transform="translate(0 -68)" />
 	{:else if species === 'leaf'}
 		<path class="crown" d={leaf(98, 0.44)} transform="translate(0 -18)" />
 		<path class="trunk" d="M0 0V-84M0 -40L-15 -56M0 -54L15 -70" />
@@ -128,6 +155,14 @@
 
 	.petal {
 		fill: var(--plant-petal, #fff7f2);
+	}
+
+	.ray {
+		fill: var(--sun);
+	}
+
+	.seeds {
+		fill: var(--plant-seed, #51352a);
 	}
 
 	.pollen,

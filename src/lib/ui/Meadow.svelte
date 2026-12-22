@@ -31,7 +31,7 @@
 	];
 </script>
 
-<div class="meadow" aria-hidden="true">
+<div class="meadow scenery" aria-hidden="true">
 	<div class="orb"></div>
 	<div class="cloud"></div>
 	<div class="cloud far"></div>
@@ -69,14 +69,6 @@
 
 <style>
 	.meadow {
-		--air: #cdeaf3;
-		--hill-0: #b5dfaa;
-		--hill-1: #7fc784;
-		--hill-2: #46a566;
-		--plant-1: #1b7444;
-		--plant-2: #3f9f52;
-		--plant-3: #a6d65f;
-		--plant-4: #258a68;
 		position: absolute;
 		inset: 0;
 		z-index: -1;
@@ -84,21 +76,6 @@
 		border-radius: inherit;
 		background: var(--air);
 		container-type: inline-size;
-	}
-
-	:global(html[data-theme='dark']) .meadow {
-		--air: #11303f;
-		--hill-0: #1c4f4a;
-		--hill-1: #18423f;
-		--hill-2: #113331;
-		--plant-1: #2f8a5c;
-		--plant-2: #4bab70;
-		--plant-3: #8fd07c;
-		--plant-4: #2b7d74;
-		--plant-bloom: #d9739b;
-		--plant-bloom-deep: #b64c7c;
-		--plant-petal: #f4e6ee;
-		--plant-wood: #8a6a58;
 	}
 
 	/* The sun, or a crescent cut by the night around it. */

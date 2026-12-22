@@ -46,3 +46,11 @@ export const { get: getOcrModelSize, set: setOcrModelSize } = storedChoice<OcrMo
 	['mobile', 'server'],
 	() => (inTauri() ? 'server' : 'mobile')
 );
+
+type WordsView = 'garden' | 'list';
+
+export const { get: getWordsView, set: setWordsView } = storedChoice<WordsView>(
+	'll.wordsView',
+	['garden', 'list'],
+	() => 'garden'
+);

@@ -16,11 +16,14 @@
 	let {
 		item,
 		now,
+		named = true,
 		onchanged,
 		onforgotten
 	}: {
 		item: KnowledgeItem;
 		now: number;
+		/** Off where what holds it already says the word. */
+		named?: boolean;
 		onchanged: (item: KnowledgeItem) => void;
 		onforgotten: (id: string) => void;
 	} = $props();
@@ -44,7 +47,7 @@
 </script>
 
 <!-- Two notes can open under one row of the grid, so there each is named. -->
-<h3>{item.term}</h3>
+{#if named}<h3>{item.term}</h3>{/if}
 
 <div class="spread-flow" use:balanceColumns>
 	{#each WORD_TEMPLATES as template (template)}

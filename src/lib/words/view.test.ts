@@ -186,7 +186,7 @@ describe('filterWords: sort', () => {
 describe('WORD_FILTERS', () => {
 	it('offers every card state by name', () => {
 		expect(WORD_FILTERS.map((filter) => filter.label)).toEqual([
-			'Words',
+			'All',
 			'Due now',
 			'Leeches',
 			'New',

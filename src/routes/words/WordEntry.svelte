@@ -204,6 +204,7 @@
 			padding-inline: 0.4rem;
 			border: 1px solid var(--border);
 			border-radius: var(--radius);
+			background: var(--surface);
 		}
 
 		.open .entry,

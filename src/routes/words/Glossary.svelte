@@ -11,6 +11,15 @@
 	<hr class="stitch" />
 	<dl>
 		<div>
+			<dt>The garden</dt>
+			<dd>
+				Every word is a plant, and it keeps its kind for good; grammar grows into trees. It moves
+				from <strong>Sprouting</strong> to <strong>Growing</strong> to <strong>Rooted</strong> with the
+				strength of its Read card, and back if you leave it too long. A drooping plant with a drop is
+				due for review, a snail marks a leech, and a faded one is suspended.
+			</dd>
+		</div>
+		<div>
 			<dt>Stability</dt>
 			<dd>
 				How long the word holds: the days it takes your chance of recalling it to drift down to

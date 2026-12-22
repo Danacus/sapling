@@ -6,7 +6,17 @@
 import type { Garden } from '$lib/types';
 
 export type Species =
-	'sprout' | 'shoot' | 'tulip' | 'daisy' | 'leaf' | 'round' | 'blossom' | 'bush';
+	| 'sprout'
+	| 'shoot'
+	| 'tulip'
+	| 'daisy'
+	| 'sunflower'
+	| 'poppy'
+	| 'bell'
+	| 'leaf'
+	| 'round'
+	| 'blossom'
+	| 'bush';
 export type Row = 0 | 1 | 2;
 
 export interface Plant {
@@ -29,11 +39,14 @@ type Stage = 'new' | 'young' | 'solid';
 const MOST: Record<Stage, number> = { new: 8, young: 10, solid: 34 };
 
 /** Small plants are drawn small in their box; this brings them up to be seen. */
-const GROWTH: Record<Species, number> = {
+export const GROWTH: Record<Species, number> = {
 	sprout: 1.7,
 	shoot: 1.35,
 	tulip: 1.35,
 	daisy: 1.3,
+	sunflower: 1.3,
+	poppy: 1.3,
+	bell: 1.3,
 	leaf: 1.5,
 	round: 1.55,
 	blossom: 1.45,

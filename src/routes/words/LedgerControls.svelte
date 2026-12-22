@@ -12,8 +12,14 @@
 
 	let {
 		query = $bindable(),
-		template = $bindable()
-	}: { query: WordQuery; template: WordTemplate } = $props();
+		template = $bindable(),
+		sorting
+	}: {
+		query: WordQuery;
+		template: WordTemplate;
+		/** Which card to read and in what order: only the list has either. */
+		sorting: boolean;
+	} = $props();
 
 	const sortKeys = Object.keys(SORTS) as SortKey[];
 	const descending = $derived(query.dir === 'desc');
@@ -37,33 +43,35 @@
 		{/if}
 	</div>
 
-	<label class="choice">
-		<span class="caps">Card</span>
-		<select class="input" bind:value={template}>
-			{#each WORD_TEMPLATES as option (option)}
-				<option value={option}>{TEMPLATE_LABELS[option]}</option>
-			{/each}
-		</select>
-	</label>
+	{#if sorting}
+		<label class="choice">
+			<span class="caps">Card</span>
+			<select class="input" bind:value={template}>
+				{#each WORD_TEMPLATES as option (option)}
+					<option value={option}>{TEMPLATE_LABELS[option]}</option>
+				{/each}
+			</select>
+		</label>
 
-	<div class="choice">
-		<label class="caps" for="word-sort">Sort</label>
-		<select id="word-sort" class="input" bind:value={query.sort}>
-			{#each sortKeys as key (key)}
-				<option value={key}>{SORTS[key].label}</option>
-			{/each}
-		</select>
-		<span class="dir" class:descending>
-			<IconButton
-				icon="up"
-				framed
-				label="Sort descending"
-				aria-pressed={descending}
-				title={descending ? 'Descending — largest first' : 'Ascending — smallest first'}
-				onclick={() => (query.dir = descending ? 'asc' : 'desc')}
-			/>
-		</span>
-	</div>
+		<div class="choice">
+			<label class="caps" for="word-sort">Sort</label>
+			<select id="word-sort" class="input" bind:value={query.sort}>
+				{#each sortKeys as key (key)}
+					<option value={key}>{SORTS[key].label}</option>
+				{/each}
+			</select>
+			<span class="dir" class:descending>
+				<IconButton
+					icon="up"
+					framed
+					label="Sort descending"
+					aria-pressed={descending}
+					title={descending ? 'Descending — largest first' : 'Ascending — smallest first'}
+					onclick={() => (query.dir = descending ? 'asc' : 'desc')}
+				/>
+			</span>
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -71,7 +79,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.6rem;
-		margin-bottom: 0.9rem;
+		flex: 1 1 16rem;
 	}
 
 	.search {
