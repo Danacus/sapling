@@ -1,20 +1,9 @@
 /**
- * `transcribe` — a local recording's subtitles, made on the desktop host from
- * what is said and what is burnt into the picture.
- *
- * Speech first: the audio a window at a time through the host's VAD and
- * SenseVoice (`asr_segments`), each span timed. Then the screen: one or two
- * frames per span, the bottom band only, through the host's OCR, keeping the
- * lines in the target's script — and if the first {@link PROBE_SPANS} spans'
- * frames gave nothing the core would take, the rest are not read, so a video
- * without hardsubs costs the speech pass alone. The core merges the two
- * (`mergeTranscript`) into an SRT file, and the result carries that file like
- * `captions` carries a fetched track: it lands in the composer's source card
- * and goes through `importSource` like an uploaded one. Nothing is stored; the
- * host's staged copy is released whatever happens.
+ * A local recording's subtitles, from what is said and what is burnt into the picture; the core
+ * merges the two into an SRT. If the first spans' frames show nothing, the rest are not read.
  */
 
-import { installAsrModel, heardSpans } from '$lib/asr/native';
+import { heardSpans, installAsrModel } from '$lib/asr/native';
 import { importSource, mergeTranscript } from '$lib/db';
 import { newUuid } from '$lib/device';
 import {
@@ -35,20 +24,15 @@ import { modelSet, ocrPage, scriptFor } from '$lib/ocr';
 import { inTargetScript } from '$lib/text';
 import type { TaskKindDef } from '../types';
 
-export interface TranscribeInput {
-	/** The picked recording; kept in memory for Retry, never stored. */
+interface TranscribeInput {
 	file: File;
-	/** The target language's BCP-47 tag: which lines on screen are its script. */
 	tag: string;
 }
 
-export interface TranscribeResult {
-	/** What to call the file in the source card. */
+interface TranscribeResult {
 	name: string;
-	/** The subtitles as SRT, for the composer to import. */
 	text: string;
 	lines: number;
-	/** How many lines came from the subtitles on screen rather than the speech. */
 	read: number;
 }
 
@@ -102,7 +86,7 @@ export const transcribeTask = {
 				for (const [i, span] of heard.entries()) {
 					for (const at of framesFor(span)) {
 						signal.throwIfAborted();
-						const { lines } = await ocrPage(await mediaFrame(id, at, rect), set, 'auto');
+						const { lines } = await ocrPage(await mediaFrame(id, at, rect), set);
 						const target = lines
 							.filter((line) => line.score >= MIN_LINE_SCORE && inTargetScript(line.text, tag))
 							.map((line) => line.text);

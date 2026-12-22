@@ -1,23 +1,6 @@
 /**
- * How long the learner actually studied a text — the spans a `studied` event
- * records, for the study-time read (`studySessions`) a leaderboard is fed from.
- *
- * Pure in the house style: no clock, no element, no store. The page feeds it
- * signals with the time they happened and persists what comes out; a test
- * holds the clock still. The wrapper at the bottom adds only a clock and a
- * writer, both injected.
- *
- * **Active** is: the page is visible, *and* the learner did something in the
- * last {@link IDLE_MS} or the recording is playing. A span is one continuous
- * stretch of that, so its length is its wall-clock length — which is what lets
- * the core split it across hours by its interval alone. A span closes when
- * activity lapses (at the moment it lapsed — two minutes after the last input,
- * not when a timer next noticed), when the recording pauses or ends, when the
- * page is hidden or left, and every {@link SPAN_CAP_MS} of activity, so a crash
- * or a killed tab loses at most that much. A close that leaves the learner
- * still active (a pause two seconds after a tap) opens the next span at once.
- * A span shorter than {@link MIN_SPAN_MS} is dropped: a glance says nothing,
- * and it keeps the boundary splits from littering the log.
+ * The spans of active study a `studied` event records. Active is visible, and either touched in
+ * the last IDLE_MS or playing.
  */
 
 /** No input for this long, and nothing playing, is idle. */
@@ -27,33 +10,24 @@ export const SPAN_CAP_MS = 5 * 60_000;
 /** Spans shorter than this are not written. */
 export const MIN_SPAN_MS = 5_000;
 
-/** One closed span: it began at `at` (epoch ms) and was active for `ms`. */
 export interface StudySpan {
 	at: number;
 	ms: number;
 }
 
-/** What the page tells the tracker. */
 export type StudySignal =
 	| { kind: 'input' }
 	| { kind: 'playing'; playing: boolean }
 	| { kind: 'visible'; visible: boolean }
-	/** Nothing happened; settle what the passing time decided (idle, the cap). */
+	/** Settle what the passing time decided (idle, the cap). */
 	| { kind: 'tick' }
-	/** The page is going away: close whatever is open. */
 	| { kind: 'leave' };
 
-export interface StudyState {
+interface StudyState {
 	visible: boolean;
 	playing: boolean;
-	/** When the learner last did something, if ever. */
 	lastInput?: number;
-	/** Where the open span began; absent while idle. */
 	start?: number;
-}
-
-export function initialStudy(visible: boolean, playing = false): StudyState {
-	return { visible, playing };
 }
 
 /** Until when the learner counts as active, given nothing else happens. */
@@ -64,14 +38,10 @@ function activeUntil(state: StudyState): number {
 }
 
 /**
- * One signal at `now`: the next state, and the spans it closed, oldest first.
- *
- * First the open span is settled up to `now` under the conditions that held
- * until now — capped as often as it ran past the cap, and closed where it went
- * idle — then the signal applies, closing the span on a boundary and opening
- * one if the learner is active.
+ * One signal at `now`: settle the open span under the conditions that held until
+ * now, then apply the signal. Returns the spans closed, oldest first.
  */
-export function stepStudy(
+function stepStudy(
 	state: StudyState,
 	signal: StudySignal,
 	now: number
@@ -125,23 +95,12 @@ export function stepStudy(
 	return { state: next, spans };
 }
 
-export interface StudyTracker {
-	signal(signal: StudySignal): void;
-}
-
-/** {@link stepStudy} over a clock, handing every closed span to `write`. */
 export function studyTracker(options: {
 	now: () => number;
 	write: (span: StudySpan) => void;
 	visible: boolean;
-	playing?: boolean;
-}): StudyTracker {
-	// A recording already playing is a span from the first instant.
-	let state = stepStudy(
-		initialStudy(options.visible, options.playing),
-		{ kind: 'tick' },
-		options.now()
-	).state;
+}): { signal(signal: StudySignal): void } {
+	let state: StudyState = { visible: options.visible, playing: false };
 	return {
 		signal(signal) {
 			const step = stepStudy(state, signal, options.now());

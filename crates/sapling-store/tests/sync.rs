@@ -1,9 +1,5 @@
-//! The sync client over the native core, end to end: two devices, each a
-//! `CoreHandle` on its own directory, and `sapling-sync`'s in-memory relay
-//! between them. This is the whole of what a native frontend needs to sync —
-//! a store and a transport — and the merge rules under it are the real ones,
-//! so the cases that depend on them (an own event coming back is a stamp, a
-//! row this build cannot read is carried rather than dropped) live here.
+//! The sync client over the native core: two devices, each a `CoreHandle` on
+//! its own directory, and the in-memory relay between them.
 
 use std::fs;
 use std::path::PathBuf;

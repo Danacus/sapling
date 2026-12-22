@@ -190,47 +190,136 @@
 			}
 		}
 	},
-	"getPool": [],
-	"poolSize": 0,
-	"getChallengesByIds": [],
-	"recentResults": [],
-	"getRatings": [],
-	"getDailyActivity": [
-		{
-			"day": "2024-03-10",
-			"count": 0,
-			"correct": 0,
-			"almost": 0,
-			"wrong": 0,
-			"reviewed": 2,
-			"lookups": 0,
-			"added": 2
+	"tables": {
+		"challenges": [],
+		"results": [],
+		"ratings": [],
+		"writeCards": []
+	},
+	"home": {
+		"targetLanguage": "ja",
+		"recommendation": {
+			"kind": "review",
+			"cards": 2
 		},
-		{
-			"day": "2024-03-11",
-			"count": 0,
-			"correct": 0,
-			"almost": 0,
-			"wrong": 0,
-			"reviewed": 1,
-			"lookups": 0,
-			"added": 0
-		}
-	],
-	"deckHistory": [
-		{
-			"day": "2024-03-10",
-			"due": 0,
-			"cards": 1,
-			"mature": 0
+		"reviewedToday": 0,
+		"streak": 2,
+		"week": [
+			{
+				"day": "2024-03-06",
+				"total": 0
+			},
+			{
+				"day": "2024-03-07",
+				"total": 0
+			},
+			{
+				"day": "2024-03-08",
+				"total": 0
+			},
+			{
+				"day": "2024-03-09",
+				"total": 0
+			},
+			{
+				"day": "2024-03-10",
+				"total": 4
+			},
+			{
+				"day": "2024-03-11",
+				"total": 1
+			},
+			{
+				"day": "2024-03-12",
+				"total": 0
+			}
+		],
+		"garden": {
+			"words": 2,
+			"new": 1,
+			"young": 1,
+			"solid": 0
 		},
-		{
-			"day": "2024-03-12",
-			"due": 0,
-			"cards": 1,
-			"mature": 0
+		"resume": [],
+		"canWriteStory": true
+	},
+	"activity": {
+		"today": "2024-03-12",
+		"streak": 2,
+		"longestStreak": 2,
+		"activeDays": 2,
+		"answers": 0,
+		"days": [
+			{
+				"day": "2024-03-10",
+				"answers": 0,
+				"correct": 0,
+				"almost": 0,
+				"wrong": 0,
+				"reviewed": 2,
+				"lookups": 0,
+				"added": 2,
+				"total": 4,
+				"shade": 4,
+				"minutes": 0,
+				"sessions": [
+					{
+						"id": "words-1710061200000",
+						"at": 1710061260000,
+						"mode": "words",
+						"minutes": 0,
+						"answers": 0,
+						"words": 2,
+						"characters": 0,
+						"reviews": 0
+					}
+				]
+			},
+			{
+				"day": "2024-03-11",
+				"answers": 0,
+				"correct": 0,
+				"almost": 0,
+				"wrong": 0,
+				"reviewed": 1,
+				"lookups": 0,
+				"added": 0,
+				"total": 1,
+				"shade": 1,
+				"minutes": 0,
+				"sessions": []
+			}
+		],
+		"months": [
+			{
+				"month": "2024-03",
+				"activeDays": 2,
+				"answers": 0,
+				"accepted": 0,
+				"reviewed": 3,
+				"lookups": 0,
+				"added": 2
+			}
+		],
+		"deck": {
+			"from": "2024-03-10",
+			"due": [
+				0,
+				0,
+				0
+			],
+			"cards": [
+				1,
+				1,
+				1
+			],
+			"mature": [
+				0,
+				0,
+				0
+			]
 		}
-	],
+	},
 	"studySessions": [
 		{
 			"id": "words-1710061200000",
@@ -246,7 +335,6 @@
 	"getTexts": [],
 	"getText": {},
 	"missingObjects": [],
-	"getCharacters": [],
 	"writingSession": [],
 	"getReviewSettings": {
 		"templates": {
@@ -419,12 +507,6 @@
 			"due": 0,
 			"owed": 0,
 			"new": 2
-		},
-		{
-			"deck": "writing",
-			"due": 0,
-			"owed": 0,
-			"new": 0
 		}
 	],
 	"clipsFor": {

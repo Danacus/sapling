@@ -1,7 +1,6 @@
 <!--
-  Cue-cloze: one of the learner's own subtitle cues with their word blanked.
-  A cue has no translation, so the hint is the word's meaning; readings are
-  romanized at render time, as for any row without stored ones.
+	One of the learner's own subtitle cues. It has no translation, so the hint is the word's
+	meaning.
 -->
 <script lang="ts">
 	import type { ChallengeProps } from '$lib/challenges/props';

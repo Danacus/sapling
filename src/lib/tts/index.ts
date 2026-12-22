@@ -1,7 +1,15 @@
-/**
- * Public surface of the speech module. Import from `$lib/tts`; the internals
- * (`sherpa.ts`, `sherpa.worker.ts`, `webspeech.ts`, `cache.ts`) are
- * implementation detail.
- */
-
-export * from './tts';
+export { AUDIO_CACHE_MAX_BYTES } from './cache';
+export { audioCacheBytes, clearAudioCache } from './audio-store';
+export { isMandarin, MANDARIN_SPEAKERS, sherpaSupports } from './languages';
+export { getTtsEngine, getTtsVoice } from './prefs';
+export {
+	preloadVoice,
+	setTtsEngine,
+	setTtsVoice,
+	speak,
+	stopSpeaking,
+	ttsAvailable,
+	voiceDownloadBytes,
+	voiceInstallPasses,
+	warmSpeech
+} from './tts';

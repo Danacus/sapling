@@ -1,13 +1,6 @@
 /**
- * The wire between the app and the companion browser extension (`extension/`).
- *
- * The extension never opens the database — it is the app's, in OPFS, behind an
- * exclusive pool — so it talks to an open Sapling tab instead: its bridge
- * content script and the app's `bridge.ts` exchange these messages over
- * `window.postMessage`. Every message is tagged with {@link EXTENSION_PROTOCOL}
- * and addressed `to` one side, because both sides hear every post in the window.
- * Pure, so the parsers that decide what a hostile page can make either side do
- * are tested in node.
+ * The messages between the app and its browser extension, over `window.postMessage`. Both sides
+ * hear every post, so each is tagged and addressed `to` one side.
  */
 
 import { termKey } from '$lib/text/keys';
@@ -18,7 +11,6 @@ export const EXTENSION_PROTOCOL = 'sapling/extension@1';
 
 export type TermStatus = 'new' | 'learning' | 'known';
 
-/** One word of the learner's list, as the extension underlines it. */
 export interface ListedTerm {
 	term: string;
 	reading?: string;
@@ -33,7 +25,6 @@ export interface TermList {
 	terms: ListedTerm[];
 }
 
-/** One word collected on a web page, kept by the extension until the app files it. */
 export interface InboxEntry {
 	id: string;
 	term: string;
@@ -51,7 +42,7 @@ export type AppRequest = { kind: 'terms' };
 /** What the app asks the extension. */
 export type ExtensionRequest = { kind: 'inbox' } | { kind: 'remove'; ids: string[] };
 
-export type Side = 'app' | 'extension';
+type Side = 'app' | 'extension';
 
 export type WindowMessage =
 	| { protocol: typeof EXTENSION_PROTOCOL; to: 'app'; id: string; request: AppRequest }
@@ -108,7 +99,6 @@ function parseExtensionRequest(value: unknown): ExtensionRequest | undefined {
 	return undefined;
 }
 
-/** The message in `data` if it is one of ours and well formed, `undefined` otherwise. */
 export function parseWindowMessage(data: unknown): WindowMessage | undefined {
 	if (!isRecord(data) || data.protocol !== EXTENSION_PROTOCOL) return undefined;
 	const to = data.to;
@@ -164,7 +154,6 @@ export function parseTermList(value: unknown): TermList | undefined {
 	};
 }
 
-/** One stored or collected entry, or `undefined` when any field is off. */
 export function parseInboxEntry(value: unknown): InboxEntry | undefined {
 	if (!isRecord(value)) return undefined;
 	const { id, term, reading, sentence, pageTitle, url, language, collectedAt } = value;
@@ -191,7 +180,6 @@ export function parseInboxEntry(value: unknown): InboxEntry | undefined {
 	};
 }
 
-/** The extension's answer to `inbox`; malformed entries are dropped. */
 export function parseInbox(value: unknown): InboxEntry[] | undefined {
 	if (!isRecord(value) || !Array.isArray(value.entries)) return undefined;
 	return value.entries.flatMap((entry) => parseInboxEntry(entry) ?? []);
@@ -224,16 +212,14 @@ export function pageKey(url: string): string {
 	return hash === -1 ? url : url.slice(0, hash);
 }
 
-export interface InboxPage {
+interface InboxPage {
 	url: string;
 	title: string;
 	entries: InboxEntry[];
 }
 
 /**
- * Entries grouped by the page they were collected on: the most recently visited
- * page first, each page's words in the order they were collected. A page with
- * no title is named by its host.
+ * Grouped by page, the most recently visited first. A page with no title is named by its host.
  */
 export function groupInbox(entries: readonly InboxEntry[]): InboxPage[] {
 	const pages = new Map<string, InboxPage & { last: number }>();

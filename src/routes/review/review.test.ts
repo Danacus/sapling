@@ -2,31 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import type { Clip, QueuedCard } from '$lib/types';
 
-import {
-	clipPicker,
-	countsOf,
-	durationOf,
-	formatInterval,
-	gradeForKey,
-	markTerm,
-	nextCard,
-	pickClip
-} from './review';
+import { clipPicker, countsOf, formatInterval, gradeForKey, markTerm, shows } from './review';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
-
-function queued(card: string): QueuedCard {
-	return {
-		card,
-		template: 'read',
-		queue: 'new',
-		item: { id: card, kind: 'vocab', term: 't', meaning: 'm', introducedAt: 0 },
-		front: ['term'],
-		back: ['meaning'],
-		intervals: [MINUTE, 6 * MINUTE, 10 * MINUTE, 3 * DAY]
-	};
-}
 
 describe('the review screen', () => {
 	it('maps keys 1–4 to Again to Easy and nothing else', () => {
@@ -35,12 +14,18 @@ describe('the review screen', () => {
 		expect(gradeForKey(' ')).toBeUndefined();
 	});
 
-	it('shows a card put back by an undo before the queue, and skips what this session skipped', () => {
-		const queue = [queued('listen:a'), queued('read:b')];
-		expect(nextCard(queue, new Set())?.card).toBe('listen:a');
-		expect(nextCard(queue, new Set(['listen:a']))?.card).toBe('read:b');
-		expect(nextCard(queue, new Set(), queued('read:z'))?.card).toBe('read:z');
-		expect(nextCard([], new Set())).toBeUndefined();
+	it("adds the back's faces to the front's once turned over", () => {
+		const card: QueuedCard = {
+			card: 'read:w',
+			template: 'read',
+			queue: 'new',
+			item: { id: 'w', kind: 'vocab', term: 't', meaning: 'm', introducedAt: 0 },
+			front: ['term'],
+			back: ['meaning'],
+			intervals: []
+		};
+		expect([shows(card, 'term', false), shows(card, 'meaning', false)]).toEqual([true, false]);
+		expect([shows(card, 'term', true), shows(card, 'meaning', true)]).toEqual([true, true]);
 	});
 
 	it('says an interval the way a grade button does', () => {
@@ -50,28 +35,6 @@ describe('the review screen', () => {
 		expect(formatInterval(3 * DAY, 0)).toBe('3d');
 		expect(formatInterval(70 * DAY, 0)).toBe('2mo');
 		expect(formatInterval(400 * DAY, 0)).toBe('1.1y');
-	});
-
-	it('caps a review at a minute', () => {
-		expect(durationOf(0, 5_000)).toBe(5_000);
-		expect(durationOf(0, 5 * MINUTE)).toBe(MINUTE);
-		expect(durationOf(10, 0)).toBe(0);
-	});
-
-	it('picks one of the found clips at random, and nothing from nothing', () => {
-		const clip = (textId: string): Clip => ({
-			textId,
-			title: 'A video',
-			videoId: 'v',
-			start: 0,
-			end: 1_000,
-			text: 'a line'
-		});
-		const found = [clip('a'), clip('b'), clip('c')];
-		expect(pickClip(found, () => 0)?.textId).toBe('a');
-		expect(pickClip(found, () => 0.5)?.textId).toBe('b');
-		expect(pickClip(found, () => 0.999)?.textId).toBe('c');
-		expect(pickClip([], () => 0.5)).toBeUndefined();
 	});
 
 	it('picks one clip per term and answers it again, front, back and after an undo', async () => {
@@ -99,7 +62,8 @@ describe('the review screen', () => {
 		expect((await pick('狗'))?.textId).toBe('c');
 	});
 
-	it('reads a failed lookup as no clip', async () => {
+	it('reads nothing found and a failed lookup as no clip', async () => {
+		expect(await clipPicker(async () => [])('猫')).toBeUndefined();
 		const pick = clipPicker(async () => {
 			throw new Error('gone');
 		});

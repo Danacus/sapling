@@ -1,10 +1,5 @@
-//! The few string rules grading, the local builders and the difficulty model
-//! share with the resolvers (`sapling-llm` re-exports them).
-//!
-//! Nothing here asks the host to count words: a length the difficulty model
-//! learns from is derived data every device and the Worker must reproduce, so
-//! it is `model.rs`' own `words_in` over these script tests, never a host's
-//! segmenter.
+//! The string rules grading, the resolver, the local builders and the
+//! difficulty model share.
 
 use unicode_normalization::UnicodeNormalization;
 
@@ -98,23 +93,25 @@ fn spans(text: &str, needle: &str) -> Vec<(usize, usize)> {
     out
 }
 
-/// Where `term` first occurs in `text` as a word, case-insensitively, as a
-/// byte span of `text`. In a spaced script no letter may directly join it on
-/// either side, so "car" is not in "cart". A term written without spaces has
-/// no such boundary to check, so an occurrence counts unless a longer word the
-/// learner knows (`longer`, lowercase) covers it: 行 is not in 银行 when 银行
-/// is one of their words.
+/// Where `term` first occurs in `text` as a word, as a byte span. In a spaced
+/// script no letter may touch it; in one without spaces it counts unless a
+/// longer known word (`longer`, lowercase) covers it: 行 is not in 银行 when 银行 is
+/// known.
 pub fn find_word(text: &str, term: &str, longer: &[&str]) -> Option<(usize, usize)> {
     let term = term.to_lowercase();
     let joins = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() && !unspaced(c));
     let first = term.chars().next()?;
     let last = term.chars().next_back()?;
+    let found = spans(text, &term);
+    if found.is_empty() {
+        return None;
+    }
     let covers: Vec<(usize, usize)> = if term.chars().any(unspaced) {
         longer.iter().flat_map(|k| spans(text, k)).collect()
     } else {
         Vec::new()
     };
-    spans(text, &term).into_iter().find(|&(at, end)| {
+    found.into_iter().find(|&(at, end)| {
         let before = text[..at].chars().next_back();
         let after = text[end..].chars().next();
         !(joins(before) && joins(Some(first)))
@@ -178,6 +175,8 @@ fn clings_right(text: &str) -> bool {
         .is_some_and(|c| "([{«¿¡「『（【".contains(c))
 }
 
+/// Tokens back into a sentence: no spaces in a no-space script, and punctuation
+/// hugs its neighbour in a spaced one.
 pub fn join_tokens<S: AsRef<str>>(tokens: &[S]) -> String {
     let parts: Vec<&str> = tokens
         .iter()
@@ -197,12 +196,15 @@ pub fn join_tokens<S: AsRef<str>>(tokens: &[S]) -> String {
     out
 }
 
+/// One segmented word and the reading that travels with it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Token {
     pub text: String,
     pub reading: Option<String>,
 }
 
+/// Punctuation-only tokens merged into the word they belong to: trailing into
+/// the one before, leading into the one after.
 pub fn merge_punctuation(tokens: Vec<Token>) -> Vec<Token> {
     let mut out: Vec<Token> = Vec::new();
     let mut lead = String::new();
@@ -225,6 +227,26 @@ pub fn merge_punctuation(tokens: Vec<Token>) -> Vec<Token> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn joins_by_script_and_lets_punctuation_cling() {
+        assert_eq!(join_tokens(&["我们", "想", "买单"]), "我们想买单");
+        assert_eq!(join_tokens(&["¿", "Nos", "trae", "?"]), "¿Nos trae?");
+        assert_eq!(join_tokens(&["por", "favor", "?"]), "por favor?");
+        assert!(uses_inter_word_spaces("，"));
+    }
+
+    #[test]
+    fn merges_punctuation_tiles_into_their_words() {
+        let token = |text: &str| Token {
+            text: text.into(),
+            reading: Some("r".into()),
+        };
+        let merged = merge_punctuation(vec![token("¿"), token("Nos"), token("trae"), token("?")]);
+        let texts: Vec<&str> = merged.iter().map(|t| t.text.as_str()).collect();
+        assert_eq!(texts, ["¿Nos", "trae?"]);
+        assert!(merge_punctuation(vec![token("？")]).is_empty());
+    }
 
     #[test]
     fn folds_tone_marks_and_accents() {

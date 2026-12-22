@@ -282,491 +282,555 @@
 			}
 		}
 	},
-	"getPool": [
-		{
-			"id": "ch-cloze",
-			"type": "cloze",
-			"direction": "toTarget",
-			"sentence": "___，我是李明。",
-			"sentenceRomanization": "___, wǒ shì Lǐ Míng.",
-			"acceptedAnswers": [
-				"你好"
-			],
-			"answerRomanization": "nǐ hǎo",
-			"wordBank": [
-				"你好",
-				"谢谢",
-				"再见"
-			],
-			"wordBankRomanization": [
-				"nǐ hǎo",
-				"xièxie",
-				"zàijiàn"
-			],
-			"translationHint": "Hello, I am Li Ming.",
-			"itemIds": [
-				"item-ni"
-			],
-			"generatedAt": 1710061500001,
-			"timesServed": 1,
-			"lastServedAt": 1710061860000,
-			"reported": false,
-			"topic": "greetings"
-		},
-		{
-			"id": "ch-mc",
-			"type": "multiple-choice",
-			"direction": "toNative",
-			"prompt": "你好",
-			"promptRomanization": "nǐ hǎo",
-			"instruction": "What does this mean?",
-			"options": [
-				"hello",
-				"thanks",
-				"goodbye",
-				"please"
-			],
-			"correctIndex": 0,
-			"explanation": "The everyday greeting.",
-			"itemIds": [
-				"item-ni"
-			],
-			"generatedAt": 1710061500000,
-			"timesServed": 2,
-			"lastServedAt": 1710199800000,
-			"reported": false,
-			"topic": "greetings"
-		},
-		{
-			"id": "ch-mp",
-			"type": "match-pairs",
-			"direction": "toNative",
-			"pairs": [
-				{
-					"a": "你好",
-					"b": "hello",
-					"aRom": "nǐ hǎo"
-				},
-				{
-					"a": "谢谢",
-					"b": "thanks",
-					"aRom": "xièxie"
-				}
-			],
-			"itemIds": [
-				"item-ni",
-				"item-xie"
-			],
-			"generatedAt": 1710061560000,
-			"timesServed": 0,
-			"lastServedAt": null,
-			"reported": false
-		},
-		{
-			"id": "ch-multi-cloze",
-			"type": "multi-cloze",
-			"direction": "toTarget",
-			"passage": "___1___，我是李明。然后我说___2___。",
-			"passageRomanization": "___, wǒ shì Lǐ Míng. Ránhòu wǒ shuō ___.",
-			"gaps": [
-				{
-					"itemId": "item-ni",
+	"tables": {
+		"challenges": [
+			{
+				"id": "ch-cloze",
+				"content": {
+					"id": "ch-cloze",
+					"type": "cloze",
+					"direction": "toTarget",
+					"sentence": "___，我是李明。",
+					"sentenceRomanization": "___, wǒ shì Lǐ Míng.",
 					"acceptedAnswers": [
 						"你好"
 					],
-					"answerRomanization": "nǐ hǎo"
+					"answerRomanization": "nǐ hǎo",
+					"wordBank": [
+						"你好",
+						"谢谢",
+						"再见"
+					],
+					"wordBankRomanization": [
+						"nǐ hǎo",
+						"xièxie",
+						"zàijiàn"
+					],
+					"translationHint": "Hello, I am Li Ming.",
+					"itemIds": [
+						"item-ni"
+					]
 				},
-				{
-					"itemId": "item-xie",
+				"generatedAt": 1710061500001,
+				"topic": "greetings",
+				"reported": 0,
+				"timesServed": 1,
+				"lastServedAt": 1710061860000
+			},
+			{
+				"id": "ch-mc",
+				"content": {
+					"id": "ch-mc",
+					"type": "multiple-choice",
+					"direction": "toNative",
+					"prompt": "你好",
+					"promptRomanization": "nǐ hǎo",
+					"instruction": "What does this mean?",
+					"options": [
+						"hello",
+						"thanks",
+						"goodbye",
+						"please"
+					],
+					"correctIndex": 0,
+					"explanation": "The everyday greeting.",
+					"itemIds": [
+						"item-ni"
+					]
+				},
+				"generatedAt": 1710061500000,
+				"topic": "greetings",
+				"reported": 0,
+				"timesServed": 2,
+				"lastServedAt": 1710199800000
+			},
+			{
+				"id": "ch-mp",
+				"content": {
+					"id": "ch-mp",
+					"type": "match-pairs",
+					"direction": "toNative",
+					"pairs": [
+						{
+							"a": "你好",
+							"b": "hello",
+							"aRom": "nǐ hǎo"
+						},
+						{
+							"a": "谢谢",
+							"b": "thanks",
+							"aRom": "xièxie"
+						}
+					],
+					"itemIds": [
+						"item-ni",
+						"item-xie"
+					]
+				},
+				"generatedAt": 1710061560000,
+				"topic": null,
+				"reported": 0,
+				"timesServed": 0,
+				"lastServedAt": null
+			},
+			{
+				"id": "ch-multi-cloze",
+				"content": {
+					"id": "ch-multi-cloze",
+					"type": "multi-cloze",
+					"direction": "toTarget",
+					"passage": "___1___，我是李明。然后我说___2___。",
+					"passageRomanization": "___, wǒ shì Lǐ Míng. Ránhòu wǒ shuō ___.",
+					"gaps": [
+						{
+							"itemId": "item-ni",
+							"acceptedAnswers": [
+								"你好"
+							],
+							"answerRomanization": "nǐ hǎo"
+						},
+						{
+							"itemId": "item-xie",
+							"acceptedAnswers": [
+								"谢谢"
+							],
+							"answerRomanization": "xièxie"
+						}
+					],
+					"wordBank": [
+						"你好",
+						"谢谢",
+						"再见",
+						"请",
+						"菜单"
+					],
+					"wordBankRomanization": [
+						"nǐ hǎo",
+						"xièxie",
+						"zàijiàn",
+						"qǐng",
+						"càidān"
+					],
+					"itemIds": [
+						"item-ni",
+						"item-xie"
+					]
+				},
+				"generatedAt": 1710061560000,
+				"topic": "greetings",
+				"reported": 0,
+				"timesServed": 0,
+				"lastServedAt": null
+			},
+			{
+				"id": "ch-se",
+				"content": {
+					"id": "ch-se",
+					"type": "spot-error",
+					"direction": "toTarget",
+					"tokens": [
+						"我",
+						"是",
+						"谢谢"
+					],
+					"correctIndex": 2,
+					"intendedWord": "李明",
+					"correctedSentence": "我是李明",
+					"meaning": "I am Li Ming.",
+					"itemIds": [
+						"item-gram",
+						"item-xie"
+					]
+				},
+				"generatedAt": 1710061560002,
+				"topic": null,
+				"reported": 1,
+				"timesServed": 0,
+				"lastServedAt": null
+			},
+			{
+				"id": "ch-tt",
+				"content": {
+					"id": "ch-tt",
+					"type": "typed-translation",
+					"direction": "toTarget",
+					"prompt": "thank you",
 					"acceptedAnswers": [
 						"谢谢"
 					],
-					"answerRomanization": "xièxie"
-				}
-			],
-			"wordBank": [
-				"你好",
-				"谢谢",
-				"再见",
-				"请",
-				"菜单"
-			],
-			"wordBankRomanization": [
-				"nǐ hǎo",
-				"xièxie",
-				"zàijiàn",
-				"qǐng",
-				"càidān"
-			],
-			"itemIds": [
-				"item-ni",
-				"item-xie"
-			],
-			"generatedAt": 1710061560000,
-			"timesServed": 0,
-			"lastServedAt": null,
-			"reported": false,
-			"topic": "greetings"
-		},
-		{
-			"id": "ch-tt",
-			"type": "typed-translation",
-			"direction": "toTarget",
-			"prompt": "thank you",
-			"acceptedAnswers": [
-				"谢谢"
-			],
-			"answerRomanization": "xièxie",
-			"itemIds": [
-				"item-xie"
-			],
-			"generatedAt": 1710061500002,
-			"timesServed": 1,
-			"lastServedAt": 1710061920000,
-			"reported": false,
-			"topic": "greetings"
-		},
-		{
-			"id": "ch-wo",
-			"type": "word-order",
-			"direction": "toTarget",
-			"prompt": "I am Li Ming.",
-			"tiles": [
-				"李明",
-				"是",
-				"我"
-			],
-			"tilesRomanization": [
-				"Lǐ Míng",
-				"shì",
-				"wǒ"
-			],
-			"answerTokens": [
-				"我",
-				"是",
-				"李明"
-			],
-			"answer": "我是李明",
-			"answerRomanization": "wǒ shì Lǐ Míng",
-			"itemIds": [
-				"item-gram"
-			],
-			"generatedAt": 1710061560001,
-			"timesServed": 0,
-			"lastServedAt": null,
-			"reported": false
-		}
-	],
-	"poolSize": 6,
-	"getChallengesByIds": [
-		{
-			"id": "ch-cloze",
-			"type": "cloze",
-			"direction": "toTarget",
-			"sentence": "___，我是李明。",
-			"sentenceRomanization": "___, wǒ shì Lǐ Míng.",
-			"acceptedAnswers": [
-				"你好"
-			],
-			"answerRomanization": "nǐ hǎo",
-			"wordBank": [
-				"你好",
-				"谢谢",
-				"再见"
-			],
-			"wordBankRomanization": [
-				"nǐ hǎo",
-				"xièxie",
-				"zàijiàn"
-			],
-			"translationHint": "Hello, I am Li Ming.",
-			"itemIds": [
-				"item-ni"
-			]
-		},
-		{
-			"id": "ch-mc",
-			"type": "multiple-choice",
-			"direction": "toNative",
-			"prompt": "你好",
-			"promptRomanization": "nǐ hǎo",
-			"instruction": "What does this mean?",
-			"options": [
-				"hello",
-				"thanks",
-				"goodbye",
-				"please"
-			],
-			"correctIndex": 0,
-			"explanation": "The everyday greeting.",
-			"itemIds": [
-				"item-ni"
-			]
-		},
-		{
-			"id": "ch-mp",
-			"type": "match-pairs",
-			"direction": "toNative",
-			"pairs": [
-				{
-					"a": "你好",
-					"b": "hello",
-					"aRom": "nǐ hǎo"
+					"answerRomanization": "xièxie",
+					"itemIds": [
+						"item-xie"
+					]
 				},
-				{
-					"a": "谢谢",
-					"b": "thanks",
-					"aRom": "xièxie"
-				}
-			],
-			"itemIds": [
-				"item-ni",
-				"item-xie"
-			]
-		},
-		{
-			"id": "ch-multi-cloze",
-			"type": "multi-cloze",
-			"direction": "toTarget",
-			"passage": "___1___，我是李明。然后我说___2___。",
-			"passageRomanization": "___, wǒ shì Lǐ Míng. Ránhòu wǒ shuō ___.",
-			"gaps": [
-				{
-					"itemId": "item-ni",
-					"acceptedAnswers": [
-						"你好"
+				"generatedAt": 1710061500002,
+				"topic": "greetings",
+				"reported": 0,
+				"timesServed": 1,
+				"lastServedAt": 1710061920000
+			},
+			{
+				"id": "ch-wo",
+				"content": {
+					"id": "ch-wo",
+					"type": "word-order",
+					"direction": "toTarget",
+					"prompt": "I am Li Ming.",
+					"tiles": [
+						"李明",
+						"是",
+						"我"
 					],
-					"answerRomanization": "nǐ hǎo"
+					"tilesRomanization": [
+						"Lǐ Míng",
+						"shì",
+						"wǒ"
+					],
+					"answerTokens": [
+						"我",
+						"是",
+						"李明"
+					],
+					"answer": "我是李明",
+					"answerRomanization": "wǒ shì Lǐ Míng",
+					"itemIds": [
+						"item-gram"
+					]
 				},
-				{
-					"itemId": "item-xie",
-					"acceptedAnswers": [
-						"谢谢"
-					],
-					"answerRomanization": "xièxie"
-				}
+				"generatedAt": 1710061560001,
+				"topic": null,
+				"reported": 0,
+				"timesServed": 0,
+				"lastServedAt": null
+			}
+		],
+		"results": [
+			{
+				"id": "ev-result-1",
+				"challengeId": "ch-mc",
+				"verdict": "correct",
+				"answerGiven": "hello",
+				"at": 1710061800000,
+				"shown": null
+			},
+			{
+				"id": "ev-result-2",
+				"challengeId": "ch-cloze",
+				"verdict": "wrong",
+				"answerGiven": "再见",
+				"at": 1710061860000,
+				"shown": null
+			},
+			{
+				"id": "ev-result-3",
+				"challengeId": "ch-tt",
+				"verdict": "correct",
+				"answerGiven": "谢谢",
+				"at": 1710061920000,
+				"shown": null
+			},
+			{
+				"id": "ev-result-4",
+				"challengeId": "ch-mc",
+				"verdict": "almost",
+				"answerGiven": "hallo",
+				"at": 1710199800000,
+				"shown": null
+			},
+			{
+				"id": "ev-result-5",
+				"challengeId": "ch-tt",
+				"verdict": "correct",
+				"answerGiven": "谢谢",
+				"at": 1710202500000,
+				"shown": null
+			},
+			{
+				"id": "ev-result-6",
+				"challengeId": "ch-mc",
+				"verdict": "correct",
+				"answerGiven": "hello",
+				"at": 1710230400000,
+				"shown": null
+			}
+		],
+		"ratings": [
+			{
+				"key": "base",
+				"value": 0.5131489231595477,
+				"margin": 0.4627931741797611,
+				"startMargin": 0.5,
+				"at": 1710230400000,
+				"answers": 6
+			},
+			{
+				"key": "challenge:cloze/pick-4",
+				"value": 1.2622003200327423,
+				"margin": 1.320910352426016,
+				"startMargin": 1.5,
+				"at": 1710061860000,
+				"answers": 1
+			},
+			{
+				"key": "challenge:recognize-mc/plain",
+				"value": -0.23933415314258574,
+				"margin": 1.074742042126401,
+				"startMargin": 1.5,
+				"at": 1710230400000,
+				"answers": 3
+			},
+			{
+				"key": "challenge:translate-to-target/plain",
+				"value": -0.6840326503349359,
+				"margin": 1.1504731971975022,
+				"startMargin": 1.5,
+				"at": 1710202500000,
+				"answers": 2
+			},
+			{
+				"key": "scale",
+				"value": 0.36644127038658103,
+				"margin": 0.46622322378318987,
+				"startMargin": 0.5,
+				"at": 1710230400000,
+				"answers": 6
+			},
+			{
+				"key": "slope:cloze",
+				"value": 0.07816286060869497,
+				"margin": 0.09922188276292998,
+				"startMargin": 0.1,
+				"at": 1710061860000,
+				"answers": 1
+			},
+			{
+				"key": "slope:recognize-mc",
+				"value": 0.10966479098659056,
+				"margin": 0.09604845555534129,
+				"startMargin": 0.1,
+				"at": 1710230400000,
+				"answers": 3
+			},
+			{
+				"key": "slope:translate-to-target",
+				"value": 0.11678602836300137,
+				"margin": 0.09819573074088435,
+				"startMargin": 0.1,
+				"at": 1710202500000,
+				"answers": 2
+			}
+		],
+		"writeCards": []
+	},
+	"home": {
+		"targetLanguage": "zh",
+		"recommendation": {
+			"kind": "review",
+			"cards": 3
+		},
+		"reviewedToday": 0,
+		"streak": 3,
+		"week": [
+			{
+				"day": "2024-03-06",
+				"total": 0
+			},
+			{
+				"day": "2024-03-07",
+				"total": 0
+			},
+			{
+				"day": "2024-03-08",
+				"total": 0
+			},
+			{
+				"day": "2024-03-09",
+				"total": 0
+			},
+			{
+				"day": "2024-03-10",
+				"total": 11
+			},
+			{
+				"day": "2024-03-11",
+				"total": 1
+			},
+			{
+				"day": "2024-03-12",
+				"total": 2
+			}
+		],
+		"garden": {
+			"words": 3,
+			"new": 1,
+			"young": 2,
+			"solid": 0
+		},
+		"resume": [
+			{
+				"kind": "conversation",
+				"id": "conv-1",
+				"title": "ordering",
+				"turns": 2
+			},
+			{
+				"kind": "reading",
+				"id": "text-2",
+				"title": "Subtitles",
+				"recorded": true
+			},
+			{
+				"kind": "reading",
+				"id": "text-1",
+				"title": "早餐",
+				"recorded": false
+			}
+		],
+		"canWriteStory": true
+	},
+	"activity": {
+		"today": "2024-03-12",
+		"streak": 3,
+		"longestStreak": 3,
+		"activeDays": 3,
+		"answers": 6,
+		"days": [
+			{
+				"day": "2024-03-10",
+				"answers": 3,
+				"correct": 2,
+				"almost": 0,
+				"wrong": 1,
+				"reviewed": 3,
+				"lookups": 2,
+				"added": 3,
+				"total": 11,
+				"shade": 4,
+				"minutes": 3,
+				"sessions": [
+					{
+						"id": "words-1710061200000",
+						"at": 1710061260000,
+						"mode": "words",
+						"minutes": 0,
+						"answers": 0,
+						"words": 3,
+						"characters": 0,
+						"reviews": 0
+					},
+					{
+						"id": "practice-1710061200000",
+						"at": 1710061800000,
+						"mode": "practice",
+						"minutes": 0,
+						"answers": 3,
+						"words": 0,
+						"characters": 0,
+						"reviews": 0
+					},
+					{
+						"id": "output-1710068400000",
+						"at": 1710068400000,
+						"mode": "output",
+						"minutes": 3,
+						"answers": 0,
+						"words": 0,
+						"characters": 0,
+						"reviews": 0
+					}
+				]
+			},
+			{
+				"day": "2024-03-11",
+				"answers": 1,
+				"correct": 0,
+				"almost": 1,
+				"wrong": 0,
+				"reviewed": 0,
+				"lookups": 0,
+				"added": 0,
+				"total": 1,
+				"shade": 1,
+				"minutes": 0,
+				"sessions": [
+					{
+						"id": "practice-1710198000000",
+						"at": 1710199800000,
+						"mode": "practice",
+						"minutes": 0,
+						"answers": 1,
+						"words": 0,
+						"characters": 0,
+						"reviews": 0
+					}
+				]
+			},
+			{
+				"day": "2024-03-12",
+				"answers": 2,
+				"correct": 2,
+				"almost": 0,
+				"wrong": 0,
+				"reviewed": 0,
+				"lookups": 0,
+				"added": 0,
+				"total": 2,
+				"shade": 1,
+				"minutes": 0,
+				"sessions": [
+					{
+						"id": "practice-1710201600000",
+						"at": 1710202500000,
+						"mode": "practice",
+						"minutes": 0,
+						"answers": 1,
+						"words": 0,
+						"characters": 0,
+						"reviews": 0
+					},
+					{
+						"id": "practice-1710230400000",
+						"at": 1710230400000,
+						"mode": "practice",
+						"minutes": 0,
+						"answers": 1,
+						"words": 0,
+						"characters": 0,
+						"reviews": 0
+					}
+				]
+			}
+		],
+		"months": [
+			{
+				"month": "2024-03",
+				"activeDays": 3,
+				"answers": 6,
+				"accepted": 5,
+				"reviewed": 3,
+				"lookups": 2,
+				"added": 3
+			}
+		],
+		"deck": {
+			"from": "2024-03-10",
+			"due": [
+				2,
+				2,
+				2
 			],
-			"wordBank": [
-				"你好",
-				"谢谢",
-				"再见",
-				"请",
-				"菜单"
+			"cards": [
+				2,
+				2,
+				2
 			],
-			"wordBankRomanization": [
-				"nǐ hǎo",
-				"xièxie",
-				"zàijiàn",
-				"qǐng",
-				"càidān"
-			],
-			"itemIds": [
-				"item-ni",
-				"item-xie"
+			"mature": [
+				0,
+				0,
+				0
 			]
-		},
-		{
-			"id": "ch-se",
-			"type": "spot-error",
-			"direction": "toTarget",
-			"tokens": [
-				"我",
-				"是",
-				"谢谢"
-			],
-			"correctIndex": 2,
-			"intendedWord": "李明",
-			"correctedSentence": "我是李明",
-			"meaning": "I am Li Ming.",
-			"itemIds": [
-				"item-gram",
-				"item-xie"
-			]
-		},
-		{
-			"id": "ch-tt",
-			"type": "typed-translation",
-			"direction": "toTarget",
-			"prompt": "thank you",
-			"acceptedAnswers": [
-				"谢谢"
-			],
-			"answerRomanization": "xièxie",
-			"itemIds": [
-				"item-xie"
-			]
-		},
-		{
-			"id": "ch-wo",
-			"type": "word-order",
-			"direction": "toTarget",
-			"prompt": "I am Li Ming.",
-			"tiles": [
-				"李明",
-				"是",
-				"我"
-			],
-			"tilesRomanization": [
-				"Lǐ Míng",
-				"shì",
-				"wǒ"
-			],
-			"answerTokens": [
-				"我",
-				"是",
-				"李明"
-			],
-			"answer": "我是李明",
-			"answerRomanization": "wǒ shì Lǐ Míng",
-			"itemIds": [
-				"item-gram"
-			]
 		}
-	],
-	"recentResults": [
-		{
-			"challengeId": "ch-mc",
-			"verdict": "correct",
-			"answerGiven": "hello",
-			"at": 1710230400000
-		},
-		{
-			"challengeId": "ch-tt",
-			"verdict": "correct",
-			"answerGiven": "谢谢",
-			"at": 1710202500000
-		},
-		{
-			"challengeId": "ch-mc",
-			"verdict": "almost",
-			"answerGiven": "hallo",
-			"at": 1710199800000
-		},
-		{
-			"challengeId": "ch-tt",
-			"verdict": "correct",
-			"answerGiven": "谢谢",
-			"at": 1710061920000
-		},
-		{
-			"challengeId": "ch-cloze",
-			"verdict": "wrong",
-			"answerGiven": "再见",
-			"at": 1710061860000
-		}
-	],
-	"getRatings": [
-		{
-			"key": "base",
-			"value": 0.5131489231595477,
-			"margin": 0.4627931741797611,
-			"startMargin": 0.5,
-			"at": 1710230400000,
-			"answers": 6
-		},
-		{
-			"key": "challenge:cloze/pick-4",
-			"value": 1.2622003200327423,
-			"margin": 1.320910352426016,
-			"startMargin": 1.5,
-			"at": 1710061860000,
-			"answers": 1
-		},
-		{
-			"key": "challenge:recognize-mc/plain",
-			"value": -0.23933415314258574,
-			"margin": 1.074742042126401,
-			"startMargin": 1.5,
-			"at": 1710230400000,
-			"answers": 3
-		},
-		{
-			"key": "challenge:translate-to-target/plain",
-			"value": -0.6840326503349359,
-			"margin": 1.1504731971975022,
-			"startMargin": 1.5,
-			"at": 1710202500000,
-			"answers": 2
-		},
-		{
-			"key": "scale",
-			"value": 0.36644127038658103,
-			"margin": 0.46622322378318987,
-			"startMargin": 0.5,
-			"at": 1710230400000,
-			"answers": 6
-		},
-		{
-			"key": "slope:cloze",
-			"value": 0.07816286060869497,
-			"margin": 0.09922188276292998,
-			"startMargin": 0.1,
-			"at": 1710061860000,
-			"answers": 1
-		},
-		{
-			"key": "slope:recognize-mc",
-			"value": 0.10966479098659056,
-			"margin": 0.09604845555534129,
-			"startMargin": 0.1,
-			"at": 1710230400000,
-			"answers": 3
-		},
-		{
-			"key": "slope:translate-to-target",
-			"value": 0.11678602836300137,
-			"margin": 0.09819573074088435,
-			"startMargin": 0.1,
-			"at": 1710202500000,
-			"answers": 2
-		}
-	],
-	"getDailyActivity": [
-		{
-			"day": "2024-03-10",
-			"count": 3,
-			"correct": 2,
-			"almost": 0,
-			"wrong": 1,
-			"reviewed": 3,
-			"lookups": 2,
-			"added": 3
-		},
-		{
-			"day": "2024-03-11",
-			"count": 1,
-			"correct": 0,
-			"almost": 1,
-			"wrong": 0,
-			"reviewed": 0,
-			"lookups": 0,
-			"added": 0
-		},
-		{
-			"day": "2024-03-12",
-			"count": 2,
-			"correct": 2,
-			"almost": 0,
-			"wrong": 0,
-			"reviewed": 0,
-			"lookups": 0,
-			"added": 0
-		}
-	],
-	"deckHistory": [
-		{
-			"day": "2024-03-10",
-			"due": 2,
-			"cards": 2,
-			"mature": 0
-		},
-		{
-			"day": "2024-03-12",
-			"due": 2,
-			"cards": 2,
-			"mature": 0
-		}
-	],
+	},
 	"studySessions": [
 		{
 			"id": "words-1710061200000",
@@ -913,7 +977,6 @@
 		"text-3": null
 	},
 	"missingObjects": [],
-	"getCharacters": [],
 	"writingSession": [],
 	"getReviewSettings": {
 		"templates": {

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { fakeStorage } from '$lib/storage.testing';
+
 import {
 	fileMedia,
 	fileOf,
@@ -49,12 +51,7 @@ describe('the play-from-file switch', () => {
 	afterEach(() => vi.unstubAllGlobals());
 
 	it('is remembered per text', () => {
-		const store = new Map<string, string>();
-		vi.stubGlobal('localStorage', {
-			getItem: (key: string) => store.get(key) ?? null,
-			setItem: (key: string, value: string) => store.set(key, value),
-			removeItem: (key: string) => store.delete(key)
-		});
+		vi.stubGlobal('localStorage', fakeStorage());
 		setPrefersFile('t1', true);
 		expect(prefersFile('t1')).toBe(true);
 		expect(prefersFile('t2')).toBe(false);

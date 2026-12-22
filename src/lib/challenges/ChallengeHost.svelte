@@ -1,4 +1,3 @@
-<!-- Type → component dispatch through the compile-time plugin registry. -->
 <script lang="ts">
 	import { componentFor } from '$lib/challenges/types';
 	import type { RomanizedToken } from '$lib/romanize';
@@ -17,7 +16,7 @@
 		challenge: Challenge;
 		served: Served;
 		graded?: Graded;
-		onanswer: (answer: ChallengeAnswer, responseMs: number) => void;
+		onanswer: (answer: ChallengeAnswer) => void;
 		targetLanguage?: string;
 		nativeLanguage?: string;
 		targetLanguageTag?: string;
@@ -26,8 +25,8 @@
 
 	const Component = $derived(componentFor(challenge.type));
 	const screen = $derived(served.screen.screen);
-	function answer(answer: unknown, responseMs: number): void {
-		onanswer({ type: challenge.type, answer } as ChallengeAnswer, responseMs);
+	function answer(answer: unknown): void {
+		onanswer({ type: challenge.type, answer } as ChallengeAnswer);
 	}
 </script>
 

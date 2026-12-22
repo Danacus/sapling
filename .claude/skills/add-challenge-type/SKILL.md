@@ -8,31 +8,27 @@ argument-hint: [type-or-kind]
 
 # Adding a challenge type or kind
 
-First decide which boundary changes:
+Add a **kind** when the model writes a new prompt shape for an existing type. Add a **type** only when the stored shape, screen, answer or grading really differs.
 
-- Add a **kind** when the model can emit a new prompt shape that resolves to an existing stored type and uses that type's serving and grading.
-- Add a **plugin type** only when stored shape, screen, answer or grading behavior genuinely differs.
+## A kind
 
-## Add a kind to an existing plugin
+In `crates/sapling-challenges/src/types/<type>/`:
 
-1. In `crates/sapling-challenges/src/types/<type>/mod.rs`, add its `Deserialize + JsonSchema` wire shape and resolver behavior. Keep cosmetic cleanup lenient, but reject answers/references that would make the stored row invalid.
-2. Add the kind to that plugin's `type.json`. Preserve existing ranks; append a new explicit rank unless a migration explicitly requires otherwise. Include direction, stored discriminator facts, lengths, written steps, and listening capability; no difficulty numbers (every kind's ratings start alike). Omit lengths only for a retired kind that must remain readable but never be planned.
-3. Add `lessons/<kind>.json` in the same plugin folder and register it in the plugin's `LESSONS`. It owns prompt/rules/params/corrective/escalation specs and fixtures. The generic lesson registry discovers it through the plugin registry.
-4. Add resolver/schema/fixture cases and run the gates below. Never add a central source arm or global kinds-data entry; those no longer exist.
+1. `mod.rs`: the wire struct (`Deserialize + JsonSchema`) and its resolver. Clean cosmetic defects; reject anything that would make the row wrong.
+2. `type.json`: the kind, with a new rank. Leave existing ranks alone. No difficulty numbers. Without lengths it counts as retired.
+3. `lessons/<kind>.json`: its specs and fixtures, registered in the plugin's `LESSONS`.
+4. Tests for the resolver and the fixtures.
 
-## Add a plugin type
+A **local** kind has no lesson; add a builder in `local.rs` instead.
 
-1. Create `crates/sapling-challenges/src/types/<type>/mod.rs` with:
-   - a stable serialized tag and lenient stored struct;
-   - a type-specific `Screen` and learner `Answer`;
-   - `ChallengePlugin` constants and every method: common fields, asked-length setter, strict fresh-row shape check, steps/readings/listening, screen, audio, grade plus stable log text, canonical answer and measurement;
-   - generation wire shapes/resolvers and lesson sources when model-written. A locally built type may have zero kinds, as match pairs does.
-2. Add `type.json` and any `lessons/*.json`. Keep stored JSON, help ids and event text stable. New stored fields must be optional and absent when unset.
-3. Add exactly one tuple to `challenge_types!` in `types/mod.rs`, including the module, plugin marker, generated variant/shape names and tag. Re-export public leaf shapes used elsewhere. Do not add per-type matches to generic modules.
-4. Create `src/lib/challenges/types/<type>/<Component>.svelte`. Type its props as `ChallengeProps<'tag'>`; render `screen`, report `AnswerOf<'tag'>`, and use `graded` for locked feedback. Put reusable controls in `challenges/blocks`.
-5. Add exactly one entry to `CHALLENGE_COMPONENTS` in `src/lib/challenges/types/index.ts`. Do not branch in `ChallengeHost`, the session, feedback, escalation or generic wrappers.
-6. Add type-specific behavior tests beside the plugin/component. The generic Rust conformance suite automatically exercises every registry member; extend its sample/canonical cases if the new shapes require it.
+## A type
 
-## Required gates
+1. `crates/sapling-challenges/src/types/<type>/mod.rs`: the stored struct with a stable tag, `Screen`, `Answer`, and `ChallengePlugin` in full. `type.json`, and `lessons/` if the model writes it.
+2. One tuple in `challenge_types!` in `types/mod.rs`. No other generic Rust changes.
+3. `src/lib/challenges/types/<type>/<Component>.svelte`, with props `ChallengeProps<'tag'>`: draw `screen`, submit the answer, use `graded` for feedback. Shared controls go in `challenges/blocks/`.
+4. One entry in `CHALLENGE_COMPONENTS` in `src/lib/challenges/types/index.ts`.
+5. Tests beside the plugin and the component. The conformance suite covers every registered type; extend its samples if the shape needs it.
 
-Run `pnpm format`, `pnpm check`, `pnpm test`, `pnpm core:check`, and `pnpm core:test`. Read any golden/calibration diff before changing fixtures: this workflow is not permission to change stored rows, event payloads, help/kind ids, seeded ordering, model values or prior verdicts.
+## Gates
+
+`pnpm check`, `pnpm test`, `pnpm format:check`, `pnpm core:check`, `pnpm core:test`. If a golden file changes, stop: stored rows, ids, logged text and seeded order must not move.

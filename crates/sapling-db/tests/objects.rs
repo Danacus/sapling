@@ -1,8 +1,5 @@
-//! Content objects in the local store (`docs/content-objects.md` §6): a new
-//! text is an object plus a `textAdded` that names it, written together; a text
-//! whose current object is absent is shown by no read until it arrives; and
-//! `objects` is not an aggregate, so nothing that rebuilds the read model
-//! touches it.
+//! Content objects in the local store (`docs/sync.md`): a text whose current
+//! object is absent is shown by no read, and no rebuild touches `objects`.
 
 use std::cell::Cell;
 

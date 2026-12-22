@@ -1,24 +1,22 @@
-//! Character writing: the Writing deck, `write` cards (`docs/writing.md`).
-//!
-//! A character is written blanked inside a word the learner knows. Its card
-//! folds like any other (`cards.rs`); the ladder and the grade are the `write`
-//! template's (`sapling-domain`'s `cards/write.rs`). This module picks what to
-//! write: the deck's owed cards, then new characters from words whose `read`
-//! card is stable enough, each asked inside its strongest word.
+//! The Writing deck: `write` cards (`docs/cards.md`), each character written
+//! blanked inside the strongest word that holds it.
 
 use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::cards::{self, order_owed, owed, CardRow, QueueKind};
-use crate::sql::{Result, Row, Sql};
-use sapling_domain::cards::{CardId, CardMemory, CardStatus, Deck, Entry, ReviewOrder, Template};
+use crate::cards::{self, order_owed, owed, CardRow, QueueKind, ReviewFiled, MAX_DURATION_MS};
+use crate::core::Core;
+use crate::sql::{Error, Result, Sql};
+use sapling_domain::cards::write::{grade_of, Written};
+use sapling_domain::cards::{CardId, CardStatus, Deck, Entry, ReviewOrder, Template};
 use sapling_domain::day::LocalDay;
+use sapling_domain::events::CardReviewed;
 use sapling_domain::writing::is_han;
 
-/// New characters one session offers at most, after everything due.
-pub const NEW_PER_SESSION: usize = 5;
+/// New characters one session offers by default, after everything due.
+const NEW_PER_SESSION: usize = 5;
 
 /// One character written, as `/write` files it.
 #[derive(Debug, Clone, PartialEq, Deserialize, TS)]
@@ -31,16 +29,6 @@ pub struct WritingPractice {
     pub item_id: String,
     pub word: String,
     pub duration_ms: f64,
-}
-
-/// A `write` card, as `getCharacters` reads it.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct WritingCharacter {
-    pub character: String,
-    /// The ladder level the next practice is shown at, `0..=3`.
-    pub level: u8,
-    pub memory: CardMemory,
 }
 
 /// The word a character is asked inside: its strongest one.
@@ -65,59 +53,38 @@ pub struct WritingCard {
 
 const WRITE: &str = "('write')";
 
-/// Every written character, by character.
-pub fn characters(sql: &dyn Sql, now: f64) -> Result<Vec<WritingCharacter>> {
-    let rows = cards::card_rows(sql, WRITE, None)?;
-    let statuses = cards::statuses(sql, WRITE, None)?;
-    let mut out: Vec<WritingCharacter> = rows
-        .values()
-        .map(|row| WritingCharacter {
-            character: row.id.subject.clone(),
-            level: row.level.unwrap_or(0),
-            memory: cards::memory(
-                Some(row),
-                statuses.get(&row.id.id()).copied().unwrap_or_default(),
-                true,
-                now,
-            ),
-        })
-        .collect();
-    out.sort_by(|a, b| a.character.cmp(&b.character));
-    Ok(out)
-}
-
 /// A word that can hold a character, with its `read` stability.
 struct Holder {
-    item_id: String,
-    term: String,
-    meaning: String,
+    prompt: WritingPrompt,
     stability: f64,
 }
 
+/// Strongest first, so the first holder of a character is its word.
 fn holders(sql: &dyn Sql) -> Result<Vec<Holder>> {
-    let rows = sql.query(
-        "SELECT i.id AS id, i.term AS term, i.meaning AS meaning,
-                coalesce(json_extract(c.fsrsCard, '$.stability'), 0) AS stability
-         FROM items i LEFT JOIN cards c ON c.id = 'read:' || i.id
-         WHERE trim(i.term) <> '' AND trim(i.meaning) <> ''",
-        &[],
-    )?;
-    let mut out: Vec<Holder> = rows
+    let mut out: Vec<Holder> = sql
+        .query(
+            "SELECT i.id AS id, i.term AS term, i.meaning AS meaning,
+                    coalesce(json_extract(c.fsrsCard, '$.stability'), 0) AS stability
+             FROM items i LEFT JOIN cards c ON c.id = 'read:' || i.id
+             WHERE trim(i.term) <> '' AND trim(i.meaning) <> ''",
+            &[],
+        )?
         .iter()
-        .map(|row: &Row| {
+        .map(|row| {
             Ok(Holder {
-                item_id: row.text("id")?.to_owned(),
-                term: row.text("term")?.to_owned(),
-                meaning: row.text("meaning")?.to_owned(),
+                prompt: WritingPrompt {
+                    item_id: row.text("id")?.to_owned(),
+                    word: row.text("term")?.to_owned(),
+                    meaning: row.text("meaning")?.to_owned(),
+                },
                 stability: row.f64("stability")?,
             })
         })
         .collect::<Result<_>>()?;
-    // Strongest first, so the first holder of a character is its word.
     out.sort_by(|a, b| {
         b.stability
             .total_cmp(&a.stability)
-            .then_with(|| a.item_id.cmp(&b.item_id))
+            .then_with(|| a.prompt.item_id.cmp(&b.prompt.item_id))
     });
     Ok(out)
 }
@@ -130,17 +97,41 @@ fn han_of(term: &str) -> Vec<char> {
         .collect()
 }
 
-fn prompt(h: &Holder) -> WritingPrompt {
-    WritingPrompt {
-        item_id: h.item_id.clone(),
-        word: h.term.clone(),
-        meaning: h.meaning.clone(),
+impl Core {
+    /// The grade is computed from the facts, never pressed.
+    pub fn record_writing(&self, practice: &WritingPractice) -> Result<ReviewFiled> {
+        let card = CardId::new(Template::Write, &practice.character);
+        let grade = grade_of(Written {
+            level: practice.level,
+            mistakes: practice.mistakes,
+            hinted: practice.hinted,
+        });
+        let duration_ms = practice.duration_ms.clamp(0.0, MAX_DURATION_MS);
+        let review = CardReviewed {
+            level: Some(practice.level),
+            mistakes: Some(practice.mistakes),
+            hinted: Some(practice.hinted),
+            item_id: Some(practice.item_id.clone()),
+            word: Some(practice.word.clone()),
+            ..CardReviewed::of(&card, f64::from(grade as u8), duration_ms)
+        };
+        if !review.is_valid() {
+            return Err(Error(
+                "A practice names one Han character at a level from 0 to 3.".into(),
+            ));
+        }
+        self.file_review(review)
+    }
+
+    pub fn writing_session(&self, new_limit: Option<usize>) -> Result<Vec<WritingCard>> {
+        let limit = Some(new_limit.unwrap_or(NEW_PER_SESSION));
+        Ok(session(self.sql(), self.day(), self.now(), limit)?.0)
     }
 }
 
-/// The Writing deck now: its owed cards (learning first, then reviews lowest
-/// retrievability first), then new characters up to the deck's daily limit
-/// and `new_limit`. A card with no word left to ask it inside is passed over.
+/// The Writing deck now and how many of its cards are owed: those first, then
+/// new characters up to the day's limit and `new_limit`. A card with no word
+/// left to ask it inside is passed over.
 pub fn session(
     sql: &dyn Sql,
     day: &dyn LocalDay,
@@ -154,7 +145,7 @@ pub fn session(
     let holders = holders(sql)?;
     let mut word_of: HashMap<char, &Holder> = HashMap::new();
     for h in &holders {
-        for c in han_of(&h.term) {
+        for c in han_of(&h.prompt.word) {
             word_of.entry(c).or_insert(h);
         }
     }
@@ -165,8 +156,6 @@ pub fn session(
         .filter(|row| !suspended(&row.id.id()))
         .filter_map(|row| owed(row, now).map(|kind| (kind, row)))
         .collect();
-    // The review order and cap are the Words deck's; Writing keeps weakest
-    // first and no cap, which the settings page does not offer it.
     order_owed(&mut due, now, ReviewOrder::Weakest);
     let mut out = Vec::new();
     let mut owed_count = 0;
@@ -179,7 +168,7 @@ pub fn session(
             character: row.id.subject.clone(),
             level: row.level.unwrap_or(0),
             is_new: false,
-            prompt: prompt(holder),
+            prompt: holder.prompt.clone(),
         });
     }
 
@@ -206,7 +195,7 @@ pub fn session(
     let ruled = holders
         .iter()
         .filter(|h| threshold.is_some_and(|days| h.stability > 0.0 && h.stability >= days))
-        .flat_map(|h| han_of(&h.term));
+        .flat_map(|h| han_of(&h.prompt.word));
     for c in active.into_iter().chain(ruled) {
         if offered.len() >= left {
             break;
@@ -222,7 +211,7 @@ pub fn session(
             character: c.to_string(),
             level: 0,
             is_new: true,
-            prompt: prompt(holder),
+            prompt: holder.prompt.clone(),
         });
     }
     Ok((out, owed_count))

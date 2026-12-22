@@ -1,57 +1,36 @@
-/**
- * App-wide base styles: design tokens, resets and the shared button/input
- * vocabulary. Imported once from `src/routes/+layout.svelte`.
- *
- * Colors are exposed as custom properties so a later design pass can retheme
- * the app without touching components.
- *
- * The theme is "field journal": warm paper, ink with a green cast, leaf green
- * and terracotta. Calm and tactile rather than candy-coloured — the learner is
- * growing something, and the surface should read as a well-made notebook.
+/*
+ * Tokens, resets and the shared vocabulary. Exactly two breakpoints, always min-width: 48rem
+ * and 72rem. Width buys columns and gutters, never a longer line of prose.
  */
 
 :root {
 	/* Palette --------------------------------------------------------------- */
-	--bg: #f4efe4; /* warm paper */
-	--surface: #fdfbf5; /* lighter sheet */
+	--bg: #f4efe4;
+	--surface: #fdfbf5;
 	--surface-alt: #ece5d3;
 	--border: #ddd3bd;
 	--border-strong: #c3b696;
 
-	--text: #26301f; /* ink with a green cast */
+	--text: #26301f;
 	--text-muted: #71765f;
 	--text-inverse: #fdfbf5;
 
-	--primary: #3c7030; /* leaf green — AA across every paper surface */
+	--primary: #3c7030;
 	--primary-strong: #2e5925;
 	--primary-soft: #e2ecd4;
-	--accent: #a34822; /* terracotta */
+	--accent: #a34822;
 	--accent-soft: #f4e2d3;
 	--warn: #dfa932;
 	--danger: #aa3420;
 	--amber: #d89035;
 
 	/* Measure & gutters ----------------------------------------------------- */
-	/*
-	  The app is a field journal, and a journal opened on a desk is a *spread*:
-	  narrow viewports get one page, wide ones get two facing columns. Width is
-	  therefore never spent on making a line of prose longer — it buys a second
-	  column, a wider gutter, or a denser grid of small things, and nothing else.
 
-	  `--measure` is the reading column and the default cap for any shell that
-	  holds sentences. The wider steps are for shells whose content is *not* a
-	  paragraph: a chat transcript, a two-column dashboard, a grid of cards.
-	  Picking one is a per-route decision — see the `.shell` block below.
-	*/
 	--measure: 34rem; /* prose — the only width a paragraph may have */
-	--measure-wide: 46rem; /* roomier single column (transcripts) */
-	--measure-broad: 64rem; /* two facing columns */
-	--measure-full: 78rem; /* a grid of many small cards */
+	--measure-wide: 46rem;
+	--measure-broad: 64rem;
+	--measure-full: 78rem;
 
-	/*
-	  Page padding and the rhythm between cards. Both grow with the viewport, so
-	  a desktop window gets margin rather than edge-to-edge content.
-	*/
 	--gutter: 1rem;
 	--gap: 1.25rem;
 
@@ -62,19 +41,10 @@
 	--shadow: 0 10px 30px rgb(60 50 20 / 10%);
 	--ring: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent);
 
-	/*
-	  Strength of the paper tooth painted by `body::after`. A token because the
-	  grain is one fixed noise tile: only its opacity changes between palettes.
-	*/
 	--grain: 0.05;
 
-	/*
-	  Two families, two jobs. `--font-display` (Fraunces) is for headings and
-	  brand moments; `--font` (Karla) is everything else. Both fall through to
-	  the system stack, which is what renders target-language text in scripts
-	  the Latin webfonts do not cover — never let a webfont's metrics decide how
-	  CJK or Arabic looks.
-	*/
+	/* Both fall through to the system stack, which renders the scripts the
+	   Latin webfonts lack. */
 	--font:
 		'Karla', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans',
 		sans-serif;
@@ -110,20 +80,6 @@
 	color-scheme: dark;
 }
 
-/*
-  The app has exactly two breakpoints above mobile, and they are declared here
-  once so no component has to invent a third:
-
-    48rem (768px) — "wide".  A spread becomes possible: two facing columns.
-    72rem (1152px) — "broad". Full desktop; gutters open up further.
-
-  Both are `min-width` because the mobile layout is the base case, not a
-  fallback. A component that needs a breakpoint uses one of these two values
-  literally — CSS custom properties cannot be used in media queries, so the
-  numbers are repeated at the call site; these comments are the source of
-  truth for *which* numbers. Small `max-width` queries already in components
-  (380/400/420/480px) are narrow-phone touch-ups and are a separate concern.
-*/
 @media (min-width: 48rem) {
 	:root {
 		--gutter: 2rem;
@@ -141,17 +97,16 @@
 *::before,
 *::after {
 	box-sizing: border-box;
-	/* Android's WebView paints its own translucent blue over any tapped
-	   element unless told not to; the app's :hover/:active styles are the
-	   feedback here, on every host. */
+
+	/* Android's WebView paints its own blue over anything tapped. */
 	-webkit-tap-highlight-color: transparent;
 }
 
 html,
 body {
 	height: 100%;
-	/* Keep Firefox's elastic root overscroll from dragging the fixed mobile
-	   navigation away from the viewport edge and exposing the canvas below it. */
+
+	/* Firefox's elastic overscroll drags the fixed navigation off the edge. */
 	overscroll-behavior-y: none;
 }
 
@@ -165,13 +120,7 @@ body {
 	-webkit-font-smoothing: antialiased;
 }
 
-/*
-  Atmosphere. Two fixed, pointer-transparent layers sit behind everything
-  (`z-index: -1` puts them above the propagated body background and below all
-  in-flow content): a warm wash of light from the top plus a cool leaf glow at
-  the foot, then a tiled noise tile for paper tooth. Both are pure CSS, paint
-  once and never repaint on scroll — atmosphere is not allowed to cost frames.
-*/
+/* Atmosphere: a wash of light, then paper grain, behind everything. */
 body::before,
 body::after {
 	content: '';
@@ -212,8 +161,6 @@ h3 {
 	letter-spacing: -0.005em;
 }
 
-/* The brand voice lives at h1: a touch more weight and Fraunces' wonky
-   alternates, which is exactly as much quirk as the app wants. */
 h1 {
 	font-weight: 800;
 	font-variation-settings:
@@ -232,6 +179,13 @@ a {
 	text-decoration-thickness: 1px;
 }
 
+/* An outline rather than `--ring`'s shadow, so a control with its own shadow
+   still shows its focus. */
+:where(a, button, summary, select):focus-visible {
+	outline: 4px solid color-mix(in srgb, var(--accent) 30%, transparent);
+	outline-offset: 0;
+}
+
 ::selection {
 	background: var(--accent-soft);
 	color: var(--text);
@@ -245,8 +199,7 @@ a {
 	justify-content: center;
 	gap: 0.5rem;
 	padding: 0.8rem 1.4rem;
-	/* Transparent rather than absent, so the hairline variants below can turn
-	   a border on without changing anyone's height. */
+
 	border: 1px solid transparent;
 	border-radius: var(--radius);
 	background: var(--surface-alt);
@@ -269,11 +222,6 @@ a {
 
 .btn:active:not(:disabled) {
 	transform: translateY(2px);
-}
-
-.btn:focus-visible {
-	outline: none;
-	box-shadow: var(--ring);
 }
 
 .btn:disabled {
@@ -309,6 +257,31 @@ a {
 	width: 100%;
 }
 
+.btn-small {
+	padding: 0.4rem 0.8rem;
+	font-size: 0.83rem;
+}
+
+/* Tinted, not filled: destructive should not be the brightest thing here. */
+.btn-danger {
+	border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+	background: color-mix(in srgb, var(--danger) 12%, transparent);
+	color: var(--danger);
+}
+
+.btn-danger:hover:not(:disabled) {
+	border-color: var(--danger);
+	background: color-mix(in srgb, var(--danger) 20%, transparent);
+	filter: none;
+}
+
+.actions-row {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.6rem 0.75rem;
+}
+
 /* Form controls ------------------------------------------------------------ */
 
 .field {
@@ -325,6 +298,11 @@ a {
 	letter-spacing: 0.09em;
 	text-transform: uppercase;
 	color: var(--text-muted);
+}
+
+.field > .actions-row,
+.field > .hint + .input {
+	margin-top: 0.6rem;
 }
 
 .input {
@@ -352,19 +330,102 @@ a {
 	box-shadow: var(--ring);
 }
 
+/* The caret is two gradient halves, so it follows the ink in either theme. */
+select.input {
+	appearance: none;
+	padding-right: 2.2rem;
+	background-image:
+		linear-gradient(45deg, transparent 50%, var(--text-muted) 50%),
+		linear-gradient(135deg, var(--text-muted) 50%, transparent 50%);
+	background-position:
+		right 1.15rem center,
+		right 0.85rem center;
+	background-size: 0.32rem 0.32rem;
+	background-repeat: no-repeat;
+}
+
+input[type='file'].input {
+	padding: 0.5rem 0.6rem;
+	font-size: 0.9rem;
+}
+
+input[type='file'].input::file-selector-button {
+	margin-right: 0.7rem;
+	padding: 0.4rem 0.8rem;
+	border: 1px solid var(--border-strong);
+	border-radius: var(--radius-sm);
+	background: var(--surface-alt);
+	color: var(--text);
+	font: inherit;
+	font-size: 0.85rem;
+	font-weight: 700;
+	cursor: pointer;
+}
+
+/* Text roles ---------------------------------------------------------------- */
+
 .hint {
 	margin: 0.4rem 0 0;
 	font-size: 0.85rem;
 	color: var(--text-muted);
 }
 
-/*
-  Romanization (pinyin, romaji, ...): a muted secondary line under
-  target-script text. Shared across every challenge type and the item lists
-  so a non-Latin target language always reads the same way. Absent entirely
-  (no element rendered) whenever the field is undefined or the learner has
-  turned the setting off — this class never changes layout on its own.
-*/
+.hint.attention {
+	color: var(--accent);
+	font-weight: 600;
+}
+
+/* The small line over a page or section title. */
+.eyebrow {
+	margin: 0 0 0.05rem;
+	font-size: 0.7rem;
+	font-weight: 700;
+	letter-spacing: 0.14em;
+	text-transform: uppercase;
+	color: color-mix(in srgb, var(--accent) 65%, var(--text-muted));
+}
+
+/* A label over or beside a value. */
+.caps {
+	font-size: 0.7rem;
+	font-weight: 700;
+	letter-spacing: 0.09em;
+	text-transform: uppercase;
+	color: var(--text-muted);
+}
+
+.error {
+	max-width: var(--measure);
+	margin: 0.75rem 0 0;
+	padding: 0.65rem 0.85rem;
+	border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+	border-radius: var(--radius-sm);
+	background: color-mix(in srgb, var(--danger) 12%, transparent);
+	color: var(--danger);
+	font-size: 0.9rem;
+	font-weight: 700;
+}
+
+.success {
+	margin: 0.75rem 0 0;
+	color: var(--primary-strong);
+	font-size: 0.88rem;
+	font-weight: 700;
+}
+
+/* Every line icon: a 24-unit box, hairline stroke, round joins. */
+.ico {
+	width: 1.2rem;
+	height: 1.2rem;
+	flex: 0 0 auto;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.6;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+/* A reading under target-script text. */
 .rom {
 	display: block;
 	margin-top: 0.15rem;
@@ -376,13 +437,7 @@ a {
 
 /* Challenge vocabulary ----------------------------------------------------- */
 
-/*
-  The kicker above a challenge — "Fill in the blank", "Pick the translation".
-  Every challenge type opens with one, rendered by `PromptHeader`; the gap to
-  whatever follows is the same everywhere, so the kicker and the prompt read as
-  one block whichever type is on screen. Uppercase survives the retheme on
-  purpose: it is the editorial eyebrow of the page, now in a warmer ink.
-*/
+/* The kicker over a challenge. */
 .asked {
 	margin: 0 0 0.4rem;
 	font-size: 0.73rem;
@@ -392,26 +447,12 @@ a {
 	color: color-mix(in srgb, var(--accent) 65%, var(--text-muted));
 }
 
-/*
-  The submit button at the foot of a challenge. `margin-top: auto` is what
-  pins it to the bottom of the challenge column however tall the content above
-  it turns out to be — which is why every type wants the same one line.
-*/
+/* Pins a challenge's submit button to the foot of its column. */
 .check {
 	margin-top: auto;
 }
 
-/*
-  The tap-target skin: a card with a thick bottom border that collapses under
-  the press, so options, chips, tiles and word tokens all depress the same way.
-
-  The skin only. Shape, type scale and the selected/matched states belong to
-  `blocks/TapOption.svelte`, which is the one component that wears this class —
-  everything a challenge type can vary is a prop there rather than a scoped
-  override here. The transition list is deliberately shared: five types had
-  five subsets of these four properties at three different durations, and the
-  press should feel the same wherever the learner meets it.
-*/
+/* The pressable skin worn by TapOption and the check tiles. */
 .tap {
 	border: 1.5px solid var(--border);
 	border-bottom-width: 4px;
@@ -447,24 +488,9 @@ a {
 /* Layout helpers ----------------------------------------------------------- */
 
 /*
-  The page shell. Every route's `<main>` wears `.shell`, which owns exactly one
-  thing: how wide the page is allowed to get and how much air sits either side
-  of it. Vertical behaviour (min-height, flex direction, sticky feet) stays in
-  the route's own scoped block, because that genuinely differs — a chat pinned
-  to the viewport and a scrolling settings page are not the same page.
-
-  A route picks its cap by adding at most one modifier. The choice is about
-  what the content *is*, not about how much room happens to be available:
-
-    (none)         prose and forms — a paragraph never gets wider than this
-    .shell-wide    a transcript: bubbles are short, but the column can breathe
-    .shell-broad   a dashboard of independent cards, laid out as a spread
-    .shell-full    a grid of many small cards, where density is the point
-
-  The caps are unconditional rather than breakpoint-gated: a `max-width` of
-  64rem simply does not bind on a phone. What *is* gated is the arrangement —
-  see `.spread`.
-*/
+ * A page is `.shell` plus at most one width: prose by default, wide, broad (two columns) or
+ * full.
+ */
 .shell {
 	width: 100%;
 	max-width: var(--measure);
@@ -484,19 +510,14 @@ a {
 	max-width: var(--measure-full);
 }
 
-/*
-  The spread: one column on a phone, two facing columns once there is room for
-  them. Children are ordinary cards — the grid is `align-items: start` so a
-  short card in one column does not stretch to match a tall one opposite, which
-  is what makes the two sides read as facing pages rather than as a table.
+.shell-page {
+	display: flex;
+	flex-direction: column;
+	gap: var(--gap);
+	padding-block: 2rem 4rem;
+}
 
-  `.spread-full` is the escape hatch for the pieces that belong to the whole
-  spread rather than to one side of it: a page header, a search bar, a footer.
-
-  Cards inside a spread give up their own `max-width` — the column already
-  bounds them, and a card that stops at 34rem inside a 30rem column just leaves
-  a ragged edge.
-*/
+/* Two facing columns, each meaning something of its own. */
 .spread {
 	display: grid;
 	gap: var(--gap);
@@ -508,13 +529,6 @@ a {
 		align-items: start;
 	}
 
-	/*
-	  A descendant selector, not a child one. A spread whose two sides each hold
-	  several cards wraps them in a column element, which puts the cards a level
-	  further down — and a `>` here would quietly miss exactly that case, leaving
-	  a 34rem card ragged inside a 37rem column. Anything inside a spread is
-	  already bounded by its column, so releasing the cap at any depth is right.
-	*/
 	.spread .card {
 		max-width: none;
 	}
@@ -524,20 +538,8 @@ a {
 	}
 }
 
-/*
-  The other spread. `.spread` pairs things deliberately — one side means one
-  thing, the other means another. `.spread-flow` is for a long run of
-  independent cards where nothing belongs opposite anything, and the only goal
-  is two columns that end at about the same place.
-
-  It reads in source order — down the first column, then the second — so the
-  last card in the markup is last on screen (the danger zone stays at the
-  foot), and nothing is reordered by hand. At ≥48rem it is a column flex-wrap
-  whose height the `balanceColumns` action (`$lib/ui/balance.ts`) sets, as
-  `--flow-height`, to the taller column of the best split; that height is what
-  makes it wrap after the right card, the same in every engine. Unmeasured, it
-  has no height and stays one column.
-*/
+/* A run of independent cards in two balanced columns, in source order. Needs
+   `use:balanceColumns`, which sets `--flow-height`. */
 .spread-flow {
 	display: grid;
 	gap: var(--gap);
@@ -552,7 +554,7 @@ a {
 		height: var(--flow-height, auto);
 	}
 
-	/* `> .card` too: `.card` sets its own width further down this file. */
+	/* `> .card` too: `.card` sets its own width further down. */
 	.spread-flow > *,
 	.spread-flow > .card {
 		flex: none;
@@ -564,25 +566,20 @@ a {
 .card {
 	width: 100%;
 	max-width: var(--measure);
-	padding: 1.75rem;
+	padding: 1.25rem;
 	border: 1px solid var(--border);
 	border-radius: var(--radius-lg);
 	background: var(--surface);
 	box-shadow: var(--shadow);
 }
 
-@media (max-width: 480px) {
+@media (min-width: 48rem) {
 	.card {
-		padding: 1.25rem;
+		padding: 1.75rem;
 	}
 }
 
-/*
-  The one decorative motif: a stitched hairline, borrowed from the sewn edge
-  of a pressed-flower page. Used as a rule between a card's heading and its
-  body, and nowhere else — one motif, used sparingly, is what keeps the paper
-  calm. Renders on an `<hr>` or a bare element; carries its own margins.
-*/
+/* The rule between a card's heading and its body. */
 .stitch {
 	height: 0;
 	margin: 0.9rem 0 1rem;
@@ -593,18 +590,7 @@ a {
 
 /* Session game feel -------------------------------------------------------- */
 
-/*
-  Shared keyframes for the learn screen. They live here rather than in a
-  component because several session components (cloze, typed translation,
-  match-pairs) play the same two beats — a shake for "no", a pop for "yes" —
-  and Svelte scopes `@keyframes` per component, which would mean three copies.
-  `ll-rise` joins them as the app's one entrance beat, staggered by an inline
-  `animation-delay` at the call site.
-
-  Everything below is decoration only: the `prefers-reduced-motion` block at
-  the end switches it all off without changing a single layout value.
-*/
-
+/* Global because Svelte scopes `@keyframes` per component. */
 @keyframes ll-shake {
 	0%,
 	100% {
@@ -667,18 +653,14 @@ a {
 	}
 }
 
-/** "That was wrong" — a short horizontal shake. */
 .ll-shake {
 	animation: ll-shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
 
-/** "That was right" — a satisfying scale pop. */
 .ll-pop {
 	animation: ll-pop 0.34s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
-/** A card settling onto the page. Stagger with `animation-delay`, never more
-    than a handful of steps — the last card must not feel late. */
 .ll-rise {
 	animation: ll-rise 0.32s cubic-bezier(0.2, 0.7, 0.3, 1) both;
 }

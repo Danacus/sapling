@@ -33,9 +33,8 @@ pub fn strict_schema<T: JsonSchema>() -> Value {
     schema
 }
 
-/// `T`'s schema with every subschema inlined: several cheap models choke on `$ref`.
-/// Nullable enums are rewritten into `anyOf` branches because strict validators
-/// (notably Anthropic's) reject `enum` paired with a `type` array like `["string", "null"]`.
+/// `T`'s schema with every subschema inlined: several cheap models choke on
+/// `$ref`.
 pub fn inline_schema<T: JsonSchema>() -> Value {
     let mut schema = schemars::generate::SchemaSettings::draft2020_12()
         .with(|s| s.inline_subschemas = true)
@@ -50,9 +49,8 @@ pub fn inline_schema<T: JsonSchema>() -> Value {
     schema
 }
 
-/// Rewrites `{"type": [T, "null"], "enum": [..., null]}` into
-/// `{"anyOf": [{"type": T, "enum": [...]}, {"type": "null"}]}`, keeping any
-/// annotations (such as `description`) on the outer node.
+/// Rewrites `{"type": [T, "null"], "enum": [..., null]}` into `anyOf` branches:
+/// strict validators (Anthropic's) reject `enum` beside a `type` array.
 fn split_nullable_enums(node: &mut Value) {
     match node {
         Value::Array(items) => items.iter_mut().for_each(split_nullable_enums),

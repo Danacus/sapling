@@ -1,13 +1,5 @@
 //! A long recording to timed sentences: Silero VAD cuts the speech out, and
 //! SenseVoice transcribes each span on its own.
-//!
-//! Still a capability with no opinion — samples in, `(start, end, text)` out.
-//! What the spans are for (subtitles, and the hardsub text that may replace
-//! them) is the window's and `sapling-import`'s.
-//!
-//! The VAD settings were measured on a 26-minute Chinese recording against its
-//! burnt-in subtitles: span starts land a median ~100 ms from the cue starts,
-//! and `MAX_SPEECH_S` keeps a run-on speaker from becoming one 40-second cue.
 
 use serde::Serialize;
 use sherpa_onnx::{SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};

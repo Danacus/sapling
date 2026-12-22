@@ -1,19 +1,10 @@
-//! The native voice, against the real model.
-//!
-//! Nothing here can be mocked usefully: what is worth checking is that
-//! sherpa-onnx, the pinned Kokoro archive and this host's config actually
-//! produce audio, in both languages the model claims. So the test **skips
-//! itself** unless the model is installed, and says so — a checkout with no
-//! model is a normal state, and `pnpm desktop:check` must stay green in it.
-//!
-//! To make it run, install the model once:
+//! The native voice against the real model, in both its languages. Skips itself
+//! unless the model is installed:
 //!
 //! ```sh
-//! nix develop .#desktop -c cargo test -p sapling-speech --test voice -- --ignored --nocapture
+//! nix develop .#desktop -c cargo test -p sapling-speech --test voice --
+//! --ignored --nocapture
 //! ```
-//!
-//! which downloads it into the same place the app does, so the app has it too.
-//! Then run the suite with `--nocapture` to see the load and synthesis timings.
 
 mod common;
 
@@ -120,9 +111,8 @@ fn speaks_mandarin_and_english() {
         return;
     };
 
-    // The first call loads the model, so it times the load plus one sentence;
-    // the ones after it are synthesis alone. Both numbers matter — the load is
-    // what a learner waits for once per launch.
+    // The first call times the load plus one sentence; the later ones synthesis
+    // alone.
     let started = Instant::now();
     let mandarin = handle
         .synthesize("今天天气很好，我们一起去公园散步吧。", 3, 1.0)
@@ -142,13 +132,8 @@ fn speaks_mandarin_and_english() {
         .expect("Mandarin synthesis, warm");
     check(&again, "mandarin (warm)", started.elapsed());
 
-    // The same phrase twice is the *same* clip to a listener and not the same
-    // bytes: ONNX on many threads reduces in whatever order the threads finish,
-    // so two runs differ in the low bits of some samples and, through the
-    // duration predictor, by a few samples of length (measured: 181454 against
-    // 181442 bytes, peak 0.433 against 0.439). Harmless — the clip caches key
-    // on text, speaker and speed, so a learner hears one rendering — but worth
-    // pinning here rather than discovering as a flaky test elsewhere.
+    // The same phrase twice differs in its low bits and by a few samples of
+    // length: ONNX on many threads reduces in whatever order they finish.
     let drift = (mandarin.len() as i64 - again.len() as i64).abs();
     assert!(
         drift < 24000 / 20,

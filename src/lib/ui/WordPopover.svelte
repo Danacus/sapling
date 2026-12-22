@@ -1,28 +1,12 @@
 <!--
-  A small non-modal dialog anchored at a tapped word: the word card's home at
-  ≥48rem in the reader and the page viewer (a phone keeps its sheet).
-
-  Positioned by `@floating-ui/dom` rather than CSS anchor positioning, which
-  neither Firefox nor WebKitGTK (the Tauri shell) can be relied on for:
-  above the word by preference, below when there is no room, shifted inside
-  the viewport, and kept attached by `autoUpdate` while any scroll container
-  around the word scrolls — pdf.js's container, the reader's columns. Fixed
-  strategy, so no column's `overflow` clips it; it is hidden while the word is
-  scrolled out of its container.
-
-  It asks to close on Esc and on a click outside (a drag is not a click; the
-  word itself is inside), and when the word's element leaves the DOM. However
-  it closes, focus that was in here goes back to the word, if the word is
-  still there — a click that put focus elsewhere keeps it there. Focus moves
-  in once it is first shown: the `[data-autofocus]` element, else the first
-  button.
+	A non-modal dialog at a tapped word. Floating UI, because Firefox and WebKitGTK cannot be
+	relied on for CSS anchors.
 -->
 <script lang="ts">
 	import { arrow, autoUpdate, computePosition, flip, hide, offset, shift } from '@floating-ui/dom';
 	import type { Snippet } from 'svelte';
 
 	interface Props {
-		/** The word's own element. */
 		anchor: HTMLElement;
 		label: string;
 		onclose: () => void;
@@ -134,8 +118,6 @@
 </div>
 
 <style>
-	/* The app's card skin, compact. Hidden until it is first placed, so it never
-	   flashes at the corner of the screen. */
 	.word-popover {
 		position: fixed;
 		top: 0;
@@ -157,7 +139,6 @@
 		border-radius: inherit;
 	}
 
-	/* A small square turned on its corner, on the side facing the word. */
 	.tip {
 		position: absolute;
 		width: 0.75rem;

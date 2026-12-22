@@ -51,7 +51,7 @@ const withoutHeredocs = command.replace(
 );
 
 // Paths the command names, e.g. `sed -i ... src/lib/tts/sherpa.ts`.
-const PATH_RE = /(?:^|[\s'"=(:])((?:src|server|static)\/[A-Za-z0-9_@.+\-/]+)/g;
+const PATH_RE = /(?:^|[\s'"=(:])((?:src|crates|worker|embed|extension|static)\/[A-Za-z0-9_@.+\-/]+)/g;
 const mentioned = [...withoutHeredocs.matchAll(PATH_RE)].map((m) => m[1]);
 if (!mentioned.length) bail();
 

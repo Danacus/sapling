@@ -1,43 +1,20 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-	DEFAULT_TTS_ENGINE,
-	DEFAULT_TTS_VOICE,
-	getTtsEngine,
-	getTtsVoice,
-	setTtsEngine,
-	setTtsVoice
-} from './prefs';
+import { fakeStorage } from '$lib/storage.testing';
 
-/** Minimal in-memory `localStorage`; these tests run in the node environment. */
-function fakeStorage() {
-	const map = new Map<string, string>();
-	return {
-		getItem: (key: string) => map.get(key) ?? null,
-		setItem: (key: string, value: string) => void map.set(key, value),
-		removeItem: (key: string) => void map.delete(key),
-		clear: () => map.clear(),
-		key: (index: number) => [...map.keys()][index] ?? null,
-		get length() {
-			return map.size;
-		}
-	} as unknown as Storage;
-}
-
-const globals = globalThis as { localStorage?: Storage };
+import { getTtsEngine, getTtsVoice, setTtsEngine, setTtsVoice } from './prefs';
 
 beforeEach(() => {
-	globals.localStorage = fakeStorage();
+	vi.stubGlobal('localStorage', fakeStorage());
 });
 
 afterEach(() => {
-	delete globals.localStorage;
+	vi.unstubAllGlobals();
 });
 
 describe('tts engine preference', () => {
 	it('defaults to kokoro when nothing has been chosen', () => {
 		expect(getTtsEngine()).toBe('kokoro');
-		expect(DEFAULT_TTS_ENGINE).toBe('kokoro');
 	});
 
 	it('round-trips every valid engine', () => {
@@ -49,7 +26,7 @@ describe('tts engine preference', () => {
 
 	it('reads a corrupted value as the default instead of returning junk', () => {
 		localStorage.setItem('ll.ttsEngine', 'sqlite');
-		expect(getTtsEngine()).toBe(DEFAULT_TTS_ENGINE);
+		expect(getTtsEngine()).toBe('kokoro');
 	});
 
 	it('refuses to store an unknown engine', () => {
@@ -59,8 +36,8 @@ describe('tts engine preference', () => {
 	});
 
 	it('falls back to the default with no storage at all', () => {
-		delete globals.localStorage;
-		expect(getTtsEngine()).toBe(DEFAULT_TTS_ENGINE);
+		vi.unstubAllGlobals();
+		expect(getTtsEngine()).toBe('kokoro');
 		expect(() => setTtsEngine('off')).not.toThrow();
 	});
 });
@@ -68,7 +45,6 @@ describe('tts engine preference', () => {
 describe('tts voice preference', () => {
 	it('defaults to auto, meaning "let the language mapping choose"', () => {
 		expect(getTtsVoice()).toBe('auto');
-		expect(DEFAULT_TTS_VOICE).toBe('auto');
 	});
 
 	it('round-trips every curated Mandarin voice', () => {
@@ -80,7 +56,7 @@ describe('tts voice preference', () => {
 
 	it('reads a corrupted or retired voice as the default', () => {
 		localStorage.setItem('ll.ttsVoice', 'af_heart');
-		expect(getTtsVoice()).toBe(DEFAULT_TTS_VOICE);
+		expect(getTtsVoice()).toBe('auto');
 	});
 
 	it('refuses to store an unknown voice', () => {
@@ -90,8 +66,8 @@ describe('tts voice preference', () => {
 	});
 
 	it('falls back to the default with no storage at all', () => {
-		delete globals.localStorage;
-		expect(getTtsVoice()).toBe(DEFAULT_TTS_VOICE);
+		vi.unstubAllGlobals();
+		expect(getTtsVoice()).toBe('auto');
 		expect(() => setTtsVoice('zf_018')).not.toThrow();
 	});
 });

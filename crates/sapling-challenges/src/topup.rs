@@ -1,15 +1,6 @@
-//! Top-up planning: what the stream's list is short of, so generation writes
-//! exactly that. The list is `stream.rs`' [`upcoming`] — the same words in the
-//! same order serving walks, through the same predicate — and a word with
-//! fewer than [`STOCK`] available rows wants [`STOCK`] written, each
-//! `{word, kind, length}`. The stream's refill reads the first
-//! `low_water_mark` words. The wants are capped from the least urgent end, so
-//! the next refill starts there.
-//!
-//! **What to write** (`docs/challenge-difficulty.md`) is the pick run over
-//! kinds instead of rows: one roll of the ratings, each kind judged by its
-//! written help level nearest the target at the middle of its lengths, and
-//! the nearest kinds taken.
+//! What the stream's list is short of: a word with fewer than [`STOCK`]
+//! available rows wants [`STOCK`] written, at the kinds one roll puts nearest
+//! the aim's target. Capped from the least urgent end.
 
 use crate::fits::written_levels;
 use crate::kinds::{active_kinds, ChallengeKind, Want, WantItem, WireType};
@@ -17,7 +8,7 @@ use crate::model::target;
 use crate::pool::PoolRow;
 use crate::ratings::Roll;
 use crate::rng::Rng;
-use crate::stream::{seen, upcoming, Ahead, Judge};
+use crate::stream::{seen, upcoming, Judge};
 use crate::text::js_trim;
 use crate::word::Word;
 
@@ -61,11 +52,8 @@ fn ranked(
     ranked.into_iter().map(|(k, l, _)| (k, l)).collect()
 }
 
-/// What a stream's refill is about: the rows it has shown cover nothing, the
-/// words it has already asked for want nothing, and only the first `limit`
-/// words of the list count. Without a `limit` every word does.
-/// `cued` are the words with a usable cue: a local kind is a candidate only
-/// for them.
+/// Rows already `served` cover nothing, words already `asked` for want nothing,
+/// only the first `limit` words count, and a local kind needs a `cued` word.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Scope<'a> {
     pub served: &'a [String],
@@ -90,38 +78,33 @@ fn want(word: &Word, (kind, length): (WireType, u8)) -> Want {
     }
 }
 
-/// The wants for the words of `list` short of stock, capped.
 /// The kinds a row can be written as for a learner with `library` words.
 fn writable(library: usize) -> impl Iterator<Item = WireType> {
     active_kinds().filter(move |kind| kind.words() <= library)
 }
 
-fn wants_of(
-    list: &[Ahead],
-    library: usize,
-    judge: Judge,
+/// The words in `scope` short of stock, most urgent first.
+pub fn short_of_stock<'w>(
+    pool: &[PoolRow],
+    words: &'w [Word],
     now: f64,
     scope: Scope,
-    rng: &mut Rng,
-) -> Vec<Want> {
-    let mut wants = Vec::new();
-    let wanting = list
-        .iter()
-        .filter(|a| a.available < STOCK && !scope.asked.contains(&a.word.id));
-    for word in wanting.map(|a| a.word) {
-        let cued = scope.cued.contains(&word.id);
-        let kinds = writable(library).filter(|kind| cued || !kind.is_local());
-        for pick in ranked(word, kinds, judge, now, rng).into_iter().take(STOCK) {
-            wants.push(want(word, pick));
-        }
-    }
-    wants.truncate(MAX_TOPUP_WANTS);
-    wants
+) -> Vec<&'w Word> {
+    upcoming(
+        pool,
+        words,
+        now,
+        scope.served,
+        scope.limit.unwrap_or(usize::MAX),
+    )
+    .into_iter()
+    .filter(|a| a.available < STOCK && !scope.asked.contains(&a.word.id))
+    .map(|a| a.word)
+    .collect()
 }
 
-/// A want the model writes for `word`, in place of a local one that found
-/// nothing to build from: the kind the same roll puts nearest, among those the
-/// model writes less those in `taken`.
+/// What the model writes for `word` in place of a local want that found nothing
+/// to build from.
 pub fn instead_of_local(
     word: &Word,
     library: usize,
@@ -135,18 +118,25 @@ pub fn instead_of_local(
     Some(want(word, first))
 }
 
-/// The wants for the words in `scope`, most urgent first, capped at [`MAX_TOPUP_WANTS`].
+/// The wants for [`short_of_stock`], capped at [`MAX_TOPUP_WANTS`].
 pub fn plan_top_up(
-    pool: &[Option<PoolRow>],
+    pool: &[PoolRow],
     words: &[Word],
     now: f64,
     judge: Judge,
     scope: Scope,
     rng: &mut Rng,
 ) -> Vec<Want> {
-    let n = scope.limit.unwrap_or(usize::MAX);
-    let list = upcoming(pool, words, now, scope.served, n);
-    wants_of(&list, words.len(), judge, now, scope, rng)
+    let mut wants = Vec::new();
+    for word in short_of_stock(pool, words, now, scope) {
+        let cued = scope.cued.contains(&word.id);
+        let kinds = writable(words.len()).filter(|kind| cued || !kind.is_local());
+        for pick in ranked(word, kinds, judge, now, rng).into_iter().take(STOCK) {
+            wants.push(want(word, pick));
+        }
+    }
+    wants.truncate(MAX_TOPUP_WANTS);
+    wants
 }
 
 #[cfg(test)]
@@ -165,9 +155,9 @@ pub(crate) mod tests {
     pub const NOW: f64 = 1_700_000_000_000.0;
     pub const DAY: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
 
-    /// A learnt word at `strength`, placed in the list by `offset`: at or
-    /// before now it was reviewed today, the more negative the more recently
-    /// (so first); after now it was not, and the larger the later it comes.
+    /// A learnt word at `strength`: with `offset` at or before now it was
+    /// reviewed today, the more negative the more recently; after now it was
+    /// not.
     pub fn word(id: &str, offset: f64, strength: f64) -> Word {
         let today = offset <= 0.0;
         let retrievability = if today {
@@ -253,9 +243,8 @@ pub(crate) mod tests {
         scope: Scope,
         seed: u64,
     ) -> Vec<Want> {
-        let rows = crate::stream::tests::rows(pool);
         let judge = Judge { serving, ratings };
-        plan_top_up(&rows, words, now, judge, scope, &mut Rng::seeded(seed))
+        plan_top_up(pool, words, now, judge, scope, &mut Rng::seeded(seed))
     }
     fn plan(pool: &[PoolRow], words: &[Word]) -> Vec<Want> {
         plan_at(pool, words, NOW)

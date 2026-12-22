@@ -1,13 +1,7 @@
-//! Local kinds: rows built on this device from the learner's own material,
-//! with no model call. The top-up planner asks for them like any other kind;
-//! [`write_local`] builds those wants and hands the rest — and, for a local
-//! want nothing could be built for, a model-written kind instead — on to
-//! `getBatch`.
+//! Local kinds: rows built on this device from the learner's own material, with
+//! no model call.
 
 use std::collections::HashSet;
-
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 use crate::kinds::{Want, WireType};
 use crate::pool::PoolRow;
@@ -23,14 +17,11 @@ use crate::Challenge;
 /// A cloze's bank: the answer and enough distractors for its largest step.
 pub const BANK_SIZE: usize = 6;
 
-/// One timed cue of an imported text holding a word (`cuesFor`).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
+/// One timed cue of an imported text holding a word (`Core::cues_for`).
+#[derive(Debug, Clone, PartialEq)]
 pub struct CueCandidate {
     pub item_id: String,
     pub text_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub video_id: Option<String>,
     pub start: f64,
     pub end: f64,
@@ -38,7 +29,7 @@ pub struct CueCandidate {
 }
 
 /// What [`write_local`] built, and the wants left for the model.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct LocalWrite {
     pub challenges: Vec<Challenge>,
     pub wants: Vec<Want>,
@@ -47,7 +38,7 @@ pub struct LocalWrite {
 pub fn write_local(
     wants: &[Want],
     cues: &[CueCandidate],
-    pool: &[Option<PoolRow>],
+    pool: &[PoolRow],
     words: &[Word],
     judge: Judge,
     now: f64,
@@ -88,7 +79,7 @@ pub fn write_local(
 fn cue_cloze(
     want: &Want,
     cues: &[CueCandidate],
-    pool: &[Option<PoolRow>],
+    pool: &[PoolRow],
     words: &[Word],
     index: &ById,
     rng: &mut Rng,
@@ -104,7 +95,6 @@ fn cue_cloze(
     let longer: Vec<&str> = known.iter().map(String::as_str).collect();
     let used: HashSet<(&str, u64)> = pool
         .iter()
-        .flatten()
         .filter_map(|row| match &row.challenge {
             Challenge::CueCloze(c) if c.item_ids.contains(&word.id) => {
                 Some((c.cue.text_id.as_str(), c.cue.start.to_bits()))
@@ -232,7 +222,7 @@ mod tests {
         }
     }
 
-    fn write(wants: &[Want], cues: &[CueCandidate], pool: &[Option<PoolRow>]) -> LocalWrite {
+    fn write(wants: &[Want], cues: &[CueCandidate], pool: &[PoolRow]) -> LocalWrite {
         let serving = crate::fits::Serving::default();
         let ratings = crate::ratings::Ratings::default();
         let judge = Judge {
@@ -295,7 +285,7 @@ mod tests {
             reported: false,
             topic: None,
         };
-        let again = write(&[want("w0", WireType::CueCloze, 9)], &cues, &[Some(pooled)]);
+        let again = write(&[want("w0", WireType::CueCloze, 9)], &cues, &[pooled]);
         let Challenge::CueCloze(row) = &again.challenges[0] else {
             unreachable!()
         };

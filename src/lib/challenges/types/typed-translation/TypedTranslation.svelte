@@ -1,11 +1,3 @@
-<!--
-  Typed translation: the hardest of the four types, because nothing is given
-  away — the learner produces the whole string.
-
-  Graded by `validateAnswer` against every accepted form the generator listed,
-  so a missing accent or a single typo lands on 'almost' instead of 'wrong'.
-  Enter submits.
--->
 <script lang="ts">
 	import type { ChallengeProps } from '$lib/challenges/props';
 	import { readingSlot } from '$lib/challenges/readings';
@@ -44,18 +36,7 @@
 
 	const into = $derived(challenge.direction === 'toTarget' ? targetLanguage : nativeLanguage);
 	const asked = $derived(into ? `Write this in ${into}` : 'Write the translation');
-	/**
-	 * Only worth hearing when the prompt itself is the target language. Going
-	 * the other way, the answer is what's worth hearing — the feedback banner
-	 * speaks it once the learner has committed.
-	 */
 	const promptIsTarget = $derived(challenge.direction === 'toNative');
-	/**
-	 * The prompt is the only target-language text on screen — the answer is
-	 * still in the learner's head — and only in one direction, which is the same
-	 * condition the stored `promptRomanization` is written under. `null` falls
-	 * the whole line back to that stored string.
-	 */
 	const promptSlot = $derived(
 		readingSlot(tokenize, readings, challenge.prompt, challenge.promptRomanization)
 	);
@@ -65,11 +46,11 @@
 	function submit(): void {
 		if (!ready) return;
 		const answerGiven = typed.trim();
-		onanswer({ text: answerGiven }, lock.commit());
+		lock.commit();
+		onanswer({ text: answerGiven });
 	}
 
 	function onkeydown(event: KeyboardEvent): void {
-		// A translation is one line; Enter is "check", not "newline".
 		if (event.key === 'Enter' && !event.shiftKey) {
 			event.preventDefault();
 			submit();
@@ -109,9 +90,6 @@
 		flex-direction: column;
 	}
 
-	/* The writing surface. Everything else on this screen is printed; this is
-	   the one place the learner puts ink on the page, so it keeps the body face
-	   at a comfortable hand size and takes a terracotta caret. */
 	.answer {
 		margin-bottom: 1.5rem;
 		font-size: 1.15rem;

@@ -1,19 +1,6 @@
 /**
- * Every screen has an in-app way back.
- *
- * The desktop shell (Tauri, WebKitGTK) draws no browser chrome — no back
- * arrow, no address bar, nothing but the page. A route that leaned on the
- * browser's own control stranded the learner there with no way out but
- * quitting the app. So the rule is: every `+page.svelte` renders
- * `$lib/ui/BackLink`, pointed at its logical parent, unless it is on the
- * allowlist below with a reason.
- *
- * This reads the route files as **text** rather than mounting them: the suite
- * is node-environment with no DOM, and what is being checked is a
- * registration — "did someone add a page and forget the way out of it" — which
- * is a fact about the source, not about a rendered tree. Same reasoning as
- * `$lib/challenges/types/registry.test.ts`: a specific gate instead of a
- * silent degradation.
+ * The desktop shell has no back button, so a page without a link strands the learner. Checked
+ * on the source: there is no DOM here.
  */
 
 import { readFileSync, readdirSync } from 'node:fs';
@@ -23,15 +10,12 @@ import { describe, expect, it } from 'vitest';
 
 const ROUTES = dirname(fileURLToPath(import.meta.url));
 
-/**
- * The only screens allowed to have no way back, each with the reason it has
- * nowhere to go. Keep it short: an entry here is a claim that the learner
- * cannot be stranded, not a to-do.
- */
+/** The screens with no way back, each with why nobody is stranded there. */
 const NO_PARENT: Record<string, string> = {
 	'/': 'the dashboard is the root — there is nothing above it',
 	'/explore': 'Explore is a primary destination in the persistent app navigation',
 	'/learn': 'Practice is a primary destination in the persistent app navigation',
+	'/review': 'Review is a primary destination in the persistent app navigation',
 	'/words': 'The Garden is a primary destination in the persistent app navigation',
 	'/onboarding':
 		'first run, before there is an app to go back to; steps 2+ carry their own in-form Back'
@@ -66,6 +50,10 @@ const sources = svelteFiles(ROUTES).map((path) => ({
 
 const pages = sources.filter((file) => file.isPage);
 
+/** A `BackLink` of its own, or a `PageHeader` given a `back`. */
+const hasWayBack = (source: string) =>
+	source.includes('$lib/ui/BackLink.svelte') || /<PageHeader\b[^>]*\sback=/.test(source);
+
 describe('every screen has a way back', () => {
 	it('finds the route pages at all', () => {
 		// A broken walk would make every assertion below vacuously true.
@@ -73,15 +61,14 @@ describe('every screen has a way back', () => {
 		expect(pages.map((page) => page.route)).toContain('/learn');
 	});
 
-	it('every route page renders BackLink, or is a listed exception', () => {
+	it('every route page has a way back, or is a listed exception', () => {
 		const missing = pages
-			.filter((page) => !page.source.includes('$lib/ui/BackLink.svelte'))
+			.filter((page) => !hasWayBack(page.source))
 			.filter((page) => !(page.route in NO_PARENT))
 			.map(
 				(page) =>
-					`${page.route}: add \`import BackLink from '$lib/ui/BackLink.svelte'\` and render ` +
-					`<BackLink href="/its-parent" label="Back to …" /> in its topbar — or add it to ` +
-					`NO_PARENT in src/routes/back-link.test.ts with the reason it cannot strand anyone`
+					`${page.route}: render <PageHeader back={{ href, label }} /> or <BackLink /> with a ` +
+					`fixed parent, or add it to NO_PARENT with the reason it cannot strand anyone`
 			);
 
 		expect(missing).toEqual([]);
@@ -99,15 +86,13 @@ describe('every screen has a way back', () => {
 	it('lists no exception that has since grown a way back', () => {
 		const redundant = pages
 			.filter((page) => page.route in NO_PARENT)
-			.filter((page) => page.source.includes('$lib/ui/BackLink.svelte'))
-			.map((page) => `${page.route}: now has a BackLink — drop its NO_PARENT entry`);
+			.filter((page) => hasWayBack(page.source))
+			.map((page) => `${page.route}: now has a way back — drop its NO_PARENT entry`);
 
 		expect(redundant).toEqual([]);
 	});
 
 	it('never navigates back through history', () => {
-		// A deep link, a reload or a fresh desktop window has no history to go
-		// back to. Every way back is a hardcoded parent href instead.
 		const offenders = sources
 			.filter((file) => /history\s*\.\s*back\s*\(/.test(file.source))
 			.map(
@@ -120,8 +105,6 @@ describe('every screen has a way back', () => {
 	});
 
 	it('has no page-local copy of the back control left', () => {
-		// The nine routes that each owned an inline chevron and its own copy of
-		// the same 2.25rem squircle are the reason BackLink exists.
 		const offenders = sources
 			.filter((file) => file.source.includes('class="back"'))
 			.map((file) => `${file.rel}: replace the inline <a class="back"> with <BackLink />`);

@@ -1,23 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { Profile } from '$lib/types';
 import { TASK_KINDS } from './registry';
-import type { TaskInput, TaskKind } from './registry';
+import type { TaskKind } from './registry';
+import type { InputOf } from './runner';
 import { captionsTask } from './kinds/captions';
 import { topUpTask } from './kinds/top-up';
 import { transcribeTask } from './kinds/transcribe';
 
-const profile: Profile = {
-	nativeLanguage: 'English',
-	targetLanguage: 'Spanish',
-	level: 'beginner',
-	interests: [],
-	dailyGoal: 10
-} as unknown as Profile;
-
 /** One well-formed input per kind, so every `title` can be called. */
-const FAKE_INPUTS: { [K in TaskKind]: TaskInput<K> } = {
-	'top-up': { profile, served: [], asked: [], limit: 4 },
-	'read-generate': { profile, vocabulary: [], focus: [], wordCount: 0 },
+const FAKE_INPUTS: { [K in TaskKind]: InputOf<(typeof TASK_KINDS)[K]> } = {
+	'top-up': undefined,
+	'read-generate': { style: 'standard' },
 	captions: { videoId: 'abcdefghijk', lang: 'ja', name: 'Japanese', auto: false },
 	transcribe: { file: new File([], 'game.webm'), tag: 'zh-CN' },
 	'tts-model': 'Mandarin Chinese',
@@ -48,19 +40,14 @@ describe('TASK_KINDS', () => {
 });
 
 describe('top-up summary', () => {
-	const base = { usage: { promptTokens: 0, completionTokens: 0 }, mock: true, items: [] };
 	it('counts what landed', () => {
-		expect(
-			topUpTask.summary({ ...base, addedChallenges: 1, failedRequests: 0, args: {} } as never)
-		).toBe('1 challenge added');
-		expect(
-			topUpTask.summary({ ...base, addedChallenges: 8, failedRequests: 0, args: {} } as never)
-		).toBe('8 challenges added');
+		expect(topUpTask.summary({ added: 1, failedRequests: 0 })).toBe('1 challenge added');
+		expect(topUpTask.summary({ added: 8, failedRequests: 0 })).toBe('8 challenges added');
 	});
 	it('mentions failed requests only when there were some', () => {
-		expect(
-			topUpTask.summary({ ...base, addedChallenges: 6, failedRequests: 2, args: {} } as never)
-		).toBe('6 challenges added — 2 requests failed');
+		expect(topUpTask.summary({ added: 6, failedRequests: 2 })).toBe(
+			'6 challenges added — 2 requests failed'
+		);
 	});
 });
 

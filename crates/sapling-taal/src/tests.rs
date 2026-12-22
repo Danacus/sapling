@@ -1,6 +1,5 @@
-//! The request is pinned against Taal's `sendToTaal()` as JSON, not as a
-//! re-statement of the builder: these bodies are what that function sends for
-//! the same sessions, so a drift from the shape Taal's rules accept fails here.
+//! Pinned against the bodies Taal's own `sendToTaal()` sends for the same
+//! sessions.
 
 use std::cell::{Cell, RefCell};
 use std::future::{ready, Future};

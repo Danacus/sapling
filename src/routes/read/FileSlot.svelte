@@ -1,16 +1,13 @@
-<!--
-  A file picker drawn as a dashed slot. The browser's own control says "No file
-  chosen" where a verb belongs, so the input hides inside its label and the
-  label is the affordance; dashed, because that is where this journal puts things.
--->
 <script lang="ts">
+	import Icon from '$lib/ui/Icon.svelte';
+
 	interface Props {
 		label: string;
 		accept: string;
 		icon: 'upload' | 'video' | 'subtitles';
 		disabled?: boolean;
 		onchange: (event: Event) => void;
-		/** The element, so a caller can empty it: no state assignment reaches a file input. */
+		/** For a caller to empty; no state assignment reaches a file input. */
 		input?: HTMLInputElement | null;
 	}
 
@@ -26,19 +23,7 @@
 
 <label class="file-btn">
 	<input class="file-real" type="file" {accept} {disabled} bind:this={input} {onchange} />
-	<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">
-		{#if icon === 'video'}
-			<rect x="3.4" y="6.2" width="12.4" height="11.6" rx="2" />
-			<path d="m15.8 12 4.8-3.2v6.4L15.8 12z" />
-		{:else if icon === 'subtitles'}
-			<rect x="3.4" y="5.4" width="17.2" height="13.2" rx="2.2" />
-			<path d="M7 12.4h4.2M13.4 12.4H17M7 15.4h7M16.2 15.4H17" />
-		{:else}
-			<path d="M12 16.4V4.9" />
-			<path d="m7.6 9.3 4.4-4.4 4.4 4.4" />
-			<path d="M4.6 15.1v2.8a1.6 1.6 0 0 0 1.6 1.6h11.6a1.6 1.6 0 0 0 1.6-1.6v-2.8" />
-		{/if}
-	</svg>
+	<Icon name={icon} />
 	<span>{label}</span>
 </label>
 
@@ -95,16 +80,5 @@
 		overflow: hidden;
 		clip-path: inset(50%);
 		white-space: nowrap;
-	}
-
-	.ico {
-		width: 1.2rem;
-		height: 1.2rem;
-		flex: 0 0 auto;
-		fill: none;
-		stroke: currentColor;
-		stroke-width: 1.6;
-		stroke-linecap: round;
-		stroke-linejoin: round;
 	}
 </style>

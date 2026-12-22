@@ -1,32 +1,14 @@
-/**
- * Which Kokoro speaks, which player plays it, and what those choices cost.
- *
- * `tts.ts` is mostly DOM, but the decisions that differ per host are pure:
- * given a window that looks like Tauri's, does the module reach for `native.ts`
- * instead of `sherpa.ts`, does it stop writing to the persistent clip cache,
- * and does it send the finished clip *back* to the host to be played instead of
- * building an `<audio>` element? All three are answerable in node, and all
- * three are the kind of thing that silently reverts.
- *
- * `warmSpeech` is the entry point for the synthesis half, because it takes the
- * same path down to synthesis and stops short of playing anything. The playback
- * half needs `speak`, and therefore needs a stand-in for the one browser API
- * that path touches — see {@link FakeAudio}, which is the assertion "an element
- * was built" as much as it is a stub.
- */
+/** Which engine speaks and which player plays it, per host. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const sherpa = {
 	initSherpa: vi.fn(async () => {}),
-	onSherpaProgress: vi.fn(() => () => {}),
 	synthesize: vi.fn(async () => new Blob(['browser']))
 };
 
-/** The host's "no output device at all", as `native.ts` defines it. */
 class NoAudioOutput extends Error {}
 
-/** What a host that has the voice *and* a player of its own answers. */
 const NATIVE_STATUS = {
 	model: 'kokoro-multi-lang-v1_1',
 	installed: true,
@@ -36,19 +18,12 @@ const NATIVE_STATUS = {
 	playback: true
 };
 
-/**
- * What the Android build of the same shell answers: identical synthesis, no
- * player. `tts_play` and `tts_stop` are not compiled there, so the flag is what
- * keeps the window from ever invoking them.
- */
+/** The Android build synthesizes but has no `tts_play` or `tts_stop`. */
 const SYNTHESIS_ONLY_STATUS = { ...NATIVE_STATUS, playback: false };
 
 const native = {
-	nativeSherpa: {
-		init: vi.fn(async () => {}),
-		onProgress: vi.fn(() => () => {}),
-		synthesize: vi.fn(async () => new Blob(['native']))
-	},
+	installNative: vi.fn(async () => {}),
+	synthesizeNatively: vi.fn(async () => new Blob(['native'])),
 	nativeVoiceStatus: vi.fn(async () => NATIVE_STATUS),
 	playOnHost: vi.fn(async (_clip: Blob) => {}),
 	stopOnHost: vi.fn(() => {}),
@@ -71,11 +46,7 @@ const MANDARIN = 'zh-CN';
 /** `zf_001`, the default Mandarin speaker — see `languages.ts`. */
 const ZF_001 = 3;
 
-/**
- * The webview player, enough of it to tell whether one was built. Every clip
- * ends by itself on the next microtask, so `speak` resolves the way it does in
- * a browser; `pause()` fires `onpause`, which is the path a cut-off clip takes.
- */
+/** Every clip ends on the next microtask; `pause()` fires `onpause`, as a cut-off clip does. */
 class FakeAudio {
 	static built: FakeAudio[] = [];
 	onended: (() => void) | null = null;
@@ -100,10 +71,6 @@ class FakeAudio {
 	}
 }
 
-/**
- * A window with Tauri's marker on it, which is the only thing `inTauri()`
- * looks at. Node has no `window` at all, so its absence is the web case.
- */
 function pretendTauri(): void {
 	Object.defineProperty(globalThis, 'window', {
 		value: { __TAURI_INTERNALS__: {} },
@@ -112,7 +79,6 @@ function pretendTauri(): void {
 	});
 }
 
-/** A fresh copy of the module, since the chosen provider is memoised. */
 async function loadTts(): Promise<typeof import('./tts')> {
 	vi.resetModules();
 	return import('./tts');
@@ -120,9 +86,7 @@ async function loadTts(): Promise<typeof import('./tts')> {
 
 beforeEach(() => {
 	vi.clearAllMocks();
-	// `clearAllMocks` forgets the calls but keeps the implementations, and a
-	// test that makes the host refuse a clip — or gives it no voice at all —
-	// must not leak that into the next.
+	// `clearAllMocks` keeps implementations.
 	native.playOnHost.mockReset();
 	native.playOnHost.mockImplementation(async () => {});
 	native.nativeVoiceStatus.mockReset();
@@ -157,7 +121,7 @@ describe('choosing the host that speaks Kokoro', () => {
 		await warmSpeech('你好', MANDARIN);
 
 		expect(sherpa.synthesize).toHaveBeenCalledWith('kokoro', '你好', ZF_001, 1);
-		expect(native.nativeSherpa.synthesize).not.toHaveBeenCalled();
+		expect(native.synthesizeNatively).not.toHaveBeenCalled();
 	});
 
 	it('synthesizes through the native host inside Tauri', async () => {
@@ -166,21 +130,20 @@ describe('choosing the host that speaks Kokoro', () => {
 
 		await warmSpeech('你好', MANDARIN);
 
-		expect(native.nativeSherpa.synthesize).toHaveBeenCalledWith('kokoro', '你好', ZF_001, 1);
+		expect(native.synthesizeNatively).toHaveBeenCalledWith('kokoro', '你好', ZF_001, 1);
 		expect(sherpa.synthesize).not.toHaveBeenCalled();
 	});
 
 	it('preloads through whichever host provides the model', async () => {
 		const browser = await loadTts();
-		await browser.preloadKokoro();
+		await browser.preloadVoice(MANDARIN);
 		expect(sherpa.initSherpa).toHaveBeenCalledTimes(1);
-		expect(native.nativeSherpa.init).not.toHaveBeenCalled();
+		expect(native.installNative).not.toHaveBeenCalled();
 
 		pretendTauri();
 		const desktop = await loadTts();
-		await desktop.preloadKokoro();
-		expect(native.nativeSherpa.init).toHaveBeenCalledTimes(1);
-		// Still once, from the browser pass — the desktop never touched it.
+		await desktop.preloadVoice(MANDARIN);
+		expect(native.installNative).toHaveBeenCalledTimes(1);
 		expect(sherpa.initSherpa).toHaveBeenCalledTimes(1);
 	});
 
@@ -189,22 +152,21 @@ describe('choosing the host that speaks Kokoro', () => {
 
 		await preloadVoice('yue');
 
-		expect(sherpa.initSherpa).toHaveBeenCalledWith('cantonese');
+		expect(sherpa.initSherpa).toHaveBeenCalledWith('cantonese', undefined);
 	});
 
-	it('subscribes progress to the host that is downloading', async () => {
+	it('reports progress from the host that is downloading', async () => {
 		pretendTauri();
-		const { preloadKokoro } = await loadTts();
+		const { preloadVoice } = await loadTts();
 
-		await preloadKokoro(() => {});
+		const onProgress = () => {};
+		await preloadVoice(MANDARIN, onProgress);
 
-		expect(native.nativeSherpa.onProgress).toHaveBeenCalledTimes(1);
-		expect(sherpa.onSherpaProgress).not.toHaveBeenCalled();
+		expect(native.installNative).toHaveBeenCalledWith('kokoro', onProgress);
 	});
 
 	it('reports each host’s own first-run download size', async () => {
 		const browser = await loadTts();
-		// The two mirrored runtime files, from `models.ts`.
 		expect(await browser.voiceDownloadBytes()).toBe(11903250 + 426654376);
 		expect(await browser.voiceDownloadBytes('yue')).toBe(11903250 + 114426339);
 
@@ -215,12 +177,7 @@ describe('choosing the host that speaks Kokoro', () => {
 });
 
 describe('a Tauri host with no voice of its own', () => {
-	/**
-	 * A shell built with its `tts` feature off: the voice commands are not
-	 * registered, so every `invoke` of one rejects the way Tauri rejects an
-	 * unknown command. `inTauri()` is still true — this is a fact about the
-	 * host, not about the platform, which is why it is asked of the host.
-	 */
+	/** A shell built without the `tts` feature: its commands are not registered. */
 	function voicelessHost(): void {
 		pretendTauri();
 		native.nativeVoiceStatus.mockRejectedValue(new Error('Command tts_status not found'));
@@ -234,7 +191,7 @@ describe('a Tauri host with no voice of its own', () => {
 		await speak('你好', MANDARIN);
 		await speak('再见', MANDARIN);
 
-		expect(native.nativeSherpa.synthesize).not.toHaveBeenCalled();
+		expect(native.synthesizeNatively).not.toHaveBeenCalled();
 		// Nothing was synthesized, so nothing was played — by the host or by an
 		// element. `speakWithWebSpeech` is what actually says the word.
 		expect(native.playOnHost).not.toHaveBeenCalled();
@@ -262,20 +219,14 @@ describe('a Tauri host with no voice of its own', () => {
 
 	it('fails an explicit preload with a reason, and never starts a download', async () => {
 		voicelessHost();
-		const { preloadKokoro } = await loadTts();
+		const { preloadVoice } = await loadTts();
 
-		await expect(preloadKokoro()).rejects.toThrow('no built-in voice');
-		expect(native.nativeSherpa.init).not.toHaveBeenCalled();
+		await expect(preloadVoice(MANDARIN)).rejects.toThrow('no built-in voice');
+		expect(native.installNative).not.toHaveBeenCalled();
 	});
 });
 
 describe('a Tauri host that synthesizes but does not play', () => {
-	/**
-	 * The Android build: the same three synthesis commands, no `tts_play` and no
-	 * `tts_stop`. What must not happen here is an attempt per clip — that is a
-	 * rejected `invoke` and a `console.warn` on every spoken word, for a host
-	 * that said up front it has no player.
-	 */
 	function synthesisOnlyHost(): void {
 		pretendTauri();
 		native.nativeVoiceStatus.mockResolvedValue(SYNTHESIS_ONLY_STATUS);
@@ -287,7 +238,7 @@ describe('a Tauri host that synthesizes but does not play', () => {
 
 		await warmSpeech('你好', MANDARIN);
 
-		expect(native.nativeSherpa.synthesize).toHaveBeenCalledWith('kokoro', '你好', ZF_001, 1);
+		expect(native.synthesizeNatively).toHaveBeenCalledWith('kokoro', '你好', ZF_001, 1);
 		expect(sherpa.synthesize).not.toHaveBeenCalled();
 	});
 
@@ -301,7 +252,6 @@ describe('a Tauri host that synthesizes but does not play', () => {
 
 		expect(native.playOnHost).not.toHaveBeenCalled();
 		expect(FakeAudio.built).toHaveLength(2);
-		// Not once, and not once per word: nothing failed.
 		expect(warn).not.toHaveBeenCalled();
 	});
 
@@ -353,7 +303,7 @@ describe('the stored clip cache', () => {
 		await warmSpeech('你好', MANDARIN);
 		await warmSpeech('你好', MANDARIN);
 
-		expect(native.nativeSherpa.synthesize).toHaveBeenCalledTimes(1);
+		expect(native.synthesizeNatively).toHaveBeenCalledTimes(1);
 	});
 });
 

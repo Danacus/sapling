@@ -1,23 +1,12 @@
 /**
- * The merge rules, asserted against a real store.
- *
- * Two kinds of question, and the split matters:
- *
- * - Most rules are **commutative by construction** — review identity, serve
- *   counting, result set-union, idempotent inserts — and {@link converges}
- *   checks that by applying each scenario forwards and backwards. The snapshot
- *   it compares includes every card's `fsrsCard`, so a card that depended on
- *   arrival order would fail here. Legacy `itemReviewed`s fold as `read`
- *   reviews (`docs/cards.md`).
- * - The two overwrites are **decided by `at`**, not by arrival, so they are
- *   commutative too: the later timestamp wins whichever copy lands first.
+ * The merge rules against a real store: each scenario is applied forwards and backwards and
+ * must read the same.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import type { EventType, SyncEvent } from './events';
+import type { EventType, SyncEvent } from './events.testing';
 import { makeTestBackend, type TestBackend } from './backend.testing';
 
-/** One event, with only the envelope fields a case cares about spelled out. */
 interface Draft {
 	id: string;
 	type: EventType;
@@ -77,7 +66,6 @@ async function snapshot(store: TestBackend) {
 	};
 }
 
-/** Applies `setup` then `concurrent`, and again with `concurrent` reversed. */
 async function converges(setup: Draft[], concurrent: Draft[]) {
 	const forwards = await apply([...setup, ...concurrent]);
 	const backwards = await apply([...setup, ...[...concurrent].reverse()]);
@@ -136,9 +124,6 @@ describe('items', () => {
 	});
 
 	it('folds the same card from concurrent reviews whichever order they land in', async () => {
-		// The fold is over `(at, id)` — a legacy review's id is its `(item, at,
-		// device)` key — so the stored card cannot depend on which review the log
-		// happened to carry first; `converges` compares `fsrsCard` itself.
 		const state = await converges(
 			[addItem('i1', 0)],
 			[review('i1', 2000, 3, 'devA'), review('i1', 3000, 1, 'devB')]
@@ -188,7 +173,6 @@ describe('items', () => {
 		const state = await converges([addItem('i1', 1000)], reviews);
 
 		expect(state.cards[0]).toMatchObject({ reviews: 3, firstReviewAt: 1500, lastReviewAt: 3500 });
-		// And they are the fold of the rows themselves, in `(at, id)` order.
 		expect(state.reviews.map(({ at, grade }) => ({ at, grade }))).toEqual([
 			{ at: 1500, grade: 3 },
 			{ at: 2500, grade: 1 },
@@ -445,9 +429,6 @@ describe('reading texts and word marks', () => {
 		expect(state.texts[0].topic).toBeNull();
 	});
 
-	// Every log from before segments carries this shape, and a rebuild replays
-	// all of it: each sentence becomes a segment with its timings, and the
-	// readings, translations and glossary are dropped.
 	it('reads an old sentences-and-glossary text as segments', async () => {
 		const state = await apply([
 			{
@@ -521,9 +502,8 @@ describe('reading texts and word marks', () => {
 
 describe('unknown events', () => {
 	/**
-	 * One raw row through the gate a pulled page passes: how many reached the
-	 * log, what the log holds afterwards — the export is the log, field for
-	 * field — and what the read model made of it.
+	 * One raw row through the gate a pulled page passes: how many were logged, the log, and the
+	 * read model.
 	 */
 	async function gate(raw: unknown) {
 		const store = await makeTestBackend();
@@ -532,10 +512,6 @@ describe('unknown events', () => {
 		return { applied, kept, items: await store.getAllItems() };
 	}
 
-	// A row this build cannot read costs its merge rule and nothing else. The
-	// log is the facts, and push and export are copies of it: a device that
-	// stripped what it did not understand would be where a newer build's events
-	// go to die, and the learner would never see them again.
 	it('logs an event type this build has never heard of, and applies no rule', async () => {
 		// The retired `xp-banked` is the case: an old log carrying it must keep
 		// working, and a newer build's kind arriving here must survive intact.
@@ -581,11 +557,8 @@ describe('unknown events', () => {
 		expect(kept).toEqual([raw]);
 	});
 
-	// The gate strips what it is not told about, and every event off sync or out
-	// of a backup file goes through it — so a field the schema forgets survives
-	// on the device that wrote it and vanishes on the one it lands on. The
-	// subtitle timings and the media reference are the whole of the follow view,
-	// so they are the ones worth pinning.
+	// The gate strips fields it is not told about, so one the schema forgets vanishes on the
+	// receiving device only.
 	it('carries a subtitled text’s timings and media through, field for field', async () => {
 		const raw: SyncEvent = {
 			id: 'x',

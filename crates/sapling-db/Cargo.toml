@@ -7,21 +7,17 @@ publish = false
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-# `preserve_order` so an object round-trips with its keys where its writer put them.
-# `float_roundtrip`: a learned number crosses from sqlite-wasm as JSON and has
-# to read back to the same bits, or an incremental fold and a full replay of
-# the difficulty model disagree in the last place.
+# `preserve_order` keeps an object's keys where its writer put them;
+# `float_roundtrip` keeps a learned number's bits through sqlite-wasm's JSON, or
+# an incremental fold and a full replay would disagree.
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
-# The pool admits exactly the stored union's types.
 sapling-challenges = { path = "../sapling-challenges" }
 sapling-domain = { path = "../sapling-domain" }
 sapling-srs = { path = "../sapling-srs" }
-# The TypeScript side of the wire is generated from these types (`pnpm core:types`,
-# see `sapling-protocol`'s `typescript` tests). The derive is inert outside that.
+# Inert outside `pnpm core:types`.
 ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
 
 [dev-dependencies]
-# The integration tests run against a real SQLite, through the store's rusqlite
-# adapter. The store depends on this crate, so this is a cycle cargo allows only
-# for `tests/`: a unit test under `src/` would link a second copy of the crate.
+# A cycle cargo allows only for `tests/`: a unit test under `src/` would link a
+# second copy of this crate.
 sapling-store = { path = "../sapling-store" }

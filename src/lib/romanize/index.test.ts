@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { hasLocalRomanizer, loadRomanizer, romanizerFor, writtenWithReadings } from './index';
+import { hasLocalRomanizer, loadRomanizer, writtenWithReadings } from './index';
 
 describe('hasLocalRomanizer', () => {
 	it('accepts every zh tag', () => {
@@ -37,22 +37,14 @@ describe('writtenWithReadings', () => {
 	});
 });
 
-describe('loadRomanizer / romanizerFor', () => {
-	it('resolves null for a language with no implementation, both ways', async () => {
+describe('loadRomanizer', () => {
+	it('resolves null for a language with no implementation', async () => {
 		expect(await loadRomanizer('nl')).toBeNull();
-		expect(romanizerFor('nl')).toBeNull();
-	});
-
-	it('hands the synchronous accessor the same instance once loaded', async () => {
-		const loaded = await loadRomanizer('zh-CN');
-		expect(loaded).not.toBeNull();
-		expect(romanizerFor('zh-CN')).toBe(loaded);
 	});
 
 	it('caches across every tag that shares a primary subtag', async () => {
 		const cn = await loadRomanizer('zh-CN');
 		expect(await loadRomanizer('zh-TW')).toBe(cn);
-		expect(romanizerFor('zh')).toBe(cn);
 	});
 
 	it('returns a working romanizer', async () => {

@@ -1,10 +1,5 @@
-//! Meanings for a handful of words at once: what "Add words" on a stored text
-//! asks for the words the learner ticked, each with the sentence it stands in.
-//!
-//! One call for many words, where a reader's lookup is one call for one word
-//! with an explanation besides (`reading.rs`). Meanings only: **a reading is
-//! the frontend's**, derived from the text where the word is shown, so the
-//! model is not asked for one.
+//! Meanings for many words at once, each in the sentence it stands in.
+//! Meanings only: a reading is the frontend's, from its own romanizer.
 
 use std::collections::HashMap;
 
@@ -15,10 +10,10 @@ use ts_rs::TS;
 
 use crate::client::{ChatRequest, ErrorKind, Llm, LlmError, Message, Result, Transport};
 use crate::json::{fenced, fill, parse_reply, strict_schema};
-use crate::{non_blank, LearnerProfile};
+use crate::{non_blank, LearnerProfile, Outcome, Store};
 
-/// The most words one call asks about; a caller with more makes more calls.
-pub const MAX_GLOSS_WORDS: usize = 60;
+/// The most words one request asks about.
+const MAX_GLOSS_WORDS: usize = 60;
 
 /// The most of a sentence sent for context.
 const MAX_SENTENCE_CHARS: usize = 200;
@@ -38,7 +33,6 @@ pub struct GlossTerm {
 
 #[derive(Debug, Clone, Deserialize, TS)]
 pub struct GlossWordsArgs {
-    pub profile: LearnerProfile,
     pub words: Vec<GlossTerm>,
 }
 
@@ -73,14 +67,12 @@ fn bad(message: impl Into<String>) -> LlmError {
     LlmError::new(ErrorKind::BadResponse, message)
 }
 
-pub fn gloss_request(args: &GlossWordsArgs) -> ChatRequest {
+pub fn gloss_request(profile: &LearnerProfile, words: &[GlossTerm]) -> ChatRequest {
     let payload = GlossPayload {
-        native: &args.profile.native_language,
-        target: &args.profile.target_language,
-        words: args
-            .words
+        native: &profile.native_language,
+        target: &profile.target_language,
+        words: words
             .iter()
-            .take(MAX_GLOSS_WORDS)
             .map(|word| match non_blank(word.sentence.as_deref()) {
                 Some(sentence) => serde_json::json!({
                     "term": word.term.trim(),
@@ -101,16 +93,14 @@ pub fn gloss_request(args: &GlossWordsArgs) -> ChatRequest {
     }
 }
 
-/// The answers matched back to the words asked, by spelling. An answer for a
-/// word nobody asked about, or with no meaning, is dropped; so is a second
-/// answer for the same word. Only no usable answer at all is an error.
+/// The answers matched back to the words asked, by spelling, one each. Only no
+/// usable answer at all is an error.
 pub fn parse_gloss(raw: &str, asked: &[GlossTerm]) -> Result<Vec<GlossedWord>> {
     let unusable = || bad("The model did not give those words a meaning. Try again.");
     let reply: GlossReply = parse_reply(raw).ok_or_else(unusable)?;
     let key = |term: &str| term.trim().to_lowercase();
     let mut wanted: HashMap<String, &str> = asked
         .iter()
-        .take(MAX_GLOSS_WORDS)
         .map(|word| (key(&word.term), word.term.trim()))
         .collect();
     let glossed: Vec<GlossedWord> = reply
@@ -134,12 +124,10 @@ pub fn parse_gloss(raw: &str, asked: &[GlossTerm]) -> Result<Vec<GlossedWord>> {
     Ok(glossed)
 }
 
-fn mock_gloss(args: &GlossWordsArgs) -> String {
+fn mock_gloss(words: &[GlossTerm]) -> String {
     let template: Value = serde_json::from_str(GLOSS_FIXTURE).expect("a fixture is JSON");
-    let words: Vec<Value> = args
-        .words
+    let words: Vec<Value> = words
         .iter()
-        .take(MAX_GLOSS_WORDS)
         .map(|word| {
             let mut entry = template.clone();
             fill(&mut entry, &[("term", word.term.trim())]);
@@ -149,24 +137,42 @@ fn mock_gloss(args: &GlossWordsArgs) -> String {
     fenced(&serde_json::json!({ "words": words }))
 }
 
-/// Meanings for the words given. No words, no call.
-pub async fn gloss_words<T: Transport>(
+/// Meanings for the words given, a request per [`MAX_GLOSS_WORDS`]. Once some
+/// have come back, a later failure costs only its own words.
+pub async fn gloss_words<T: Transport, S: Store>(
     llm: &Llm<T>,
+    store: &S,
     args: &GlossWordsArgs,
-) -> Result<Vec<GlossedWord>> {
-    if args.words.iter().all(|word| word.term.trim().is_empty()) {
-        return Ok(Vec::new());
+) -> Outcome<Vec<GlossedWord>> {
+    let learner = crate::learner(store).await?;
+    let asked: Vec<GlossTerm> = args
+        .words
+        .iter()
+        .filter(|word| !word.term.trim().is_empty())
+        .cloned()
+        .collect();
+    let mut glossed = Vec::new();
+    for words in asked.chunks(MAX_GLOSS_WORDS) {
+        let found = llm
+            .complete_or_mock(&gloss_request(&learner.profile, words), || {
+                mock_gloss(words)
+            })
+            .await
+            .and_then(|completion| parse_gloss(&completion.content, words));
+        match found {
+            Ok(found) => glossed.extend(found),
+            Err(error) if glossed.is_empty() => return Err(error.into()),
+            Err(_) => break,
+        }
     }
-    let completion = llm
-        .complete_or_mock(&gloss_request(args), || mock_gloss(args))
-        .await?;
-    parse_gloss(&completion.content, &args.words)
+    Ok(glossed)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::client::fake::{live, Fake};
+    use crate::client::fake::{live, ok, Fake};
+    use crate::testing::TestStore;
     use pollster::block_on;
     use serde_json::json;
 
@@ -215,11 +221,8 @@ mod tests {
     #[test]
     fn the_payload_carries_each_sentence_capped_and_asks_for_no_reading() {
         let long = "长".repeat(300);
-        let args = GlossWordsArgs {
-            profile: profile("Chinese"),
-            words: vec![term(" 长 ", Some(&long)), term("学生", Some(" "))],
-        };
-        let request = gloss_request(&args);
+        let words = vec![term(" 长 ", Some(&long)), term("学生", Some(" "))];
+        let request = gloss_request(&profile("Chinese"), &words);
         let Message::User(text) = &request.messages[1] else {
             panic!("expected a user turn");
         };
@@ -241,20 +244,33 @@ mod tests {
         );
 
         let fake = Fake::default();
-        let glossed = block_on(gloss_words(&Llm::new(&fake, None), &args)).unwrap();
+        let glossed = block_on(gloss_words(
+            &Llm::new(&fake, None),
+            &TestStore::new("Chinese"),
+            &GlossWordsArgs { words },
+        ))
+        .unwrap();
         assert_eq!(glossed[0].term, "长");
         assert_eq!(glossed[0].meaning, "(meaning of \"长\")");
     }
 
     #[test]
-    fn no_words_is_no_call() {
-        let fake = Fake::default();
-        let args = GlossWordsArgs {
-            profile: profile("Dutch"),
-            words: vec![],
+    fn many_words_are_many_requests_and_a_late_failure_keeps_the_earlier_ones() {
+        let store = TestStore::new("Dutch");
+        let ask = |count: usize, fake: &Fake| {
+            let words = (0..count).map(|i| term(&format!("w{i}"), None)).collect();
+            block_on(gloss_words(&live(fake), &store, &GlossWordsArgs { words }))
         };
-        assert!(block_on(gloss_words(&live(&fake), &args))
-            .unwrap()
-            .is_empty());
+        assert!(ask(0, &Fake::default()).unwrap().is_empty());
+
+        let content = r#"{"words":[{"term":"w0","meaning":"m"}]}"#;
+        let first = json!({ "choices": [{ "message": { "content": content } }] });
+        let fake = Fake::new(vec![Ok(ok(first)), Err("offline".into())]);
+        assert_eq!(ask(MAX_GLOSS_WORDS + 1, &fake).unwrap().len(), 1);
+        let second = fake.body(1)["messages"][1]["content"].clone();
+        assert!(second.as_str().unwrap().contains("w60"));
+
+        let fake = Fake::new(vec![Err("offline".into())]);
+        assert!(ask(MAX_GLOSS_WORDS + 1, &fake).is_err());
     }
 }

@@ -1,17 +1,17 @@
-//! The chat assistant: one learner message in, one reply out, with the four
-//! word-list tools in between. A turn is atomic — earlier turns travel as
-//! prose, never as tool traffic — and every call it made is an action note.
+//! The chat assistant: one message in, one reply out, with the word-list tools
+//! in between. Earlier turns travel as prose, never as tool traffic.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
+use sapling_challenges::vocabulary::count_words;
 use sapling_domain::types::ConversationAction;
 
 use crate::client::{ChatRequest, Completion, Llm, Message, Transport};
 use crate::text::template;
-use crate::tools::{self, count_words, mock_call, word_lines, LoopError, ToolContext, ToolName};
-use crate::{level_for, LearnerProfile};
+use crate::tools::{self, mock_call, word_lines, ToolName};
+use crate::{level_for, Learner, Outcome, Store};
 
 const PROMPT: &str = include_str!("../prompts/chat.txt");
 const MOCK: &str = include_str!("../fixtures/chat.json");
@@ -47,7 +47,7 @@ pub struct AssistantTurn {
     pub actions: Vec<ConversationAction>,
 }
 
-/// The conversation as the page holds it: prose only.
+/// A visible turn. Nothing stores the chat, so the page passes them back.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(untagged)]
 pub enum ChatTurn {
@@ -57,36 +57,33 @@ pub enum ChatTurn {
 
 #[derive(Debug, Clone, Deserialize, TS)]
 pub struct ChatArgs {
-    pub profile: LearnerProfile,
     pub history: Vec<ChatTurn>,
     pub text: String,
 }
 
-pub fn system_prompt(profile: &LearnerProfile, word_count: usize) -> String {
+pub fn system_prompt(learner: &Learner) -> String {
+    let profile = &learner.profile;
     template(
         PROMPT,
         &[
             ("target", &profile.target_language),
             ("native", &profile.native_language),
-            ("level", level_for(word_count).as_str()),
-            ("words", &count_words(word_count)),
+            ("level", level_for(learner.word_count).as_str()),
+            ("words", &count_words(learner.word_count)),
         ],
     )
 }
 
-pub async fn send<T: Transport, C: ToolContext>(
+pub async fn send<T: Transport, S: Store>(
     llm: &Llm<T>,
-    ctx: &C,
+    store: &S,
     args: &ChatArgs,
-) -> Result<AssistantTurn, LoopError> {
-    let items = ctx.all_items().await?;
-    let mut messages = vec![Message::System(system_prompt(&args.profile, items.len()))];
+) -> Outcome<AssistantTurn> {
+    let learner = crate::learner(store).await?;
+    let mut messages = vec![Message::System(system_prompt(&learner))];
     messages.extend(args.history.iter().map(|turn| match turn {
         ChatTurn::User(turn) => Message::User(turn.text.clone()),
-        ChatTurn::Assistant(turn) => Message::Assistant {
-            content: turn.text.clone(),
-            tool_calls: Vec::new(),
-        },
+        ChatTurn::Assistant(turn) => Message::assistant(&turn.text),
     }));
     messages.push(Message::User(args.text.clone()));
 
@@ -97,7 +94,7 @@ pub async fn send<T: Transport, C: ToolContext>(
     };
     let ran = tools::run(
         llm,
-        ctx,
+        store,
         request,
         &ToolName::ALL,
         MAX_TOOL_ROUNDS,
@@ -115,14 +112,12 @@ pub async fn send<T: Transport, C: ToolContext>(
     })
 }
 
-/// Offline, the mock plays the model: `term = meaning` lines become an
-/// `add_words` call, a question about the list a `list_words` call, and the
-/// reply is written from what the real tool returned.
+/// Offline, the mock plays the model, and writes its reply from what the real
+/// tool returned.
 fn mock(messages: &[Message]) -> Completion {
     let text: Value = serde_json::from_str(MOCK).expect("a fixture is JSON");
-    let line = |key: &str, vars: &[(&str, &str)]| Completion {
-        content: template(text[key].as_str().expect("a fixture line"), vars),
-        tool_calls: Vec::new(),
+    let line = |key: &str, vars: &[(&str, &str)]| {
+        Completion::from(template(text[key].as_str().expect("a fixture line"), vars))
     };
     match messages {
         [.., Message::Assistant { tool_calls, .. }, Message::Tool { content, .. }] => {
@@ -188,21 +183,24 @@ fn asks_for_list(text: &str) -> bool {
 mod tests {
     use super::*;
     use crate::client::fake::{live, ok, Fake};
-    use crate::tools::tests::item;
-    use crate::tools::MemoryTools;
+    use crate::testing::TestStore;
+    use crate::LearnerProfile;
     use pollster::block_on;
     use serde_json::json;
 
     fn args(text: &str, history: Vec<ChatTurn>) -> ChatArgs {
         ChatArgs {
-            profile: LearnerProfile {
-                native_language: "English".into(),
-                target_language: "Spanish".into(),
-                about: None,
-            },
             history,
             text: text.into(),
         }
+    }
+
+    fn library(words: &[&str]) -> TestStore {
+        let store = TestStore::new("Spanish");
+        for word in words {
+            store.word(word, None);
+        }
+        store
     }
 
     fn mock_llm(fake: &Fake) -> Llm<&Fake> {
@@ -211,10 +209,20 @@ mod tests {
 
     #[test]
     fn the_prompt_states_the_learner_and_the_word_count() {
-        let prompt = system_prompt(&args("", vec![]).profile, 1);
+        let of = |word_count| {
+            system_prompt(&Learner {
+                profile: LearnerProfile {
+                    native_language: "English".into(),
+                    target_language: "Spanish".into(),
+                    about: None,
+                },
+                word_count,
+            })
+        };
+        let prompt = of(1);
         assert!(prompt.starts_with("You manage the vocabulary list of a learner of Spanish whose native language is English, at beginner level. Their list currently holds 1 word."));
         assert!(!prompt.contains('{'));
-        let grown = system_prompt(&args("", vec![]).profile, crate::INTERMEDIATE_WORDS);
+        let grown = of(crate::INTERMEDIATE_WORDS);
         assert!(grown.contains("at intermediate level. Their list currently holds 600 words."));
     }
 
@@ -231,7 +239,7 @@ mod tests {
                 json!({ "choices": [{ "message": { "content": " Added gato. " } }] }),
             )),
         ]);
-        let ctx = MemoryTools::new(vec![item("a", "hola", None)]);
+        let store = library(&["hola"]);
         let history = vec![
             ChatTurn::User(UserTurn {
                 role: UserRole::User,
@@ -243,7 +251,7 @@ mod tests {
                 actions: vec![],
             }),
         ];
-        let turn = block_on(send(&live(&fake), &ctx, &args("add gato", history))).unwrap();
+        let turn = block_on(send(&live(&fake), &store, &args("add gato", history))).unwrap();
         assert_eq!(turn.text, "Added gato.");
         let notes: Vec<(&str, bool)> = turn
             .actions
@@ -268,7 +276,7 @@ mod tests {
             second["messages"][6]["content"],
             "{\"error\":\"no word \\\"perro\\\" in the list\"}"
         );
-        assert_eq!(ctx.items.borrow().len(), 2);
+        assert_eq!(store.terms().len(), 2);
     }
 
     #[test]
@@ -281,12 +289,7 @@ mod tests {
             ))
         };
         let fake = Fake::new((0..MAX_TOOL_ROUNDS).map(|_| calling()).collect());
-        let turn = block_on(send(
-            &live(&fake),
-            &MemoryTools::default(),
-            &args("?", vec![]),
-        ))
-        .unwrap();
+        let turn = block_on(send(&live(&fake), &library(&[]), &args("?", vec![]))).unwrap();
         assert_eq!(turn.text, ROUND_LIMIT_REPLY);
         assert_eq!(turn.actions.len(), MAX_TOOL_ROUNDS);
     }
@@ -294,10 +297,10 @@ mod tests {
     #[test]
     fn the_mock_adds_words_through_the_real_tool() {
         let fake = Fake::default();
-        let ctx = MemoryTools::new(vec![item("a", "hola", None)]);
+        let store = library(&["hola"]);
         let turn = block_on(send(
             &mock_llm(&fake),
-            &ctx,
+            &store,
             &args("hola = hi\ngato = cat", vec![]),
         ))
         .unwrap();
@@ -306,25 +309,19 @@ mod tests {
             turn.actions[0].summary,
             "Added 1 word: gato; skipped 1 already in the list"
         );
-        assert_eq!(ctx.items.borrow().len(), 2);
+        assert_eq!(store.terms().len(), 2);
 
-        let again = block_on(send(&mock_llm(&fake), &ctx, &args("gato = cat", vec![]))).unwrap();
+        let again = block_on(send(&mock_llm(&fake), &store, &args("gato = cat", vec![]))).unwrap();
         assert!(again.text.starts_with("Nothing added"));
     }
 
     #[test]
     fn the_mock_lists_or_explains_itself() {
         let fake = Fake::default();
-        let ctx = MemoryTools::new(
-            ["uno", "dos", "tres", "cuatro"]
-                .iter()
-                .enumerate()
-                .map(|(i, t)| item(&i.to_string(), t, None))
-                .collect(),
-        );
+        let store = library(&["uno", "dos", "tres", "cuatro"]);
         let listed = block_on(send(
             &mock_llm(&fake),
-            &ctx,
+            &store,
             &args("What words do I know?", vec![]),
         ))
         .unwrap();
@@ -339,13 +336,13 @@ mod tests {
 
         let empty = block_on(send(
             &mock_llm(&fake),
-            &MemoryTools::default(),
+            &library(&[]),
             &args("show me", vec![]),
         ))
         .unwrap();
         assert!(empty.text.starts_with("Your list is empty"));
 
-        let other = block_on(send(&mock_llm(&fake), &ctx, &args("hello there", vec![]))).unwrap();
+        let other = block_on(send(&mock_llm(&fake), &store, &args("hello there", vec![]))).unwrap();
         assert!(other.text.starts_with("Offline demo mode"));
         assert!(other.actions.is_empty());
         assert!(fake.requests.borrow().is_empty());

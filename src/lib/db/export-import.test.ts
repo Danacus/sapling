@@ -1,46 +1,29 @@
-/**
- * The JSON escape hatch.
- *
- * `exportData` writes the log itself and the content objects it references
- * (`{version: 4, exportedAt, events, objects}`), so a dump is complete — pool,
- * serves, results and every text body included — and importing one is a union
- * rather than a replacement. A file whose objects do not match their names is
- * refused whole. v3 files (the log alone) still union in; v1/v2 envelopes
- * predate the log and still restore, because they are the only route by which
- * a file written by the old Dexie build can arrive.
- */
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
-	addResult,
-	recentResults,
+	activity,
 	addText,
-	addToPool,
 	createProfile,
 	deleteItem,
 	EXPORT_VERSION,
 	exportData,
 	getAllItems,
-	getDailyActivity,
 	getItem,
 	getKnownTerms,
-	getPool,
 	getProfile,
 	getTexts,
 	importData,
 	markWord,
 	recordLookup,
-	recordServe,
 	saveProfile,
 	setActiveProfile,
 	reviewCard,
-	upsertItems,
 	type ExportEnvelope
 } from '$lib/db';
 import type { Challenge, KnowledgeItem, Profile, ReadingText } from '$lib/types';
 import { setBackendForTesting } from './backend';
-import { makeTestBackend, type TestBackend } from './backend.testing';
+import { makeTestBackend, type TestBackend, upsertItems } from './backend.testing';
 
 let store: TestBackend;
 
@@ -87,25 +70,33 @@ const text: ReadingText = {
 	createdAt: 6000
 };
 
-/** Seeds one write of every kind, through the repositories that produce them. */
 async function seedOneOfEach(): Promise<void> {
 	await saveProfile(profile);
 	await upsertItems([item('i1', '书', 1000), item('i2', '旧', 1500)]);
 	await reviewCard('read:i1', 3, 2000);
 	await deleteItem('i2');
-	await addToPool([challenge], 3000);
-	await recordServe('c1', 4000);
-	await addResult({
-		challengeId: 'c1',
-		verdict: 'correct',
-		answerGiven: '书',
-		at: 5000,
-		shown: 'pick-6'
-	});
+	await store.commitAll([
+		{ type: 'challengeAdded', payload: { challenge, generatedAt: 3000 } },
+		{ type: 'challengeServed', payload: { challengeId: 'c1', at: 4000 } },
+		{
+			type: 'resultLogged',
+			payload: {
+				challengeId: 'c1',
+				verdict: 'correct',
+				answerGiven: '书',
+				at: 5000,
+				shown: 'pick-6'
+			}
+		}
+	]);
 	await addText(text);
 	await markWord('水', true);
 	await recordLookup('书', 't1', 'i1');
 }
+
+const poolRows = (from: TestBackend) => from.query('SELECT * FROM challenges');
+const resultRows = (from: TestBackend) =>
+	from.query<{ shown: string }>('SELECT * FROM results ORDER BY id');
 
 /** `lookups` has no repository read yet, so the round trip checks the rows. */
 function lookupRows(from: TestBackend) {
@@ -146,20 +137,19 @@ describe('export', () => {
 	});
 
 	it('round-trips the whole read model into a fresh store', async () => {
-		// The pool is the sharp end: a whole action's events share a millisecond,
-		// so a replay ordered by `at` could put the serve before the challenge it
-		// stamps and silently lose it. The file carries the causal order instead.
+		// A whole action's events share a millisecond, so replaying by `at` could put the serve
+		// before the challenge it stamps.
 		await seedOneOfEach();
 		const dump = await exportData();
 		const before = {
 			items: await getAllItems(),
-			pool: await getPool(),
+			pool: await poolRows(store),
 			profile: await getProfile(),
-			activity: await getDailyActivity(),
+			activity: await activity(),
 			texts: await getTexts(),
 			known: await getKnownTerms(),
 			lookups: await lookupRows(store),
-			results: await recentResults(5)
+			results: await resultRows(store)
 		};
 
 		store = await makeTestBackend();
@@ -167,9 +157,9 @@ describe('export', () => {
 		await importData(dump);
 
 		expect(await getAllItems()).toEqual(before.items);
-		expect(await getPool()).toEqual(before.pool);
+		expect(await poolRows(store)).toEqual(before.pool);
 		expect(await getProfile()).toEqual(before.profile);
-		expect(await getDailyActivity()).toEqual(before.activity);
+		expect(await activity()).toEqual(before.activity);
 		// The `textAdded` names its body by hash, and the v4 file carries the
 		// object beside it, so the text reads the moment the import returns.
 		expect(before.texts).toHaveLength(1);
@@ -180,12 +170,9 @@ describe('export', () => {
 		// The help level an answer was shown at is what the difficulty model
 		// learns from, so it has to survive the trip.
 		expect(before.results[0]?.shown).toBe('pick-6');
-		expect(await recentResults(5)).toEqual(before.results);
+		expect(await resultRows(store)).toEqual(before.results);
 	});
 
-	// An import is a copy of a log, and a log a device cannot read is still a
-	// log: the row lands, materialises nothing, and leaves in the next export
-	// for a build that knows what to do with it.
 	it('keeps an event it cannot parse in the log, and materialises none of it', async () => {
 		await seedOneOfEach();
 		const envelope = JSON.parse(await exportData()) as ExportEnvelope;
@@ -215,7 +202,6 @@ function textNamed(id: string, title: string, body: string): ReadingText {
 	return { id, title, source: 'imported', segments: [{ text: body }], createdAt: 7000 };
 }
 
-/** Every table an import could write, for "nothing changed". */
 async function storeShape(from: TestBackend) {
 	return {
 		events: await from.query<{ id: string }>('SELECT id FROM events ORDER BY id'),
@@ -361,9 +347,8 @@ describe('export v4: content objects', () => {
 
 describe('legacy import', () => {
 	it('accepts a v2 envelope written by the old Dexie build', async () => {
-		// The old build stored a card alongside history. Memory lives in cards now:
-		// the stored card is ignored — this one is nonsense — and `history`
-		// arrives as legacy `read` reviews, each at its own moment.
+		// The old build stored a card beside its history: the card is ignored, the history arrives
+		// as legacy reviews.
 		const nonsense = { due: 1000, stability: 999, difficulty: 9, reps: 42, state: 2 };
 		const legacy = JSON.stringify({
 			version: 2,

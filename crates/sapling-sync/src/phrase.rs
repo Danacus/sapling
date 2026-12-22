@@ -1,21 +1,10 @@
-//! The pairing phrase — the whole of a learner's sync identity.
+//! The pairing phrase, the whole of a learner's sync identity: 20 characters
+//! over 32 symbols, 100 bits.
 //!
-//! There are no accounts. The Worker hashes the phrase to pick the room, so
-//! possessing it *is* the authorisation, and this module has two jobs it must
-//! do exactly right:
-//!
-//! - **Mint enough entropy.** 20 characters over 32 symbols is 100 bits; a
-//!   guess is an online guess against Cloudflare, not an offline one.
-//! - **Normalise identically everywhere.** The phrase is typed by a human on
-//!   the second device, so it has to survive case, spacing and the
-//!   digit/letter confusions. `worker/phrase.ts` restates [`normalize`] and
-//!   [`is_valid`] for the Worker, and `fixtures/phrases.json` pins the two
-//!   together: normalisations that disagree by one character are two rooms,
-//!   and the failure looks like an empty library rather than an error.
-//!
-//! The alphabet is Crockford base32 — `I`, `L`, `O` and `U` left out. The first
-//! three fold into the digits they are mistaken for; `U` is never minted, so a
-//! phrase holding one is a typo and is refused.
+//! `worker/phrase.ts` restates [`normalize`] and [`is_valid`], pinned together
+//! by `fixtures/phrases.json`: two that disagree by one character are two
+//! rooms, and look like an empty library. Crockford's alphabet: `I`, `L` and
+//! `O` fold into digits, and `U` is never minted.
 
 /// Crockford base32: 10 digits + 22 letters, minus `I`, `L`, `O`, `U`.
 const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -29,9 +18,8 @@ const GROUP_SIZE: usize = 5;
 /// Learner-facing, for a phrase [`is_valid`] refuses.
 pub const BAD_PHRASE: &str = "That does not look like a pairing phrase.";
 
-/// The canonical form of anything a learner might type or paste: upper-cased
-/// (full Unicode case mapping, as JavaScript's `toUpperCase`), everything but
-/// `0-9A-Z` dropped, then `I`/`L` read as `1` and `O` as `0`. Idempotent.
+/// Upper-cased, everything but `0-9A-Z` dropped, then `I`/`L` read as `1` and
+/// `O` as `0`. Idempotent.
 pub fn normalize(raw: &str) -> String {
     raw.to_uppercase()
         .chars()
@@ -44,9 +32,7 @@ pub fn normalize(raw: &str) -> String {
         .collect()
 }
 
-/// Whether a *normalised* phrase is one this app could have minted. Strict
-/// about length: phrases are machine-minted, so a wrong length is a
-/// transcription error, better caught at the input than as an empty room.
+/// Whether a normalised phrase is one this app could have minted.
 pub fn is_valid(phrase: &str) -> bool {
     phrase.len() == PHRASE_LENGTH && phrase.bytes().all(|b| ALPHABET.contains(&b))
 }

@@ -1,50 +1,23 @@
-//! Sapling's sync client: one cycle against the relay (`worker/`) — push what
-//! this device wrote, pull what the others did, apply it, advance the cursor,
-//! fetch the content objects the texts now name — plus the liveness probe,
-//! pairing and the phrase.
+//! The sync client (`docs/sync.md`): push what this device wrote, pull what the
+//! others did, fetch the objects the texts now name.
 //!
-//! Content objects (`docs/content-objects.md` §6) ride beside the log, never
-//! in it. Before each push page the cycle derives the page's envelope fields
-//! with `sapling_domain::objects::object_refs`, asks the relay which of the
-//! named objects it lacks and uploads those, so blobs land before the events
-//! that reference them; the fields go on the wire envelope and are never
-//! stored locally. After pulling it fetches every object a text names that the
-//! store lacks, verifying each against its name. A relay without the object
-//! endpoints fails the cycle with its own message rather than receive a page
-//! that references objects it cannot hold; a page that references none pushes
-//! exactly as before.
-//!
-//! Host-agnostic by construction. The HTTP request is a [`Transport`] and the
-//! database a [`SyncStore`], both injected; the relay's URL and the phrase are
-//! arguments. The crate reads no configuration and opens nothing: the web host
-//! lends `fetch` and its `Backend`, a native one `sapling-store`'s `CoreHandle`.
-//!
-//! Three properties are load-bearing:
-//!
-//! - **It never fails.** Sync is optional everywhere; a device offline, a
-//!   phrase the server refuses, a store that errors must leave the app as it
-//!   was. Every failure comes back as a [`SyncOutcome`] with a message.
-//! - **Interruption costs a redundant request, never an event.** A push stamps
-//!   `seq` only on what the server acknowledged; the cursor advances only after
-//!   its page has been applied. Both directions are safe to repeat — the log
-//!   unions by event id at both ends — which is also what makes following a
-//!   different library safe: the stamps and cursor belong to one room
-//!   ([`room_key`]), and a cycle against another clears them and sends and
-//!   fetches everything again.
-//! - **One cycle at a time.** Several triggers overlap by design; joining the
-//!   cycle already running is the host's to do, because only the host knows
-//!   what "already running" means on its threads.
+//! An interruption costs a repeated request, never an event: `seq` is stamped
+//! only on what the relay acknowledged, the cursor moves only after its page is
+//! applied, and objects go up before the events that name them. Every failure
+//! is a [`SyncOutcome`]. One cycle at a time is the host's job.
 
 #![forbid(unsafe_code)]
 
 use std::future::Future;
 
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use ts_rs::TS;
 
-use sapling_domain::events::RawEvent;
+use sapling_domain::events::{parse_envelope, RawEvent};
 use sapling_domain::objects::{is_object_hash, object_refs, ContentObject, ObjectRefs};
+
+use sapling_domain::Store;
 
 pub mod phrase;
 pub mod relay;
@@ -95,11 +68,7 @@ pub trait Transport {
     fn send(&self, request: Request) -> impl Future<Output = Result<Response, String>>;
 }
 
-/// A store call that failed, as its message.
-#[derive(Debug, Clone, PartialEq)]
-pub struct StoreError(pub String);
-
-pub type StoreResult<T> = Result<T, StoreError>;
+pub use sapling_domain::{StoreError, StoreResult};
 
 /// What the cycle needs of the database, and nothing more.
 pub trait SyncStore {
@@ -114,11 +83,9 @@ pub trait SyncStore {
     fn set_pull_cursor(&self, cursor: f64) -> impl Future<Output = StoreResult<()>>;
     /// Whether this device now has a library — what pairing asks after its cycle.
     fn has_profile(&self) -> impl Future<Output = StoreResult<bool>>;
-    /// Makes `room` ([`room_key`]) the one this device's push stamps and pull
-    /// cursor describe. When they described another room — or none is
-    /// recorded — every stamp and the cursor are cleared first, in one
-    /// transaction, so the next push sends the whole log and the next pull
-    /// starts at zero. Answers whether it cleared anything.
+    /// Makes `room` ([`room_key`]) the one the push stamps and pull cursor
+    /// describe, clearing both when they described another, or none is
+    /// recorded. Answers whether it cleared anything.
     fn follow_room(&self, room: String) -> impl Future<Output = StoreResult<bool>>;
     /// The content objects among `hashes` the store holds — what a push
     /// uploads. One it does not hold is simply not answered.
@@ -131,21 +98,60 @@ pub trait SyncStore {
     fn missing_objects(&self) -> impl Future<Output = StoreResult<Vec<String>>>;
 }
 
-/// Which room on which relay a phrase names, as this device records it beside
-/// its sync position — never the phrase itself, and never the relay's own room
-/// name (that hash is the Worker's, and nothing here needs to agree with it).
-///
-/// A `seq` is a position in *one* room's log, and the pull cursor is one too:
-/// carried over to another room they claim events were pushed that never were,
-/// and skip that room's first events as already pulled. So the cycle hands
-/// this key to [`SyncStore::follow_room`] before anything else, and a device
-/// that follows a different library — a new phrase from Settings, from
-/// onboarding, from anywhere — starts over against it whatever path changed
-/// the phrase. The relay's URL is part of the key for the same reason: the
-/// same phrase on another server is another log.
-///
-/// 64-bit FNV-1a: an identity, not a secret — the phrase it is taken over has
-/// 100 bits and already sits in the host's own storage.
+impl<S: Store> SyncStore for S {
+    async fn pending_events(&self, limit: usize) -> StoreResult<Vec<RawEvent>> {
+        let rows: Vec<Value> = self.ask("pendingEvents", json!([limit])).await?;
+        rows.iter()
+            .map(|row| {
+                parse_envelope(row)
+                    .ok_or_else(|| StoreError("pendingEvents: not a log row".to_owned()))
+            })
+            .collect()
+    }
+
+    async fn mark_pushed(&self, seqs: Vec<(String, f64)>) -> StoreResult<usize> {
+        let seqs: Map<String, Value> = seqs.into_iter().map(|(id, seq)| (id, json!(seq))).collect();
+        self.ask("markPushed", json!([seqs])).await
+    }
+
+    fn apply_remote(&self, events: Vec<Value>) -> impl Future<Output = StoreResult<usize>> {
+        self.ask("applyRemote", json!([events]))
+    }
+
+    fn pull_cursor(&self) -> impl Future<Output = StoreResult<f64>> {
+        self.ask("getPullCursor", json!([]))
+    }
+
+    fn set_pull_cursor(&self, cursor: f64) -> impl Future<Output = StoreResult<()>> {
+        self.ask("setPullCursor", json!([cursor]))
+    }
+
+    async fn has_profile(&self) -> StoreResult<bool> {
+        Ok(!self.call("getProfile", json!([])).await?.is_null())
+    }
+
+    fn follow_room(&self, room: String) -> impl Future<Output = StoreResult<bool>> {
+        self.ask("followSyncRoom", json!([room]))
+    }
+
+    fn objects(
+        &self,
+        hashes: Vec<String>,
+    ) -> impl Future<Output = StoreResult<Vec<ContentObject>>> {
+        self.ask("getObjects", json!([hashes]))
+    }
+
+    fn put_objects(&self, objects: Vec<ContentObject>) -> impl Future<Output = StoreResult<usize>> {
+        self.ask("putObjects", json!([objects]))
+    }
+
+    fn missing_objects(&self) -> impl Future<Output = StoreResult<Vec<String>>> {
+        self.ask("missingObjects", json!([]))
+    }
+}
+
+/// Which room on which relay a phrase names: a `seq` and the cursor are
+/// positions in one room's log. An identity, not a secret (FNV-1a).
 pub fn room_key(url: &str, phrase: &str) -> String {
     let normalized = phrase::normalize(phrase);
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
@@ -323,9 +329,8 @@ pub async fn run<T: Transport, S: SyncStore>(
 }
 
 /// Sends every unacknowledged event in log order and stamps the seqs that come
-/// back. Stopping on a short page is safe only because `pending_events` is
-/// exactly the first `limit` unpushed rows — an unreadable row is pushed like
-/// any other — so a short page really does mean the queue is empty.
+/// back. A short page means the queue is empty, because `pending_events`
+/// returns unreadable rows too.
 async fn push<T: Transport, S: SyncStore>(
     relay: &Relay<'_, T>,
     store: &S,
@@ -372,9 +377,8 @@ pub const NO_OBJECT_STORE: &str =
 /// A fetched object's bytes did not hash to its name.
 const OBJECT_MISMATCH: &str = "The sync server sent a text that does not match its name.";
 
-/// One row as `/push` takes it: the envelope as stored, plus whatever
-/// `owner`/`objects`/`retire` it declares — each only when present, so a row
-/// that declares nothing is byte for byte what an older client sent.
+/// One row as `/push` takes it: the envelope as stored, plus the
+/// `owner`/`objects`/`retire` it declares, each only when present.
 fn on_the_wire(event: &RawEvent, refs: &ObjectRefs) -> Value {
     let mut row = serde_json::to_value(event).expect("a log row serialises");
     if let (Value::Object(row), Ok(Value::Object(fields))) = (&mut row, serde_json::to_value(refs))
@@ -384,11 +388,8 @@ fn on_the_wire(event: &RawEvent, refs: &ObjectRefs) -> Value {
     row
 }
 
-/// Makes sure the relay holds every object this page names before the page
-/// goes: asks which it lacks, then `PUT`s each of those this store holds. One
-/// the store does not hold either — an event pulled from elsewhere whose body
-/// never arrived — is not this device's to supply, and the page still goes:
-/// the relay records an edge without requiring its object.
+/// Makes sure the relay holds every object this page names. One this store
+/// lacks too is not its to supply, and the page still goes.
 async fn upload_objects<T: Transport, S: SyncStore>(
     relay: &Relay<'_, T>,
     store: &S,
@@ -440,12 +441,9 @@ async fn upload_objects<T: Transport, S: SyncStore>(
     Ok(())
 }
 
-/// Fetches every object a text names that the store lacks, verifying each
-/// against its name before it is stored. The set is re-derived from the texts
-/// every cycle, never queued, so whatever does not arrive now is asked for
-/// next time. A `404` is an object no device has uploaded yet — a state, not a
-/// failure; a mismatch, a refusal or no answer fails the cycle with its
-/// message, after keeping everything that did arrive.
+/// Fetches every object a text names that the store lacks, verified against its
+/// name. Re-derived each cycle, never queued. A `404` is an object no device
+/// has uploaded yet, not a failure.
 async fn fetch_objects<T: Transport, S: SyncStore>(
     relay: &Relay<'_, T>,
     store: &S,
@@ -486,9 +484,8 @@ async fn fetch_objects<T: Transport, S: SyncStore>(
     failure.map_or(Ok(()), Err)
 }
 
-/// Pulls from the stored cursor until caught up, applying each page as it
-/// lands. Caught up is `cursor >= latest`, not a short page: the relay may
-/// answer with fewer events than asked for and still have more.
+/// Pulls until `cursor >= latest`, applying each page as it lands: a short page
+/// does not mean caught up.
 async fn pull<T: Transport, S: SyncStore>(
     relay: &Relay<'_, T>,
     store: &S,
@@ -513,9 +510,8 @@ async fn pull<T: Transport, S: SyncStore>(
         if highest <= cursor {
             return fail("The sync server sent a page that does not advance the cursor.");
         }
-        // Apply strictly before the cursor that covers it: an interruption
-        // between the two costs a re-apply, which the log dedupes, while the
-        // other order would skip events for good.
+        // Applied strictly before the cursor moves: the other order would skip
+        // events for good.
         *pulled += store.apply_remote(events).await?;
         store.set_pull_cursor(highest).await?;
         cursor = highest;
@@ -555,10 +551,8 @@ impl SyncProbeResult {
     }
 }
 
-/// Asks the relay whether this device could connect. Sync fails silently by
-/// design, so a refused phrase and a healthy connection look the same unless
-/// something asks; an empty pull is the cheapest request through the whole
-/// path — routing, the bearer phrase, the room.
+/// Whether this device could connect, told by an empty pull: sync itself fails
+/// silently by design.
 pub async fn probe<T: Transport>(transport: &T, url: &str, phrase: &str) -> SyncProbeResult {
     let Some(relay) = Relay::new(transport, url, phrase) else {
         return SyncProbeResult::failed(ProbeFailure::Rejected, BAD_PHRASE);
@@ -609,13 +603,10 @@ impl PairOutcome {
 }
 
 /// Joins a device to the library `phrase` names: one cycle, then whether a
-/// profile came down the log.
+/// profile came down.
 ///
-/// A second device has no profile, and onboarding would write a fresh one that
-/// wins last-write-wins on every device the learner owns; pulling *before*
-/// writing anything is the way out. So this only ever reads — it never writes a
-/// profile — and a phrase that is not one asks no one. Storing the phrase is
-/// the host's, and comes first.
+/// It pulls before anything is written: a fresh profile would win
+/// last-write-wins on every device the learner owns.
 pub async fn pair<T: Transport, S: SyncStore>(
     transport: &T,
     store: &S,

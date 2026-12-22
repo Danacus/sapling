@@ -1,12 +1,7 @@
-//! A log with a row this build cannot read sitting in the middle of it — the
-//! version-skew shape: a kind only a newer build writes, and a payload whose
-//! schema has since widened.
-//!
-//! Push, export and materialization against a real SQLite, which this crate
-//! reaches through `sapling-store`'s adapter as a dev-dependency — so the test
-//! lives here, outside `src/`, where that cycle links one copy of the crate.
+//! A log with a row this build cannot read in the middle of it: pushed and
+//! exported verbatim, materialising nothing.
 
-use sapling_db::core::EXPORT_VERSION;
+use sapling_db::export::EXPORT_VERSION;
 use sapling_db::Core;
 use sapling_domain::events::RawEvent;
 use sapling_domain::Utc;
@@ -55,9 +50,8 @@ fn ids(events: &[RawEvent]) -> Vec<&str> {
 #[test]
 fn a_page_is_the_first_limit_rows_with_no_gap() {
     let core = imported();
-    // The old filter ran after `LIMIT`, so a page over a bad row came
-    // back short and `pushPending` stopped on it — the rows behind
-    // never left the device.
+    // A short page would stop the push, so the filter must not run after
+    // `LIMIT`.
     assert_eq!(ids(&core.pending_events(2).expect("page")), ["e1", "e2"]);
     assert_eq!(
         ids(&core.pending_events(100).expect("page")),

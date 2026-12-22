@@ -1,8 +1,3 @@
-/**
- * The protocol's list and interface are generated from one Rust table, so they
- * agree by construction; these pin the runtime half against the real core —
- * that every listed name reaches a method and answers as the signature says.
- */
 import { describe, expect, it } from 'vitest';
 
 import { makeTestBackend } from './backend.testing';

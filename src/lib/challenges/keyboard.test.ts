@@ -1,12 +1,3 @@
-/**
- * Unit tests for the shared digit-select + Enter rule.
- *
- * The point of extracting it was that two components had implemented it twice;
- * these pin the behaviour both of them had, including the parts that are easy
- * to get subtly wrong — an out-of-range digit is *not* consumed, Enter with
- * nothing selected is *not* consumed, and a modified press is never ours.
- */
-
 import { describe, expect, it } from 'vitest';
 
 import { choiceKeyAction, type ChoiceKeyState, type KeyChord } from './keyboard';
@@ -15,7 +6,6 @@ function chord(key: string, modifiers: Partial<KeyChord> = {}): KeyChord {
 	return { key, metaKey: false, ctrlKey: false, altKey: false, ...modifiers };
 }
 
-/** The usual live state: four options, unlocked, nothing picked yet. */
 function state(overrides: Partial<ChoiceKeyState> = {}): ChoiceKeyState {
 	return { count: 4, locked: false, hasSelection: false, ...overrides };
 }

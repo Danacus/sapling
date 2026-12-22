@@ -6,7 +6,9 @@
 	import favicon from '$lib/assets/favicon.svg';
 	import { getProfile } from '$lib/db';
 	import { installExtensionBridge } from '$lib/extension/bridge';
-	import { REMOTES, syncRemotes } from '$lib/remotes';
+	import { syncRemotes } from '$lib/remotes';
+	import { isSyncEnabled, runSync } from '$lib/sync';
+	import { errorMessage } from '$lib/errors';
 	import { preloadReloadGuard } from '$lib/ui/preload-reload';
 	import AppNav from '$lib/ui/AppNav.svelte';
 	import { applyTheme, getThemeMode } from '$lib/prefs';
@@ -17,13 +19,9 @@
 
 	let { children } = $props();
 
-	/** Blocks rendering until we know whether onboarding is still required. */
 	let checking = $state(browser);
 
-	/**
-	 * Full-screen views keep their own small, explicit way out: a text or a
-	 * page that genuinely needs the room, and a live conversation.
-	 */
+	/** The reader and a live conversation need the room and carry their own way out. */
 	const showAppNav = $derived.by(() => {
 		const path = page.url.pathname;
 		const immersive = /^\/read\/[^/]+/.test(path) || /^\/converse\/[^/]+/.test(path);
@@ -38,16 +36,7 @@
 	/** The database could not be opened at all — another tab holds it. */
 	let bootError = $state<string | undefined>(undefined);
 
-	/**
-	 * One heal-by-reload when a dynamic import fails, and never a loop —
-	 * `$lib/ui/preload-reload` carries the whole reasoning and the test.
-	 *
-	 * All this layer owns is the wiring: the browser's `sessionStorage`, a real
-	 * reload, the console, and — the part that makes the guard a guard —
-	 * `afterNavigate` as the one thing that re-arms it. This used to clear the
-	 * flag as the script ran, which is *before* the failing import is ever
-	 * attempted, so a chunk that fails every time reloaded forever.
-	 */
+	/** Only a real navigation re-arms it; see `preload-reload`. */
 	const preloadGuard = browser
 		? preloadReloadGuard({
 				storage: sessionStorage,
@@ -63,11 +52,7 @@
 			preloadGuard?.onPreloadError(event.payload);
 		});
 
-		// Both edges of visibility are worth a round trip: hidden is when a
-		// stretch of study just ended and its writes should go out, visible is
-		// when the device has probably been away and another one has written.
-		// There is nothing periodic, an unconfigured remote costs nothing, and
-		// it is never awaited.
+		// Hidden: a stretch of study just ended. Visible: another device may have written.
 		document.addEventListener('visibilitychange', () => void syncRemotes());
 	}
 
@@ -86,29 +71,19 @@
 	});
 
 	/**
-	 * The profile, pulling the log down first if this device has none and is
-	 * paired to a library.
-	 *
-	 * A device that joined an existing library has its profile in the log, not
-	 * yet on disk. Sending it to onboarding would have it write a fresh one, and
-	 * last-write-wins would then overwrite the real profile on every device.
-	 * This needs the pull itself, finished, so it asks the sync remote alone
-	 * rather than the whole pass; the remote returns its failures, so this
-	 * costs at most one round trip.
+	 * A device that joined a library has its profile in the log. Pull first, or onboarding writes
+	 * a fresh one that wins everywhere.
 	 */
 	async function resolveProfile() {
 		const profile = await getProfile();
-		if (profile || profilePulled || !REMOTES.sync.configured()) return profile;
+		if (profile || profilePulled || !isSyncEnabled()) return profile;
 		profilePulled = true;
-		await REMOTES.sync.run();
+		await runSync();
 		return getProfile();
 	}
 
 	$effect(() => {
-		// Re-runs on every navigation so a missing profile still redirects to
-		// onboarding. `checking` deliberately stays an initial-load gate: turning
-		// it back on here would unmount the app frame and flash away the persistent
-		// navigation while this asynchronous read completes.
+		// Every navigation re-checks for a profile; only the first one hides the app.
 		const path = page.url.pathname;
 		if (!browser) return;
 
@@ -125,17 +100,15 @@
 				checking = false;
 				// The companion extension may ask now that the database answers.
 				installExtensionBridge();
-				// Fire-and-forget, strictly after the render gate: no remote may
-				// ever be something the app waits on.
+				// Never awaited: no remote may hold the app up.
 				if (!remotesKicked) {
 					remotesKicked = true;
 					void syncRemotes();
 				}
 			})
 			.catch((error: unknown) => {
-				// A database that will not open must not leave the app on a spinner.
 				if (cancelled) return;
-				bootError = error instanceof Error ? error.message : 'The database could not be opened.';
+				bootError = errorMessage(error, 'The database could not be opened.');
 				checking = false;
 			});
 
@@ -164,22 +137,26 @@
 			{@render children()}
 		</div>
 	</div>
-	<!-- Mounted once, here, so a job started on one route is still watchable on the next. -->
 	<TaskTray />
 {/if}
 
 <style>
-	/* Only routes on which AppNav actually renders reserve room for its fixed
-	   mobile bar. Immersive activities remain true full-screen views. */
-	@media (max-width: 47.999rem) {
+	/* Room for the navigation's fixed phone bar, and the task pill above it. */
+	.app-frame.has-app-nav .app-content {
+		padding-bottom: calc(4.6rem + env(safe-area-inset-bottom));
+	}
+
+	.app-frame.has-app-nav ~ :global(.tray) {
+		bottom: calc(5.2rem + env(safe-area-inset-bottom));
+	}
+
+	@media (min-width: 48rem) {
 		.app-frame.has-app-nav .app-content {
-			padding-bottom: calc(4.6rem + env(safe-area-inset-bottom));
+			padding-bottom: 0;
 		}
 
-		/* A collapsed background-task pill floats above the mobile navigation.
-		   Its open sheet still owns the bottom edge and covers the navigation. */
 		.app-frame.has-app-nav ~ :global(.tray) {
-			bottom: calc(5.2rem + env(safe-area-inset-bottom));
+			bottom: var(--gutter);
 		}
 	}
 
@@ -191,8 +168,6 @@
 		text-align: center;
 	}
 
-	/* A centred grid item is shrink-to-fit, so without a cap a long boot error
-	   sets itself as one line the width of the window. */
 	.boot p {
 		max-width: var(--measure);
 	}

@@ -8,14 +8,9 @@ publish = false
 [dependencies]
 sapling-db = { path = "../sapling-db" }
 sapling-domain = { path = "../sapling-domain" }
-# `sync.rs`: the core as `sapling-sync`'s store, for a native frontend.
 sapling-sync = { path = "../sapling-sync" }
 serde_json = { version = "1", features = ["preserve_order"] }
-# The only crate that links SQLite natively: `rusqlite_sql` is the `Sql` adapter
-# over it, and the store opens the file.
 rusqlite = { version = "0.40", features = ["bundled"] }
-# `localDay` is the only place a time zone exists (see `core.md`), and on a
-# native host that zone is the operating system's.
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 uuid = { version = "1", features = ["v4"] }
 

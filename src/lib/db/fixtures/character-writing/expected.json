@@ -278,123 +278,357 @@
 			}
 		}
 	},
-	"getPool": [],
-	"poolSize": 0,
-	"getChallengesByIds": [],
-	"recentResults": [],
-	"getRatings": [],
-	"getDailyActivity": [
-		{
-			"day": "2024-03-09",
-			"count": 0,
-			"correct": 0,
-			"almost": 0,
-			"wrong": 0,
-			"reviewed": 3,
-			"lookups": 0,
-			"added": 3
+	"tables": {
+		"challenges": [],
+		"results": [],
+		"ratings": [],
+		"writeCards": [
+			{
+				"id": "write:学",
+				"template": "write",
+				"subject": "学",
+				"fsrsCard": {
+					"due": 1710432360000,
+					"stability": 5.8061485,
+					"difficulty": 7.8213935,
+					"elapsed_days": 2,
+					"scheduled_days": 0,
+					"learning_steps": 0,
+					"reps": 3,
+					"lapses": 0,
+					"state": 1,
+					"last_review": 1710432000000
+				},
+				"reviews": 3,
+				"firstReviewAt": 1710172800000,
+				"lastReviewAt": 1710432000000,
+				"lastReviewId": "ev-xue-3",
+				"level": 2
+			},
+			{
+				"id": "write:师",
+				"template": "write",
+				"subject": "师",
+				"fsrsCard": {
+					"due": 1710086760000,
+					"stability": 1.2931,
+					"difficulty": 5.1121707,
+					"elapsed_days": 0,
+					"scheduled_days": 0,
+					"learning_steps": 0,
+					"reps": 1,
+					"lapses": 0,
+					"state": 1,
+					"last_review": 1710086400000
+				},
+				"reviews": 1,
+				"firstReviewAt": 1710086400000,
+				"lastReviewAt": 1710086400000,
+				"lastReviewId": "ev-shi-1",
+				"level": 1
+			},
+			{
+				"id": "write:生",
+				"template": "write",
+				"subject": "生",
+				"fsrsCard": {
+					"due": 1710172861000,
+					"stability": 0.212,
+					"difficulty": 6.4133,
+					"elapsed_days": 0,
+					"scheduled_days": 0,
+					"learning_steps": 0,
+					"reps": 1,
+					"lapses": 0,
+					"state": 1,
+					"last_review": 1710172801000
+				},
+				"reviews": 1,
+				"firstReviewAt": 1710172801000,
+				"lastReviewAt": 1710172801000,
+				"lastReviewId": "ev-sheng-1",
+				"level": 0
+			}
+		]
+	},
+	"home": {
+		"targetLanguage": "Chinese",
+		"recommendation": {
+			"kind": "review",
+			"cards": 9
 		},
-		{
-			"day": "2024-03-10",
-			"count": 0,
-			"correct": 0,
-			"almost": 0,
-			"wrong": 0,
-			"reviewed": 1,
-			"lookups": 0,
-			"added": 0
+		"reviewedToday": 0,
+		"streak": 0,
+		"week": [
+			{
+				"day": "2024-03-23",
+				"total": 0
+			},
+			{
+				"day": "2024-03-24",
+				"total": 0
+			},
+			{
+				"day": "2024-03-25",
+				"total": 0
+			},
+			{
+				"day": "2024-03-26",
+				"total": 0
+			},
+			{
+				"day": "2024-03-27",
+				"total": 0
+			},
+			{
+				"day": "2024-03-28",
+				"total": 0
+			},
+			{
+				"day": "2024-03-29",
+				"total": 0
+			}
+		],
+		"garden": {
+			"words": 3,
+			"new": 0,
+			"young": 1,
+			"solid": 2
 		},
-		{
-			"day": "2024-03-11",
-			"count": 0,
-			"correct": 0,
-			"almost": 0,
-			"wrong": 0,
-			"reviewed": 2,
-			"lookups": 0,
-			"added": 0
-		},
-		{
-			"day": "2024-03-12",
-			"count": 0,
-			"correct": 0,
-			"almost": 0,
-			"wrong": 0,
-			"reviewed": 1,
-			"lookups": 0,
-			"added": 0
-		},
-		{
-			"day": "2024-03-14",
-			"count": 0,
-			"correct": 0,
-			"almost": 0,
-			"wrong": 0,
-			"reviewed": 1,
-			"lookups": 0,
-			"added": 0
-		},
-		{
-			"day": "2024-03-21",
-			"count": 0,
-			"correct": 0,
-			"almost": 0,
-			"wrong": 0,
-			"reviewed": 1,
-			"lookups": 0,
-			"added": 0
+		"resume": [],
+		"canWriteStory": true
+	},
+	"activity": {
+		"today": "2024-03-29",
+		"streak": 0,
+		"longestStreak": 5,
+		"activeDays": 6,
+		"answers": 0,
+		"days": [
+			{
+				"day": "2024-03-09",
+				"answers": 0,
+				"correct": 0,
+				"almost": 0,
+				"wrong": 0,
+				"reviewed": 3,
+				"lookups": 0,
+				"added": 3,
+				"total": 6,
+				"shade": 4,
+				"minutes": 0,
+				"sessions": [
+					{
+						"id": "words-1710000000000",
+						"at": 1710000000000,
+						"mode": "words",
+						"minutes": 0,
+						"answers": 0,
+						"words": 3,
+						"characters": 0,
+						"reviews": 0
+					}
+				]
+			},
+			{
+				"day": "2024-03-10",
+				"answers": 0,
+				"correct": 0,
+				"almost": 0,
+				"wrong": 0,
+				"reviewed": 1,
+				"lookups": 0,
+				"added": 0,
+				"total": 1,
+				"shade": 1,
+				"minutes": 0,
+				"sessions": [
+					{
+						"id": "writing-1710086400000",
+						"at": 1710086400000,
+						"mode": "writing",
+						"minutes": 0,
+						"answers": 0,
+						"words": 0,
+						"characters": 1,
+						"reviews": 0
+					}
+				]
+			},
+			{
+				"day": "2024-03-11",
+				"answers": 0,
+				"correct": 0,
+				"almost": 0,
+				"wrong": 0,
+				"reviewed": 2,
+				"lookups": 0,
+				"added": 0,
+				"total": 2,
+				"shade": 2,
+				"minutes": 0,
+				"sessions": [
+					{
+						"id": "writing-1710172800000",
+						"at": 1710172800000,
+						"mode": "writing",
+						"minutes": 0,
+						"answers": 0,
+						"words": 0,
+						"characters": 2,
+						"reviews": 0
+					}
+				]
+			},
+			{
+				"day": "2024-03-12",
+				"answers": 0,
+				"correct": 0,
+				"almost": 0,
+				"wrong": 0,
+				"reviewed": 1,
+				"lookups": 0,
+				"added": 0,
+				"total": 1,
+				"shade": 1,
+				"minutes": 0,
+				"sessions": [
+					{
+						"id": "writing-1710259200000",
+						"at": 1710259200000,
+						"mode": "writing",
+						"minutes": 0,
+						"answers": 0,
+						"words": 0,
+						"characters": 1,
+						"reviews": 0
+					}
+				]
+			},
+			{
+				"day": "2024-03-14",
+				"answers": 0,
+				"correct": 0,
+				"almost": 0,
+				"wrong": 0,
+				"reviewed": 1,
+				"lookups": 0,
+				"added": 0,
+				"total": 1,
+				"shade": 1,
+				"minutes": 0,
+				"sessions": [
+					{
+						"id": "writing-1710432000000",
+						"at": 1710432000000,
+						"mode": "writing",
+						"minutes": 0,
+						"answers": 0,
+						"words": 0,
+						"characters": 1,
+						"reviews": 0
+					}
+				]
+			},
+			{
+				"day": "2024-03-21",
+				"answers": 0,
+				"correct": 0,
+				"almost": 0,
+				"wrong": 0,
+				"reviewed": 1,
+				"lookups": 0,
+				"added": 0,
+				"total": 1,
+				"shade": 1,
+				"minutes": 0,
+				"sessions": []
+			}
+		],
+		"months": [
+			{
+				"month": "2024-03",
+				"activeDays": 6,
+				"answers": 0,
+				"accepted": 0,
+				"reviewed": 9,
+				"lookups": 0,
+				"added": 3
+			}
+		],
+		"deck": {
+			"from": "2024-03-09",
+			"due": [
+				1,
+				2,
+				4,
+				4,
+				4,
+				4,
+				4,
+				4,
+				6,
+				6,
+				6,
+				6,
+				5,
+				5,
+				5,
+				5,
+				5,
+				5,
+				5,
+				5,
+				5
+			],
+			"cards": [
+				3,
+				4,
+				6,
+				6,
+				6,
+				6,
+				6,
+				6,
+				6,
+				6,
+				6,
+				6,
+				6,
+				6,
+				6,
+				6,
+				6,
+				6,
+				6,
+				6,
+				6
+			],
+			"mature": [
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				0,
+				1,
+				1,
+				1,
+				1,
+				1,
+				1,
+				1,
+				1,
+				1
+			]
 		}
-	],
-	"deckHistory": [
-		{
-			"day": "2024-03-09",
-			"due": 1,
-			"cards": 3,
-			"mature": 0
-		},
-		{
-			"day": "2024-03-10",
-			"due": 2,
-			"cards": 4,
-			"mature": 0
-		},
-		{
-			"day": "2024-03-11",
-			"due": 4,
-			"cards": 6,
-			"mature": 0
-		},
-		{
-			"day": "2024-03-12",
-			"due": 4,
-			"cards": 6,
-			"mature": 0
-		},
-		{
-			"day": "2024-03-14",
-			"due": 4,
-			"cards": 6,
-			"mature": 0
-		},
-		{
-			"day": "2024-03-17",
-			"due": 6,
-			"cards": 6,
-			"mature": 0
-		},
-		{
-			"day": "2024-03-21",
-			"due": 5,
-			"cards": 6,
-			"mature": 1
-		},
-		{
-			"day": "2024-03-29",
-			"due": 5,
-			"cards": 6,
-			"mature": 1
-		}
-	],
+	},
 	"studySessions": [
 		{
 			"id": "words-1710000000000",
@@ -450,59 +684,6 @@
 	"getTexts": [],
 	"getText": {},
 	"missingObjects": [],
-	"getCharacters": [
-		{
-			"character": "学",
-			"level": 2,
-			"memory": {
-				"state": "learning",
-				"due": 1710432360000,
-				"retrievability": 0.8231557607650757,
-				"stability": 5.806148529052734,
-				"strength": 0.4597191994479342,
-				"reviews": 3,
-				"lapses": 0,
-				"status": "auto",
-				"entered": true,
-				"leech": false,
-				"lastReview": 1710432000000
-			}
-		},
-		{
-			"character": "师",
-			"level": 1,
-			"memory": {
-				"state": "learning",
-				"due": 1710086760000,
-				"retrievability": 0.6559402942657471,
-				"stability": 1.2930999994277954,
-				"strength": 0.15852355995651304,
-				"reviews": 1,
-				"lapses": 0,
-				"status": "auto",
-				"entered": true,
-				"leech": false,
-				"lastReview": 1710086400000
-			}
-		},
-		{
-			"character": "生",
-			"level": 0,
-			"memory": {
-				"state": "learning",
-				"due": 1710172861000,
-				"retrievability": 0.5091766715049744,
-				"stability": 0.21199999749660492,
-				"strength": 0.028509238064883875,
-				"reviews": 1,
-				"lapses": 0,
-				"status": "auto",
-				"entered": true,
-				"leech": false,
-				"lastReview": 1710172801000
-			}
-		}
-	],
 	"writingSession": [
 		{
 			"character": "生",

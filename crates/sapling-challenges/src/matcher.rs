@@ -1,9 +1,5 @@
-//! The string matchers: a free-text answer against accepted ones.
-//!
-//! Learners should not be punished for a missing accent, a stray article or a
-//! one-character typo, but they should be told about it — hence `almost`.
-//! These know nothing about challenges; which field of which type is graded
-//! how is `grade.rs`. The typing components call them directly as well.
+//! A free-text answer against accepted ones. A missing accent, a stray article
+//! or a typo is `almost`: accepted, and said.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -59,9 +55,8 @@ fn is_letter_or_digit(c: char) -> bool {
     )
 }
 
-/// Lowercase, trim, collapse whitespace and strip punctuation and symbols —
-/// except an apostrophe or hyphen between two letters (`l'eau`, `long-term`),
-/// which is doing morphological work. `fold` also drops diacritics.
+/// Lowercase, collapsed whitespace, no punctuation except an apostrophe or
+/// hyphen between two letters (`l'eau`). `fold` also drops diacritics.
 pub fn normalize(input: &str, fold: bool) -> String {
     let lowered = input.nfc().collect::<String>().to_lowercase();
     let chars: Vec<char> = lowered.chars().collect();
@@ -146,10 +141,9 @@ fn rank(verdict: Verdict) -> u8 {
     }
 }
 
-/// The best verdict against any accepted answer: an exact normalized match is
-/// `correct`; a diacritic-folded match or a typo within [`threshold`] is
-/// `almost` (unless `fuzzy` is off); anything else `wrong`. `closestAccepted`
-/// is the nearest by edit distance whatever decided the verdict.
+/// An exact normalized match is `correct`; a diacritic-folded match or a typo
+/// within [`threshold`] is `almost`, unless `fuzzy` is off. `closestAccepted`
+/// is the nearest by edit distance.
 pub fn validate_answer(given: &str, accepted: &[String], fuzzy: bool) -> AnswerMatch {
     let Some(first) = accepted.first() else {
         return AnswerMatch {
@@ -188,10 +182,6 @@ pub fn validate_answer(given: &str, accepted: &[String], fuzzy: bool) -> AnswerM
     }
 }
 
-pub fn check_answer(given: &str, accepted: &[String]) -> Verdict {
-    validate_answer(given, accepted, true).verdict
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,7 +196,7 @@ mod tests {
     }
 
     fn check(given: &str, accepted: &[&str]) -> Verdict {
-        check_answer(given, &list(accepted))
+        validate(given, accepted).verdict
     }
 
     #[test]

@@ -1,12 +1,8 @@
-//! A pooled row and the two row-level questions the stream's one predicate
-//! (`stream.rs`' `available`) asks of it: is it worth playing at all, and has
-//! it rested.
+//! A pooled row, whether it is worth playing at all, and whether it has rested.
 
 use std::collections::HashSet;
 
-use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::Value;
-use ts_rs::TS;
+use serde::{Deserialize, Serialize};
 
 use crate::word::Word;
 use crate::Challenge;
@@ -19,7 +15,7 @@ pub const RESERVE_GAP: f64 = 3.0 * 24.0 * 60.0 * 60.0 * 1000.0;
 pub const MAX_SERVES: f64 = 3.0;
 
 /// A stored challenge with the pool's bookkeeping.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PoolRow {
     #[serde(flatten)]
@@ -33,20 +29,7 @@ pub struct PoolRow {
     /// Flagged by the learner: excluded forever.
     pub reported: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub topic: Option<String>,
-}
-
-/// The pool as a host hands it over, a row that does not read as `None` — it
-/// keeps its place, so a plan's positions still index the host's array.
-pub fn lenient_rows<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Vec<Option<PoolRow>>, D::Error> {
-    let rows = Vec::<Value>::deserialize(deserializer)?;
-    Ok(rows
-        .into_iter()
-        .map(|row| serde_json::from_value(row).ok())
-        .collect())
 }
 
 pub fn known_ids(words: &[Word]) -> HashSet<&str> {
@@ -85,22 +68,5 @@ pub(crate) mod tests {
         assert_eq!(row.challenge.id(), "c");
         assert_eq!(row.topic.as_deref(), Some("t"));
         assert!(is_rested(&row, 0.0));
-    }
-
-    #[test]
-    fn an_unreadable_row_keeps_its_place() {
-        #[derive(Deserialize)]
-        struct Pool {
-            #[serde(deserialize_with = "lenient_rows")]
-            pool: Vec<Option<PoolRow>>,
-        }
-        let pool: Pool = serde_json::from_value(json!({ "pool": [
-            { "id": "x", "type": "dictation", "generatedAt": 0, "timesServed": 0, "lastServedAt": null, "reported": false },
-            { "id": "c", "type": "cloze", "direction": "toTarget", "sentence": "a ___", "acceptedAnswers": ["b"],
-              "itemIds": ["i"], "generatedAt": 0, "timesServed": 0, "lastServedAt": null, "reported": false }
-        ] }))
-        .unwrap();
-        assert!(pool.pool[0].is_none());
-        assert_eq!(pool.pool[1].as_ref().unwrap().challenge.id(), "c");
     }
 }

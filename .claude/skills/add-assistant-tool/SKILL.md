@@ -10,56 +10,18 @@ argument-hint: [tool_name]
 
 # Adding an assistant tool
 
-A tool is Rust: `crates/sapling-llm/src/tools.rs`. `assistant.md` is the
-contract.
+In `crates/sapling-llm/`:
 
-1. Add a `ToolName` variant and list it in `ToolName::ALL`, in the order the
-   model should see it (reads before writes). **The gate:** `as_str`, `tool`
-   and `execute` match exhaustively, so `cargo build` fails until all three name
-   it. `ALL` is the membership — a variant left out of it is never offered to
-   the chat.
-2. Write its params struct (`Deserialize` + `JsonSchema`; optional arguments
-   are `#[serde(default)] Option<T>` and stay optional — no strict sealing),
-   its description in `prompts/tool-<name>.txt` (snake_case name on the wire,
-   kebab-case file), and its executor `async fn <name>(params, ctx) ->
-   StoreResult<ToolOutcome>`.
-3. Test it in `tools.rs` against `MemoryTools`.
+1. `src/tools.rs`: a `ToolName` variant, also in `ToolName::ALL`; a params struct; the executor.
+2. `prompts/tool-<kebab-name>.txt`: what it does and when to use it. A destructive tool says to confirm first.
+3. A test over `TestStore`, a real in-memory core: the effect, and each failure.
 
-Conversation mode offers `add_words` only; don't add a new tool there unless
-asked.
+Rules:
 
-## If the tool needs more than the word list
+- A domain failure is a returned result the model can read, never an error.
+- Return only what the model needs to answer.
+- Conversation offers `add_words` only. A new tool belongs to the chat alone.
 
-`ToolContext` is deliberately narrow (all items, upsert, delete, new id, now).
-Growing it is a chain the compiler walks you through: the trait, `MemoryTools`,
-the wasm `ToolHost` (the `extern` block and the `typescript_custom_section`
-interface in `crates/sapling-wasm/src/lib.rs`), then `pnpm check` fails at
-`toolHost` in `src/lib/llm/core.ts` and `ToolContext` there, and
-`src/lib/assistant/context.ts` wires the new method to a repository.
+A tool reads and writes through the `Store` handle, by `Backend` method name. If no method fits, add one to the core (`core.md`); nothing else needs wiring.
 
-## Contracts
-
-- **Never touch the store directly.** Every read and write goes through
-  `ToolContext`, whose browser implementation is the repositories — that is what
-  makes every change an event and syncs it.
-- Anything creating vocabulary goes through `add_words`: `fsrsCard: null`, a
-  real `introducedAt`, and the `same_card` dedupe. **`add_words` is the only
-  way words enter the collection.**
-- A domain failure is a **result** (`failure(...)`: `{error}`, `ok: false`) the
-  model reads; only a `StoreError` ends the call.
-- A turn is atomic: tool traffic is never replayed into later turns. Don't
-  design a tool that needs to see its own earlier calls. The chat runs at most
-  `MAX_TOOL_ROUNDS` rounds.
-
-## Mock mode
-
-`chat.rs`'s `mock` plays the model through the real loop: `term = meaning`
-lines call `add_words`, a question about the list calls `list_words`. Extend it
-if the tool should be reachable without a key; otherwise it is online-only.
-
-## Completion criteria
-
-- [ ] Variant, `ALL`, params struct, description file, executor, tests
-- [ ] Every mutation goes through `ToolContext`
-- [ ] `pnpm core:test`, `pnpm core:check`, `pnpm check`, `pnpm test` pass
-- [ ] Exercised once in mock mode, or explicitly noted as online-only
+Gates: `pnpm core:test`, `pnpm core:check`, `pnpm check`, `pnpm test`. Then ask for it in the real chat: mock mode does not show whether the model picks the tool.

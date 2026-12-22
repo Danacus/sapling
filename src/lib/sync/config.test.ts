@@ -1,36 +1,12 @@
-/**
- * Whether this device should sync, and with which phrase.
- *
- * `isSyncEnabled()` is a three-part answer — the build has a backend, the
- * learner turned it on, and a phrase survived being stored — so callers can
- * never get a `true` they cannot act on. Sync fails silently by design, which
- * is exactly why the conditions are pinned here rather than observed later.
- */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { fakeStorage } from '$lib/storage.testing';
 
 const PHRASE = 'ABCDEFGHJKMNPQRSTVWX';
 
-/** A `localStorage` good enough for the module under test. */
-function installStorage(): Storage {
-	const map = new Map<string, string>();
-	const storage = {
-		getItem: (key: string) => map.get(key) ?? null,
-		setItem: (key: string, value: string) => void map.set(key, value),
-		removeItem: (key: string) => void map.delete(key),
-		clear: () => map.clear(),
-		key: (index: number) => [...map.keys()][index] ?? null,
-		get length() {
-			return map.size;
-		}
-	} as Storage;
-	vi.stubGlobal('localStorage', storage);
-	return storage;
-}
-
 /**
- * `url.ts` reads `import.meta.env` once at module load, so the environment has
- * to be stubbed before the import rather than after. Resetting the modules
- * also resets the wasm glue the phrase runs in, so it is instantiated again.
+ * `url.ts` reads the environment once at load, so it is stubbed before the import; the reset
+ * drops the wasm glue too.
  */
 async function loadConfig(syncUrl: string | undefined) {
 	vi.resetModules();
@@ -44,7 +20,7 @@ describe('sync configuration', () => {
 	beforeEach(() => {
 		vi.unstubAllEnvs();
 		vi.unstubAllGlobals();
-		installStorage();
+		vi.stubGlobal('localStorage', fakeStorage());
 	});
 
 	it('is off until the learner turns sync on', async () => {

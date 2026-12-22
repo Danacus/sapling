@@ -1,15 +1,6 @@
 /**
- * A YouTube video's caption tracks: the list, and one track as raw `json3`.
- *
- * One implementation, Rust's (`crates/sapling-captions`, InnerTube as the
- * ANDROID client), lent a transport per host. YouTube's `player` endpoint
- * refuses any `Origin` but none, its own or `null`, so a browser sends the
- * requests through a sandboxed frame (`youtube-relay.ts`) and a Tauri window —
- * whose origin it refuses — asks the host, which makes them natively.
- *
- * **What comes back is a file, not a parse**: the caller hands the `json3` to
- * the core's `importSource`, the door an uploaded `.srt` goes through.
- * `@tauri-apps/api` is imported dynamically and only in Tauri.
+ * A YouTube video's caption tracks, through `crates/sapling-captions`. YouTube refuses the
+ * app's origin, so a browser sends through a sandboxed frame and Tauri asks the host.
  */
 
 import type { CaptionsListing, CaptionTrack } from '$lib/db/generated/index';
@@ -22,17 +13,10 @@ import { isVideoId } from './youtube-url';
 
 export type { CaptionsListing, CaptionTrack };
 
-/** Whether this host can fetch captions: anywhere with a DOM to relay from. */
-export function captionsAvailable(): boolean {
-	return typeof document !== 'undefined';
-}
-
-/** Every caption track a video has, manual ones first. Rejects for the learner. */
 export function listCaptions(videoId: string): Promise<CaptionsListing> {
 	return call('listCaptions', { videoId }, 'captions_list');
 }
 
-/** One track of one video, as raw `json3` text for `importSource`. */
 export function fetchCaptions(videoId: string, track: CaptionTrack): Promise<string> {
 	const { lang, name, auto } = track;
 	return call('fetchCaptions', { videoId, track: { lang, name, auto } }, 'captions_fetch');
@@ -46,9 +30,8 @@ async function call<M extends keyof Captions>(
 	if (!isVideoId(args.videoId)) throw new Error('That is not a YouTube video id.');
 	try {
 		if (inTauri()) {
-			// Awaited on its own statement: a `.then` on a dynamic `import()` runs
-			// inside Vite's preload helper, which would report a rejection from the
-			// call as a chunk that failed to load.
+			// On its own statement: Vite would report a rejection inside the import's `.then` as a
+			// chunk that failed to load.
 			const { invoke } = await import('@tauri-apps/api/core');
 			return await invoke<Awaited<ReturnType<Captions[M]>>>(command, args);
 		}

@@ -1,152 +1,84 @@
+<!-- A bench for `$lib/tts`: any text, in any language, through the engine Settings chose. -->
 <script lang="ts">
-	/**
-	 * Speech test bench: a tiny standalone page to poke at `$lib/tts` with
-	 * arbitrary text and languages without going through a real lesson. Single
-	 * user, no persistence beyond what the TTS module itself already persists
-	 * (engine + Mandarin voice prefs) — this page is a scratch surface, not a
-	 * feature.
-	 */
-	import { browser } from '$app/environment';
-
 	import { getProfile } from '$lib/db';
+	import { languageOption, targetTagOf } from '$lib/text';
 	import {
-		isMandarin,
 		getTtsEngine,
 		getTtsVoice,
-		sherpaSupports,
+		isMandarin,
 		MANDARIN_SPEAKERS,
-		onVoiceProgress,
+		preloadVoice,
 		setTtsVoice,
+		sherpaSupports,
 		speak,
 		stopSpeaking,
-		ttsAvailable,
-		type TtsEngine,
-		type TtsVoice
+		ttsAvailable
 	} from '$lib/tts';
-	import { languageOption, targetTagOf } from '$lib/text';
-	import type { Profile } from '$lib/types';
-	import BackLink from '$lib/ui/BackLink.svelte';
+	import { errorMessage } from '$lib/errors';
+	import Chips from '$lib/ui/Chips.svelte';
 	import LanguagePicker from '$lib/ui/LanguagePicker.svelte';
+	import PageHeader from '$lib/ui/PageHeader.svelte';
+	import SectionCard from '$lib/ui/SectionCard.svelte';
 
 	const CHINESE_SAMPLE = '你好，我想买三个苹果。';
 	const ENGLISH_SAMPLE = "Hello, I'd like three apples, please.";
 
-	type Status = 'idle' | 'loading' | 'working' | 'done' | 'error';
-
-	let loading = $state(true);
-	let profile = $state<Profile | undefined>(undefined);
-
 	let text = $state(ENGLISH_SAMPLE);
-	/** A BCP-47 tag; `undefined` speaks untagged. */
-	let language = $state<string | undefined>();
-
-	// Mirrors Settings — same storage keys, so a change here shows up there too.
-	let ttsEngine = $state<TtsEngine>('kokoro');
-	let ttsVoice = $state<TtsVoice>('auto');
-
-	let status = $state<Status>('idle');
-	/** 0-100 while Kokoro's model is downloading, else `null`. */
-	let loadingPercent = $state<number | null>(null);
-	let elapsedSeconds = $state<number | null>(null);
-	let errorMessage = $state('');
-	let speaking = $state(false);
-	/** Distinguishes a manual Stop from natural completion once the awaited call returns. */
-	let stoppedManually = false;
+	/** `undefined` speaks untagged. */
+	let language = $state<string>();
+	let tags = $state(['zh-CN', 'en']);
+	let voice = $state(getTtsVoice());
+	const engine = getTtsEngine();
 
 	$effect(() => {
-		if (!browser) return;
-		let cancelled = false;
-
-		getProfile()
-			.then((loadedProfile) => {
-				if (cancelled) return;
-				profile = loadedProfile;
-				language = targetTagOf(loadedProfile);
+		getProfile().then(
+			(profile) => {
+				language = targetTagOf(profile);
 				if (isMandarin(language)) text = CHINESE_SAMPLE;
-				ttsEngine = getTtsEngine();
-				ttsVoice = getTtsVoice();
-				loading = false;
-			})
-			.catch(() => {
-				if (cancelled) return;
-				loading = false;
-			});
-
-		return () => {
-			cancelled = true;
-		};
+				if (language && !tags.includes(language)) tags = [...tags, language];
+			},
+			() => {}
+		);
 	});
 
-	/** Mandarin, English, plus the profile's own target language if it's a third thing. */
-	const chips = $derived.by(() => {
-		const list = ['zh-CN', 'en'];
-		const target = targetTagOf(profile);
-		if (target && !list.includes(target)) list.push(target);
-		return list;
-	});
+	const engineLabel = $derived(
+		engine === 'off'
+			? 'Off'
+			: engine === 'kokoro' && sherpaSupports(language)
+				? 'Sherpa neural voice'
+				: 'Browser built-in'
+	);
 
-	// Mandarin voice only ever applies to Mandarin (see kokoroSpeakerFor) — no
-	// point showing the picker for a language it can't affect.
-	const showVoicePicker = $derived(ttsEngine === 'kokoro' && isMandarin(language));
+	let speaking = $state(false);
+	let stopped = false;
+	let status = $state('Idle.');
 
-	const engineLabel = $derived.by(() => {
-		if (ttsEngine === 'off') return 'Off';
-		if (ttsEngine === 'kokoro' && sherpaSupports(language)) return 'Sherpa neural voice';
-		return 'Browser built-in';
-	});
-
-	const available = $derived(ttsAvailable(language));
-
-	function chooseVoice(voice: TtsVoice) {
-		ttsVoice = voice;
-		setTtsVoice(voice);
+	/** For its progress line; `speak` falls back to the browser voice if this fails. */
+	async function loadVoice() {
+		await preloadVoice(language, ({ loaded, total }) => {
+			status = `Loading voice model: ${Math.round((loaded / (total || 1)) * 100)}%`;
+		}).catch(() => {});
 	}
 
-	function pickLanguage(chip: string | undefined) {
-		language = chip;
-	}
-
-	async function handleSpeak() {
-		const phrase = text.trim();
-		if (!phrase || speaking) return;
-
+	async function say() {
 		speaking = true;
-		stoppedManually = false;
-		status = 'working';
-		loadingPercent = null;
-		elapsedSeconds = null;
-		errorMessage = '';
-
+		stopped = false;
 		const start = performance.now();
-		// Fires only while Kokoro's model is actually downloading; a warm engine
-		// (or a call that never touches Kokoro) never triggers this, and the
-		// status line just stays on "Synthesizing…" until the promise settles.
-		const unsubscribe = onVoiceProgress((progress) => {
-			status = 'loading';
-			loadingPercent = Math.round(progress.progress);
-		});
-
 		try {
-			await speak(phrase, language);
-			if (stoppedManually) {
-				status = 'idle';
-			} else {
-				elapsedSeconds = Math.round((performance.now() - start) / 100) / 10;
-				status = 'done';
-			}
+			if (engine === 'kokoro' && sherpaSupports(language)) await loadVoice();
+			status = 'Synthesizing…';
+			await speak(text.trim(), language);
+			const seconds = ((performance.now() - start) / 1000).toFixed(1);
+			status = stopped ? 'Stopped.' : `Done in ${seconds}s.`;
 		} catch (cause) {
-			// speak() resolves quietly on every failure path it knows about; this
-			// is belt-and-braces for anything unforeseen.
-			errorMessage = cause instanceof Error ? cause.message : 'Something went wrong.';
-			status = 'error';
+			status = errorMessage(cause, 'Something went wrong.');
 		} finally {
-			unsubscribe();
 			speaking = false;
 		}
 	}
 
-	function handleStop() {
-		stoppedManually = true;
+	function stop() {
+		stopped = true;
 		stopSpeaking();
 	}
 </script>
@@ -155,62 +87,42 @@
 	<title>Speech test bench</title>
 </svelte:head>
 
-<main class="shell">
-	<section class="card">
-		<div class="back-row">
-			<BackLink href="/settings" label="Back to settings" />
-		</div>
-		<h1>Speech test bench</h1>
-		<hr class="stitch" />
+<main class="shell shell-page">
+	<PageHeader
+		title="Speech test bench"
+		eyebrow="Settings"
+		back={{ href: '/settings', label: 'Back to settings' }}
+	/>
 
-		{#if loading}
-			<p class="hint">Loading your profile…</p>
-		{/if}
+	<SectionCard title="Say something" icon="speaker">
+		<div class="field">
+			<label class="label" for="tts-text">Text</label>
+			<textarea class="input" id="tts-text" rows="4" bind:value={text}></textarea>
+		</div>
 
 		<div class="field">
-			<span class="label" id="tts-text-label">Text</span>
-			<textarea
-				class="input"
-				id="tts-text"
-				aria-labelledby="tts-text-label"
-				rows="4"
-				bind:value={text}></textarea>
-		</div>
-
-		<div>
 			<LanguagePicker label="Language" bind:value={language} placeholder="e.g. Spanish" />
-			<div class="chip-row">
-				{#each chips as chip (chip)}
-					<button
-						type="button"
-						class="chip"
-						class:selected={chip === language}
-						onclick={() => pickLanguage(chip)}
-					>
-						{languageOption(chip)?.name ?? chip}
-					</button>
-				{/each}
-			</div>
+			<Chips
+				label="Common languages"
+				options={tags.map((tag) => ({ value: tag, label: languageOption(tag)?.name ?? tag }))}
+				value={language}
+				onchange={(tag) => (language = tag)}
+			/>
 			<p class="hint">
-				Will use: {engineLabel}{available ? '' : ' — not available right now'}
+				Will use: {engineLabel}{ttsAvailable(language) ? '' : ', not available right now'}
 			</p>
 		</div>
 
-		{#if showVoicePicker}
+		{#if engine === 'kokoro' && isMandarin(language)}
 			<div class="field">
-				<span class="label" id="tts-voice-label">Mandarin voice</span>
-				<select
-					class="input"
-					aria-labelledby="tts-voice-label"
-					value={ttsVoice}
-					onchange={(event) => chooseVoice(event.currentTarget.value as TtsVoice)}
-				>
+				<label class="label" for="tts-voice">Mandarin voice</label>
+				<select class="input" id="tts-voice" bind:value={voice} onchange={() => setTtsVoice(voice)}>
 					<option value="auto">Default (zf_001, female)</option>
 					{#each MANDARIN_SPEAKERS as speaker (speaker.name)}
 						<option value={speaker.name}>{speaker.label}</option>
 					{/each}
 				</select>
-				<p class="hint">Same preference as Settings — changing it here persists app-wide.</p>
+				<p class="hint">The same choice as in Settings.</p>
 			</div>
 		{/if}
 
@@ -218,140 +130,19 @@
 			<button
 				type="button"
 				class="btn btn-primary"
-				onclick={() => void handleSpeak()}
+				onclick={say}
 				disabled={speaking || !text.trim()}
 			>
 				{speaking ? 'Working…' : 'Speak'}
 			</button>
-			<button type="button" class="btn btn-ghost" onclick={handleStop} disabled={!speaking}>
-				Stop
-			</button>
+			<button type="button" class="btn btn-ghost" onclick={stop} disabled={!speaking}>Stop</button>
 		</div>
-
-		<p class="status-line" role="status">
-			{#if status === 'idle'}
-				Idle.
-			{:else if status === 'loading'}
-				Loading voice model{loadingPercent !== null ? ` — ${loadingPercent}%` : '…'}
-			{:else if status === 'working'}
-				Synthesizing…
-			{:else if status === 'done'}
-				Done{elapsedSeconds !== null ? ` — ${elapsedSeconds}s` : ''}
-			{:else if status === 'error'}
-				{errorMessage || 'Something went wrong.'}
-			{/if}
-		</p>
-	</section>
+		<p class="hint" role="status">{status}</p>
+	</SectionCard>
 </main>
 
 <style>
-	/* Width and side padding come from the global `.shell`; this is a debug page
-	   holding one card, so the default prose measure is already the right cap
-	   and there is nothing here that a wider viewport would improve. */
-	.shell {
-		display: grid;
-		place-items: center;
-		min-height: 100dvh;
-		padding-block: 2rem;
-	}
-
-	.card {
-		text-align: left;
-	}
-
-	/* The bench used to say "‹ Back to Settings" in words. It wears the app's
-	   own square control now, like every other secondary screen — the label it
-	   used to show is the link's accessible name. */
-	.back-row {
-		margin-bottom: 0.6rem;
-	}
-
-	h1 {
-		margin: 0;
-		font-size: 1.35rem;
-	}
-
-	h1 + .stitch {
-		margin: 0.8rem 0 1.25rem;
-	}
-
-	textarea.input {
+	textarea {
 		resize: vertical;
-		min-height: 5rem;
-	}
-
-	/* Native select, our marker — two gradient halves, so the caret follows the
-	   ink colour in either theme. */
-	select.input {
-		appearance: none;
-		padding-right: 2.2rem;
-		background-image:
-			linear-gradient(45deg, transparent 50%, var(--text-muted) 50%),
-			linear-gradient(135deg, var(--text-muted) 50%, transparent 50%);
-		background-position:
-			right 1.15rem center,
-			right 0.85rem center;
-		background-size: 0.32rem 0.32rem;
-		background-repeat: no-repeat;
-	}
-
-	.chip-row {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.5rem;
-		margin-top: 0.6rem;
-	}
-
-	.chip {
-		padding: 0.35rem 0.8rem;
-		border: 1px solid var(--border-strong);
-		border-radius: 999px;
-		background: var(--surface);
-		color: var(--text-muted);
-		font: inherit;
-		font-size: 0.83rem;
-		font-weight: 500;
-		cursor: pointer;
-		transition:
-			border-color 0.15s ease,
-			background 0.15s ease,
-			color 0.15s ease;
-	}
-
-	.chip:hover {
-		border-color: var(--text-muted);
-		background: var(--surface-alt);
-		color: var(--text);
-	}
-
-	.chip.selected {
-		border-color: var(--primary);
-		background: var(--primary-soft);
-		color: var(--text);
-		font-weight: 700;
-	}
-
-	.chip:focus-visible {
-		outline: none;
-		box-shadow: var(--ring);
-	}
-
-	.actions-row {
-		display: flex;
-		align-items: center;
-		flex-wrap: wrap;
-		gap: 0.75rem;
-		margin-top: 1.25rem;
-	}
-
-	/* The read-out, ruled off like a meter reading at the foot of the sheet. */
-	.status-line {
-		margin: 1rem 0 0;
-		padding-top: 0.8rem;
-		border-top: 1px solid var(--border);
-		font-size: 0.9rem;
-		font-weight: 700;
-		font-variant-numeric: tabular-nums;
-		color: var(--text-muted);
 	}
 </style>

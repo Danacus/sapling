@@ -2,15 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type { CardMemory, CardState, KnowledgeItem } from '$lib/types';
 import { card } from '$lib/srs/memory.testing';
 import {
-	STATE_LABELS,
+	filterWords,
 	formatDays,
+	formatDue,
 	formatRelative,
-	queryWords,
 	toWordRow,
-	type WordQuery
+	WORD_FILTERS,
+	type WordQuery,
+	type WordTemplate
 } from './view';
 
-/** Fixed instant: 2026-01-01T00:00:00.000Z. Every test computes off this. */
 const NOW = Date.UTC(2026, 0, 1, 0, 0, 0);
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -34,6 +35,17 @@ function item(
 		...overrides
 	};
 }
+
+const queryWords = (
+	items: KnowledgeItem[],
+	query: WordQuery,
+	now: number,
+	template?: WordTemplate
+) =>
+	filterWords(
+		items.map((item) => toWordRow(item, now, template)),
+		query
+	);
 
 const baseQuery: WordQuery = { search: '', sort: 'alpha', dir: 'asc', filter: 'all' };
 
@@ -61,7 +73,7 @@ describe('toWordRow', () => {
 	});
 });
 
-describe('queryWords: filter', () => {
+describe('filterWords: filter', () => {
 	function stateItem(id: string, state: CardState, due: number, leech = false): KnowledgeItem {
 		return item({ id, term: id }, { state, due, leech });
 	}
@@ -94,7 +106,7 @@ describe('queryWords: filter', () => {
 	});
 });
 
-describe('queryWords: search', () => {
+describe('filterWords: search', () => {
 	const items = [
 		item({ id: 'a', term: 'Katze', meaning: 'cat', romanization: undefined }),
 		item({ id: 'b', term: '猫', meaning: 'cat (jp)', romanization: 'neko' }),
@@ -117,7 +129,7 @@ describe('queryWords: search', () => {
 	});
 });
 
-describe('queryWords: sort', () => {
+describe('filterWords: sort', () => {
 	it('sorts by strength, flipping with dir', () => {
 		const items = [
 			item({ id: 'weak', term: 'weak' }),
@@ -171,12 +183,27 @@ describe('queryWords: sort', () => {
 	});
 });
 
-describe('STATE_LABELS', () => {
-	it('names all four states', () => {
-		expect(STATE_LABELS.new).toBe('New');
-		expect(STATE_LABELS.learning).toBe('Learning');
-		expect(STATE_LABELS.review).toBe('Review');
-		expect(STATE_LABELS.relearning).toBe('Relearning');
+describe('WORD_FILTERS', () => {
+	it('offers every card state by name', () => {
+		expect(WORD_FILTERS.map((filter) => filter.label)).toEqual([
+			'Words',
+			'Due now',
+			'Leeches',
+			'New',
+			'Learning',
+			'Review',
+			'Relearning'
+		]);
+	});
+});
+
+describe('formatDue', () => {
+	it('words a card by where it is in its schedule', () => {
+		expect(formatDue(card({ due: NOW + 3 * DAY }), NOW)).toBe('in 3 d');
+		expect(formatDue(card({ due: NOW - 2 * HOUR }), NOW)).toBe('2 h overdue');
+		expect(formatDue(card({ due: NOW }), NOW)).toBe('due now');
+		expect(formatDue(card({ due: undefined, entered: true }), NOW)).toBe('new');
+		expect(formatDue(card({ due: undefined, entered: false }), NOW)).toBe('—');
 	});
 });
 

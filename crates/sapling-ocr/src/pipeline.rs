@@ -1,7 +1,5 @@
-//! PP-OCR's pre- and post-processing, pure: an RGBA raster in, lines with the x
-//! of every character boundary out, the models run between these steps.
-//! `src/lib/ocr/pipeline.ts` is the same code for the browser; the constants
-//! and output shape must stay identical.
+//! PP-OCR's pre- and post-processing, pure. `src/lib/ocr/pipeline.ts` is the
+//! same code for the browser: the constants and output shape must match.
 
 use serde::Serialize;
 
@@ -107,9 +105,9 @@ pub fn det_input(raster: &Raster, limit: usize) -> DetInput {
     }
 }
 
-/// Text regions in the detector's `[1, 1, h, w]` probability map, back in
-/// raster pixels: 4-connected components over the threshold, each bounding box
-/// grown by DB's unclip distance. Sorted top to bottom, then left to right.
+/// Text regions in the detector's `[1, 1, h, w]` probability map, in raster
+/// pixels: connected components over the threshold, each box grown by DB's
+/// unclip distance, top to bottom then left to right.
 pub fn det_boxes(prob: &[f32], h: usize, w: usize, input: &DetInput, raster: &Raster) -> Vec<Box> {
     let mut seen = vec![false; w * h];
     let mut stack: Vec<usize> = Vec::new();
@@ -163,9 +161,8 @@ pub fn det_boxes(prob: &[f32], h: usize, w: usize, input: &DetInput, raster: &Ra
             h: y1 - y0,
         });
     }
-    // Rows first: two boxes whose vertical centres are within half a line are on
-    // the same row and go left to right. The rule is not transitive, which
-    // `sort_by` may panic on, so this is an insertion sort over it.
+    // Boxes whose centres are within half a line share a row. That is not
+    // transitive, on which `sort_by` may panic, hence an insertion sort.
     let before = |a: &Box, b: &Box| {
         let dy = a.y + a.h / 2.0 - (b.y + b.h / 2.0);
         if dy.abs() < a.h.min(b.h) / 2.0 {
@@ -207,11 +204,10 @@ pub fn rec_input(raster: &Raster, bbox: &Box) -> Tensor {
     }
 }
 
-/// Greedy CTC over `[1, steps, classes]` logits from a crop `input_width`
-/// wide: class 0 is the blank, `1..=dict.len()` the dictionary, the last a
-/// space. Each character's x is the centre of the timesteps that emitted it,
-/// mapped back through the crop; a boundary is the midpoint between two
-/// centres, the line's ends the box's.
+/// Greedy CTC over `[1, steps, classes]` logits: class 0 is the blank,
+/// `1..=dict.len()` the dictionary, the last a space. A character's x is the
+/// centre of the timesteps that emitted it; a boundary is the midpoint between
+/// two.
 pub fn rec_decode(
     logits: &[f32],
     steps: usize,

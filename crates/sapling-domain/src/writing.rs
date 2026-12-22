@@ -1,6 +1,5 @@
 //! What a character-writing fact may name: one Han character, at one of the
-//! ladder's levels. The ladder itself — what a level shows, how an outcome
-//! grades and moves it — is the `write` template's (`cards/write.rs`).
+//! ladder's levels (`cards/write.rs`).
 
 /// Levels run `0..WRITING_LEVELS`: demo, trace, recall with hints, recall.
 pub const WRITING_LEVELS: u8 = 4;

@@ -1,22 +1,9 @@
-/**
- * The framing between the microphone and the host.
- *
- * Everything here is a claim about bytes, and every one of them fails silently
- * in the real thing: a wrong sample rate transcribes the right words at the
- * wrong speed, a wrong byte order transcribes noise, and a gate set wrong puts
- * `嗯。` in the composer of a learner who said nothing. None of it produces an
- * error anywhere, which is exactly why it is worth pinning here rather than
- * noticing on a device.
- */
-
 import { describe, expect, it } from 'vitest';
 
 import { frameUtterance, joinChunks, peakOf, resampleTo16k, toPcm16 } from './pcm';
 
-/** The worklet's quantum size, so the fixtures look like real captures. */
 const QUANTUM = 128;
 
-/** `seconds` of a steady tone at `rate`, in quanta, as the worklet posts them. */
 function capture(seconds: number, rate: number, amplitude = 0.4): Float32Array[] {
 	const total = Math.round(seconds * rate);
 	const chunks: Float32Array[] = [];
@@ -73,9 +60,8 @@ describe('resampleTo16k', () => {
 	});
 
 	it('averages the window rather than picking one of it, so decimation is filtered', () => {
-		// Alternating ±1 at 48 kHz is 24 kHz — three times the 8 kHz that fits in
-		// a 16 kHz capture. Picking every third sample would fold it back in at
-		// full amplitude; averaging pairs of opposites cancels it.
+		// 24 kHz at 48 kHz: picking every third sample would fold it into the capture; averaging
+		// cancels it.
 		const samples = new Float32Array(4_800);
 		for (let i = 0; i < samples.length; i++) samples[i] = i % 2 === 0 ? 1 : -1;
 
@@ -127,7 +113,6 @@ describe('frameUtterance', () => {
 	it('resamples a capture the context opened at the device rate', () => {
 		const pcm = frameUtterance(capture(1, 48_000), 48_000);
 
-		// Still one second, now at the rate the recognizer reads.
 		expect(pcm?.byteLength).toBe(16_000 * 2);
 	});
 

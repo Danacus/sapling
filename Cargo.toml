@@ -18,19 +18,9 @@ members = [
 	"crates/sapling-media",
 	"crates/sapling-desktop",
 ]
-# `pnpm core:test` and `pnpm core:check` are a bare `cargo test` / `cargo clippy
-# --all-targets` at the root, in the *default* shell, so a default member is a
-# crate that builds there.
-#
-# Only `sapling-desktop` and `sapling-media` are left out, and reached with
-# `-p` instead (`pnpm desktop:check` does): they link WebKitGTK and GStreamer,
-# which only the `desktop` devShell provides. `sapling-speech` is in with its default features, `tts` and `asr`:
-# `sherpa-onnx-sys` fetches its prebuilt static library into `target/` at build
-# time, which needs nothing the default shell lacks — and so is `sapling-ocr`,
-# which links that same library's ONNX Runtime. Its `playback` feature
-# (rodio, which wants `alsa-lib`) is not a default, and nothing among the
-# default members turns it on, so feature unification cannot pull ALSA in here;
-# `desktop:check` builds it alongside `sapling-desktop`, which does.
+# What builds in the default shell, which `pnpm core:test` and `core:check` run
+# in. `sapling-desktop` and `sapling-media` link WebKitGTK and GStreamer, and a
+# member that enabled `sapling-speech`'s `playback` would pull in ALSA.
 default-members = [
 	"crates/sapling-srs",
 	"crates/sapling-domain",
@@ -50,7 +40,7 @@ default-members = [
 ]
 resolver = "2"
 
-# The release profile is what the wasm build ships; size is what matters there.
+# Size is what matters in the wasm build.
 [profile.release]
 opt-level = "s"
 lto = true

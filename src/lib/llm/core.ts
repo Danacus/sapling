@@ -1,23 +1,19 @@
 /**
- * The model calls that live in Rust (`crates/sapling-llm`), run on the window
- * thread: the wasm build's `llm` export, with this thread's `fetch` as the
- * transport. Rust owns the prompts, the parsing, the tools and mock mode; this
- * module lends it the endpoint the learner configured, the word list a
- * tool-calling method reads and writes, and records what it spent.
+ * Lends the Rust model calls (`crates/sapling-llm`) their transport, store and endpoint. The
+ * key goes nowhere else.
  */
 
+import { callStore } from '$lib/db/backend';
 import { DEFAULT_MODEL, getApiKey, getBaseUrl, getModel } from '$lib/db/settings';
 import type {
 	Endpoint,
 	ErrorKind,
-	KnowledgeItem,
 	ProgressStep,
 	LlmError as WireError,
 	TokenUsage
 } from '$lib/db/generated/index';
 import type { Llm } from '$lib/db/generated/llm';
 import { llm } from '$lib/db/wasm/sapling_core';
-import type { ToolHost } from '$lib/db/wasm/sapling_core';
 import { loadWindowCore } from '$lib/db/window-core';
 import { isMockMode } from './mock';
 import { recordUsage } from './usage';
@@ -41,34 +37,10 @@ export class LlmError extends Error {
 	}
 }
 
-/**
- * The word list the assistant's tools run against — `$lib/assistant`'s
- * `defaultToolContext` is the store; this layer never imports it.
- */
-export interface ToolContext {
-	getAllItems(): Promise<KnowledgeItem[]>;
-	upsertItems(items: KnowledgeItem[]): Promise<void>;
-	deleteItem(id: string): Promise<void>;
-	newId(): string;
-	now(): number;
-}
-
 export interface CallOptions {
 	signal?: AbortSignal;
-	/** For the calls that report progress (`generateBatch`). */
+	/** For the calls that report progress. */
 	onProgress?: (step: ProgressStep) => void;
-	/** For the calls that run tools (`sendChatMessage`, `sendTurn`, `addWords`). */
-	tools?: ToolContext;
-}
-
-function toolHost(ctx: ToolContext): ToolHost {
-	return {
-		getAllItems: async () => JSON.stringify(await ctx.getAllItems()),
-		upsertItems: (json) => ctx.upsertItems(JSON.parse(json) as KnowledgeItem[]),
-		deleteItem: (id) => ctx.deleteItem(id),
-		newId: () => ctx.newId(),
-		now: () => ctx.now()
-	};
 }
 
 function endpoint(): string | undefined {
@@ -81,15 +53,23 @@ function endpoint(): string | undefined {
 	return JSON.stringify(live);
 }
 
+/** What the core knows an aborted request by, so it can give up instead of retrying. */
+const CANCELLED = 'cancelled';
+
 function poster(signal?: AbortSignal) {
 	return async (url: string, headers: string, body: string): Promise<string> => {
-		const response = await fetch(url, {
-			method: 'POST',
-			headers: JSON.parse(headers) as Record<string, string>,
-			body,
-			signal
-		});
-		return JSON.stringify({ status: response.status, body: await response.text() });
+		if (signal?.aborted) throw new Error(CANCELLED);
+		try {
+			const response = await fetch(url, {
+				method: 'POST',
+				headers: JSON.parse(headers) as Record<string, string>,
+				body,
+				signal
+			});
+			return JSON.stringify({ status: response.status, body: await response.text() });
+		} catch (error) {
+			throw signal?.aborted ? new Error(CANCELLED) : error;
+		}
 	};
 }
 
@@ -122,8 +102,8 @@ export async function callLlm<M extends keyof Llm>(
 			JSON.stringify([args]),
 			endpoint(),
 			poster(opts.signal),
-			progress && ((step: string) => progress(JSON.parse(step) as ProgressStep)),
-			opts.tools && toolHost(opts.tools)
+			callStore,
+			progress && ((step: string) => progress(JSON.parse(step) as ProgressStep))
 		);
 	} catch (error) {
 		opts.signal?.throwIfAborted();

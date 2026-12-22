@@ -1,20 +1,9 @@
-/**
- * The dictation install's bar.
- *
- * `model-download.ts` owns the arithmetic and `tts-model.test.ts` puts it
- * through both a one-pass and a two-pass host. What is this kind's own is the
- * number it hands over: there is no browser recognizer, so this install is
- * always the native one and always crosses the model twice. A def that passed 1
- * would draw a bar reaching 100% halfway through the download and then sitting
- * there through the unpack — which is exactly the bug the voice already had.
- */
-
 import { describe, expect, it, vi } from 'vitest';
-import type { AsrProgress } from '$lib/asr';
+import type { DownloadProgress } from '$lib/host-progress';
 import type { TaskProgress } from '../types';
 
 const asr = {
-	preloadDictationModel: vi.fn(async (_onProgress?: (progress: AsrProgress) => void) => {})
+	preloadDictationModel: vi.fn(async (_onProgress?: (progress: DownloadProgress) => void) => {})
 };
 
 vi.mock('$lib/asr', () => asr);
@@ -23,13 +12,12 @@ vi.mock('$lib/asr', () => asr);
 const ARCHIVE = 163_002_883;
 const MODEL = 'sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17';
 
-/** Runs the task against a scripted progress stream; returns every bar it drew. */
 async function bars(
 	ticks: [file: string, loaded: number, total: number][]
 ): Promise<TaskProgress[]> {
 	asr.preloadDictationModel.mockImplementation(async (onProgress) => {
 		for (const [file, loaded, total] of ticks) {
-			onProgress?.({ file, loaded, total, progress: total > 0 ? (loaded / total) * 100 : 0 });
+			onProgress?.({ file, loaded, total });
 		}
 	});
 
@@ -54,9 +42,6 @@ describe('asr-model progress', () => {
 			[`${MODEL} (unpacking)`, ARCHIVE, ARCHIVE]
 		]);
 
-		// Downloading fills the first half, unpacking the second: the unpack's
-		// opening tick holds the bar where the download left it instead of
-		// halving it.
 		expect(drawn.map((bar) => bar.done)).toEqual([0, 40.8, 81.5, 81.5, 122.3, 163]);
 		// The megabytes named are the model's own — the same number Settings
 		// offers to download, not twice it.

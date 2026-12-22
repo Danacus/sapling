@@ -1,9 +1,6 @@
 <!--
-  One character to write, drawn by hanzi-writer at a ladder level (`levels.ts`).
-  It emits the outcome — mistakes, and whether a hint or the answer was shown —
-  and writes nothing; the page files it. Stroke data comes from hanzi-writer's
-  own CDN loader, so offline a character may not load: `onunavailable` says so
-  and nothing is emitted for it.
+	One character to write, drawn by hanzi-writer. Its stroke data comes from a CDN, so offline it
+	may not load, and `onunavailable` says so.
 -->
 <script lang="ts">
 	import HanziWriter from 'hanzi-writer';

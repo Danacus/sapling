@@ -1,13 +1,3 @@
-<!--
-  The bank of words a challenge offers to be tapped: a quiet label, the stitched
-  hairline that closes every list on the paper, and the wrapping row itself.
-
-  Cloze and word-order both draw one, and both carried their own byte-identical
-  copy of the label and spacing — the exact drift `TapRow`/`TapOption` were
-  extracted to stop, one level up. The bank is a skin, so it lives here rather
-  than in two scoped style blocks that only look the same until someone edits
-  one of them.
--->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
@@ -19,9 +9,7 @@
 		label = ''
 	}: {
 		children: Snippet;
-		/** The heading over the bank. */
 		title?: string;
-		/** The row's accessible name — "Available words". */
 		label?: string;
 	} = $props();
 </script>
@@ -39,8 +27,6 @@
 		margin-bottom: 1.5rem;
 	}
 
-	/* The bank is a list of material, so it opens like every other list on the
-	   paper: a quiet label closed with the stitched hairline. */
 	.bank-label {
 		margin: 0;
 		font-size: 0.7rem;

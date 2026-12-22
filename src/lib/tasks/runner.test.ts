@@ -1,9 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LlmError } from '$lib/llm';
-import { MAX_KEPT_TASKS, createRunner, rootOf } from './runner';
+import { MAX_KEPT_TASKS, createRunner } from './runner';
 import type { TaskContext, TaskKindDef } from './types';
 
-/** A job the test finishes by hand. */
 interface Gate<R = string> {
 	resolve: (value: R) => void;
 	reject: (cause: unknown) => void;
@@ -37,7 +36,6 @@ function ids() {
 	return () => `t${++n}`;
 }
 
-/** Lets the runner's promise callbacks run. */
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 describe('createRunner: lifecycle', () => {
@@ -46,22 +44,22 @@ describe('createRunner: lifecycle', () => {
 		const slow = gated(false);
 		const runner = createRunner({ slow: slow.def }, { now: c.now, newId: ids() });
 
-		const started = runner.start('slow', 'a');
+		const onDone = vi.fn();
+		runner.start('slow', 'a', onDone);
 		const [running] = runner.list();
 		expect(running).toMatchObject({
 			id: 't1',
 			kind: 'slow',
 			title: 'job a',
 			status: 'running',
-			queuedAt: 1000,
 			startedAt: 1000,
-			retryable: true,
 			cancellable: true
 		});
 
 		c.tick(500);
 		slow.gates[0].resolve('ok');
-		await expect(started.done).resolves.toEqual({ status: 'done', result: 'ok' });
+		await flush();
+		expect(onDone).toHaveBeenCalledExactlyOnceWith('ok');
 		expect(runner.list()[0]).toMatchObject({ status: 'done', finishedAt: 1500, summary: 'got ok' });
 	});
 
@@ -107,21 +105,17 @@ describe('createRunner: lifecycle', () => {
 		const slow = gated(false);
 		const runner = createRunner({ slow: slow.def }, { newId: ids() });
 
-		const a = runner.start('slow', 'a');
+		for (const job of ['a', 'b', 'c']) runner.start('slow', job);
 		slow.gates[0].reject(new LlmError('rate-limit', 'Too many requests. Try again in a minute.'));
-		await expect(a.done).resolves.toEqual({
-			status: 'failed',
-			error: 'Too many requests. Try again in a minute.'
-		});
-
-		const b = runner.start('slow', 'b');
 		slow.gates[1].reject(new Error('boom'));
-		await expect(b.done).resolves.toEqual({ status: 'failed', error: 'boom' });
-
-		const c = runner.start('slow', 'c');
 		slow.gates[2].reject('not an error');
-		await expect(c.done).resolves.toEqual({ status: 'failed', error: 'Something went wrong.' });
-		expect(runner.list().map((task) => task.status)).toEqual(['failed', 'failed', 'failed']);
+		await flush();
+
+		expect(runner.list().map(({ status, error }) => [status, error])).toEqual([
+			['failed', 'Too many requests. Try again in a minute.'],
+			['failed', 'boom'],
+			['failed', 'Something went wrong.']
+		]);
 	});
 
 	it('treats a run that throws synchronously as a failure', async () => {
@@ -138,20 +132,20 @@ describe('createRunner: lifecycle', () => {
 			},
 			{ newId: ids() }
 		);
-		await expect(runner.start('bad', undefined).done).resolves.toEqual({
-			status: 'failed',
-			error: 'sync'
-		});
+		runner.start('bad', undefined);
+		await flush();
+		expect(runner.list()[0]).toMatchObject({ status: 'failed', error: 'sync' });
 	});
 
 	it('maps an AbortError thrown by the job to cancelled', async () => {
 		const slow = gated(false);
 		const runner = createRunner({ slow: slow.def }, { newId: ids() });
-		const a = runner.start('slow', 'a');
+		runner.start('slow', 'a');
 		const abort = new Error('aborted');
 		abort.name = 'AbortError';
 		slow.gates[0].reject(abort);
-		await expect(a.done).resolves.toEqual({ status: 'cancelled' });
+		await flush();
+		expect(runner.list()[0].status).toBe('cancelled');
 	});
 });
 
@@ -160,7 +154,8 @@ describe('createRunner: cancel', () => {
 		const c = clock();
 		const slow = gated(false);
 		const runner = createRunner({ slow: slow.def }, { now: c.now, newId: ids() });
-		const a = runner.start('slow', 'a');
+		const onDone = vi.fn();
+		runner.start('slow', 'a', onDone);
 		slow.gates[0].ctx.step('one', 'First');
 
 		c.tick(30);
@@ -168,27 +163,26 @@ describe('createRunner: cancel', () => {
 		expect(slow.gates[0].ctx.signal.aborted).toBe(true);
 		expect(runner.list()[0]).toMatchObject({ status: 'cancelled', finishedAt: 1030 });
 		expect(runner.list()[0].steps[0].endedAt).toBe(1030);
-		await expect(a.done).resolves.toEqual({ status: 'cancelled' });
 
 		// The job resolves anyway, later: nothing changes.
 		slow.gates[0].resolve('late');
 		await flush();
 		expect(runner.list()[0].status).toBe('cancelled');
 		expect(runner.list()[0].summary).toBeUndefined();
+		expect(onDone).not.toHaveBeenCalled();
 	});
 
 	it('cancels a queued task without ever running it', async () => {
 		const slow = gated(true);
 		const runner = createRunner({ slow: slow.def }, { newId: ids() });
 		runner.start('slow', 'a');
-		const b = runner.start('slow', 'b');
+		runner.start('slow', 'b');
 		expect(runner.list()[1].status).toBe('queued');
 
 		runner.cancel('t2');
-		await expect(b.done).resolves.toEqual({ status: 'cancelled' });
+		expect(runner.list()[1].status).toBe('cancelled');
 		expect(slow.gates).toHaveLength(1);
 
-		// And the running one is untouched.
 		slow.gates[0].resolve('ok');
 		await flush();
 		expect(runner.list().map((task) => task.status)).toEqual(['done', 'cancelled']);
@@ -242,84 +236,56 @@ describe('createRunner: serial kinds', () => {
 });
 
 describe('createRunner: retry, dismiss, cap, subscribe', () => {
-	it('retries a failed task as a new task with the same input', async () => {
+	it('retries a failed task as the same task, and hands its result to who started it', async () => {
 		const slow = gated(false);
 		const runner = createRunner({ slow: slow.def }, { newId: ids() });
-		runner.start('slow', 'a');
+		const onDone = vi.fn();
+		runner.start('slow', 'a', onDone);
+		slow.gates[0].ctx.step('one', 'First');
 		slow.gates[0].reject(new Error('boom'));
 		await flush();
+		expect(onDone).not.toHaveBeenCalled();
 
-		const again = runner.retry('t1');
-		expect(again?.id).toBe('t2');
+		runner.retry('t1');
+		expect(runner.list()).toHaveLength(1);
+		expect(runner.list()[0]).toMatchObject({ id: 't1', status: 'running', steps: [] });
+		expect(runner.list()[0].error).toBeUndefined();
 		expect(slow.gates[1].input).toBe('a');
-		expect(runner.list().map((task) => task.status)).toEqual(['failed', 'running']);
-	});
 
-	it('stamps a retry with the task it came from', async () => {
-		const slow = gated(false);
-		const runner = createRunner({ slow: slow.def }, { newId: ids() });
-		runner.start('slow', 'a');
-		slow.gates[0].reject(new Error('boom'));
-		await flush();
-
-		runner.retry('t1');
-		expect(runner.list()[0].retryOf).toBeUndefined();
-		expect(runner.list()[1].retryOf).toBe('t1');
-	});
-
-	it('chains a retry of a retry onto its immediate predecessor', async () => {
-		const slow = gated(false);
-		const runner = createRunner({ slow: slow.def }, { newId: ids() });
-		runner.start('slow', 'a');
-		slow.gates[0].reject(new Error('boom'));
-		await flush();
-		runner.retry('t1');
-		slow.gates[1].reject(new Error('boom again'));
-		await flush();
-		runner.retry('t2');
-
-		expect(runner.list().map((task) => task.retryOf)).toEqual([undefined, 't1', 't2']);
-	});
-
-	it('hands the outcome of a retry to whoever holds its id', async () => {
-		const slow = gated(false);
-		const runner = createRunner({ slow: slow.def }, { newId: ids() });
-		runner.start('slow', 'a');
-		slow.gates[0].reject(new Error('boom'));
-		await flush();
-
-		// The tray discards what `retry` returns, so this is the only way back to
-		// the value — and the page that started 't1' has only ever held that id.
-		const again = runner.retry('t1');
 		slow.gates[1].resolve('ok');
 		await flush();
-		await expect(runner.outcomeOf('slow', again?.id as string)).resolves.toEqual({
-			status: 'done',
-			result: 'ok'
-		});
-
-		expect(runner.outcomeOf('slow', 'nope')).toBeUndefined();
-		runner.dismiss('t2');
-		expect(runner.outcomeOf('slow', 't2')).toBeUndefined();
+		expect(onDone).toHaveBeenCalledExactlyOnceWith('ok');
 	});
 
-	it('refuses to retry a running, done, unknown or non-retryable task', async () => {
+	it('ignores the cancelled run a retry replaced', async () => {
 		const slow = gated(false);
-		const fixed = gated(false, { retryable: false });
-		const runner = createRunner({ slow: slow.def, fixed: fixed.def }, { newId: ids() });
+		const runner = createRunner({ slow: slow.def }, { newId: ids() });
+		const onDone = vi.fn();
+		runner.start('slow', 'a', onDone);
+		runner.cancel('t1');
+		runner.retry('t1');
 
+		slow.gates[0].ctx.progress(9, 9);
+		slow.gates[0].resolve('stale');
+		await flush();
+		expect(runner.list()[0].status).toBe('running');
+		expect(runner.list()[0].progress).toBeUndefined();
+
+		slow.gates[1].resolve('fresh');
+		await flush();
+		expect(onDone).toHaveBeenCalledExactlyOnceWith('fresh');
+	});
+
+	it('does not retry a running, done or unknown task', async () => {
+		const slow = gated(false);
+		const runner = createRunner({ slow: slow.def }, { newId: ids() });
 		runner.start('slow', 'a');
-		expect(runner.retry('t1')).toBeUndefined();
+		runner.retry('t1');
 		slow.gates[0].resolve('ok');
 		await flush();
-		expect(runner.retry('t1')).toBeUndefined();
-		expect(runner.retry('nope')).toBeUndefined();
-
-		runner.start('fixed', 'b');
-		fixed.gates[0].reject(new Error('boom'));
-		await flush();
-		expect(runner.list()[1].retryable).toBe(false);
-		expect(runner.retry('t2')).toBeUndefined();
+		runner.retry('t1');
+		runner.retry('nope');
+		expect(slow.gates).toHaveLength(1);
 	});
 
 	it('dismisses only settled tasks', async () => {
@@ -370,58 +336,5 @@ describe('createRunner: retry, dismiss, cap, subscribe', () => {
 		const runner = createRunner({ stuck: stuck.def }, { newId: ids() });
 		runner.start('stuck', 'a');
 		expect(runner.list()[0].cancellable).toBe(false);
-	});
-});
-
-describe('rootOf', () => {
-	/** A runner whose 't1' has been retried twice, and one unrelated task beside it. */
-	async function chained() {
-		const slow = gated(false);
-		const runner = createRunner({ slow: slow.def }, { newId: ids() });
-		runner.start('slow', 'a');
-		slow.gates[0].reject(new Error('boom'));
-		await flush();
-		runner.retry('t1');
-		slow.gates[1].reject(new Error('boom'));
-		await flush();
-		runner.retry('t2');
-		runner.start('slow', 'someone else');
-		return runner;
-	}
-
-	it('follows a two-step chain back to the id the page started', async () => {
-		const runner = await chained();
-		expect(rootOf(runner.list(), 't3')).toBe('t1');
-		expect(rootOf(runner.list(), 't2')).toBe('t1');
-	});
-
-	it('is its own id for a task nobody retried, and for one nobody has heard of', async () => {
-		const runner = await chained();
-		expect(rootOf(runner.list(), 't1')).toBe('t1');
-		expect(rootOf(runner.list(), 't4')).toBe('t4');
-		expect(rootOf(runner.list(), 'nope')).toBe('nope');
-	});
-
-	it('still answers the page after the failed original was dismissed', async () => {
-		const runner = await chained();
-		// The first thing a learner does with a failure they have retried.
-		runner.dismiss('t1');
-		expect(runner.list().map((task) => task.id)).toEqual(['t2', 't3', 't4']);
-
-		// 't2' still names 't1', so the id the page has been holding all along is
-		// still the answer — a dismissed record loses its row, not its name.
-		expect(rootOf(runner.list(), 't3')).toBe('t1');
-		expect(rootOf(runner.list(), 't2')).toBe('t1');
-	});
-
-	it('stops at the last id it can still read, which is where the walk ends', async () => {
-		const runner = await chained();
-		// Dismissing the *middle* of a chain is the one thing that shortens it:
-		// the link from 't2' to 't1' went with the record. A page therefore
-		// adopts each descendant's id as it appears rather than re-deriving the
-		// root from scratch — see `/read`'s effect.
-		runner.dismiss('t1');
-		runner.dismiss('t2');
-		expect(rootOf(runner.list(), 't3')).toBe('t2');
 	});
 });

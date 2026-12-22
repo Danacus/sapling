@@ -1,6 +1,4 @@
-//! `record_study` and `study_sessions`: study time per mode and local hour,
-//! folded from the base tables — spans, conversation turns, answers and words
-//! added.
+//! Study time per mode and local hour, folded from the base tables.
 
 use std::cell::Cell;
 

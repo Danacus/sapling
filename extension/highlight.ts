@@ -58,7 +58,7 @@ function hasLetter(text: string): boolean {
 }
 
 /** Each word token with where it sits; punctuation and whitespace are skipped. */
-export function wordSpans(tokens: readonly RomanizedToken[]): Span[] {
+function wordSpans(tokens: readonly RomanizedToken[]): Span[] {
 	const spans: Span[] = [];
 	let at = 0;
 	for (const token of tokens) {
@@ -69,7 +69,7 @@ export function wordSpans(tokens: readonly RomanizedToken[]): Span[] {
 	return spans;
 }
 
-export interface MarkedSpan extends Span {
+interface MarkedSpan extends Span {
 	mark: Mark;
 }
 
@@ -82,7 +82,6 @@ export function marksOf(tokens: readonly RomanizedToken[], index: TermIndex): Ma
 	});
 }
 
-/** The word holding the character at `index`. */
 export function spanAt(tokens: readonly RomanizedToken[], index: number): Span | undefined {
 	return wordSpans(tokens).find((span) => index >= span.start && index < span.end);
 }

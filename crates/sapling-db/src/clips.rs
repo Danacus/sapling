@@ -1,67 +1,178 @@
-//! Which cues of the learner's imported videos are best to hear a word in.
+//! The learner's imported recordings as things to hear a word in.
 //!
-//! `clipsFor` used to answer the shortest cue containing a word, which in
-//! practice was a one-word fragment, the same one every time, and — in a
-//! script written without spaces — often the word inside a longer one (行 in
-//! 银行). This module is the ranking that replaced it: a pure function of the
-//! candidate cues SQL prefiltered, the words asked for, the sentence the
-//! challenge served and the learner's own vocabulary. It returns the *best
-//! tier* — every candidate close enough to the best that choosing between them
-//! is a matter of taste — and leaves that choice to the page, which picks at
-//! random so the same word is heard in different places. The ranking itself is
-//! deterministic, so the golden fixtures and every host agree on it.
-//!
-//! The order is lexicographic in two keys and then one score:
-//!
-//! 1. a cue that *is* the served sentence (normalised: lowercase, letters and
-//!    digits only) — a lesson written from a cue plays that exact recording;
-//! 2. how many distinct asked words the cue holds as whole words;
-//! 3. `OVERLAP_WEIGHT × overlap + fitness`, where overlap is the cue's Jaccard
-//!    similarity to the served sentence (word sets for spaced scripts,
-//!    character bigrams for unspaced ones; 0 without a sentence) and fitness
-//!    is how well its length in words and in seconds sits in a comfortable
-//!    band, in (0, 1].
-//!
-//! The tier is the candidates tied with the best on 1 and 2 whose score is
-//! within `TIER_MARGIN` of the best, best first, at most `TIER_CAP`.
+//! Cues rank by being the served sentence, then how many asked words they hold,
+//! then closeness to the sentence and a comfortable length.
 
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
+use serde::Serialize;
+use ts_rs::TS;
+
+use sapling_challenges::local::CueCandidate;
 use sapling_challenges::model::words_in;
 use sapling_challenges::text::{find_word, is_word_char, uses_inter_word_spaces};
 
-use crate::core::Clip;
+use crate::core::Core;
+use crate::schema::READABLE_TEXTS;
+use crate::sql::{Param, Result, Row};
+
+/// One subtitle cue of an imported YouTube text; `start`/`end` in milliseconds.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Clip {
+    pub text_id: String,
+    pub title: String,
+    pub video_id: String,
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+}
+
+/// Cues SQL's substring filter hands `clips_for` to rank, so a common word in a
+/// long library stays cheap.
+const CLIP_CANDIDATES: i64 = 300;
+
+/// Cues the local builder is handed per word.
+const CUES_PER_WORD: usize = 30;
+
+/// A [`READABLE_TEXTS`] row's YouTube video id.
+const YOUTUBE_ID: &str = "(SELECT json_extract(m.value, '$.videoId') FROM json_each(t.media) m
+   WHERE json_extract(m.value, '$.kind') = 'youtube' LIMIT 1)";
 
 /// At most this many cues come back; the page picks one of them.
 pub const TIER_CAP: usize = 5;
 
-/// How far below the best score a cue may sit and still be in the tier. A
-/// little under a sixth of the fitness range: a cue a few words outside the
-/// band stays in, a fragment does not.
-pub const TIER_MARGIN: f64 = 0.15;
+/// How far below the best score a cue may sit and still be answered.
+const TIER_MARGIN: f64 = 0.15;
 
-/// How much closeness to the served sentence counts against fitness. Over one,
-/// so a cue that shares the sentence's words beats a merely well-sized one —
-/// the "roughly lexicographic" of the design, without letting a hair of
-/// overlap erase every difference in length.
+/// Closeness against fitness: over one, so sharing the sentence's words beats
+/// being merely well sized.
 const OVERLAP_WEIGHT: f64 = 2.0;
 
-/// The comfortable length of a cue in words (`words_in`: a character of an
-/// unspaced script counts half): enough to be a sentence, short enough to be
-/// heard as one.
+/// A comfortable cue in words, as `words_in` counts them.
 const WORD_BAND: (f64, f64) = (3.0, 14.0);
 
-/// The comfortable span of a cue in seconds: long enough to survive the
-/// player's padding and load, short enough to stay about the word.
+/// A comfortable cue in seconds.
 const SECOND_BAND: (f64, f64) = (1.0, 8.0);
 
-/// The best tier of `candidates` for `terms`, best first, at most
-/// [`TIER_CAP`]; empty when no candidate holds a term as a word. `known` is
-/// the learner's vocabulary, which decides what a whole word is in a script
-/// without spaces. Ties keep the candidates' own order, so the answer is
-/// deterministic.
-pub fn best_tier(
+impl Core {
+    /// `sentence` is the challenge's target-language text as served.
+    pub fn clips_for(&self, terms: &[String], sentence: Option<&str>) -> Result<Vec<Clip>> {
+        let terms = normalised_terms(terms);
+        if terms.is_empty() {
+            return Ok(Vec::new());
+        }
+        let candidates = self
+            .cues_containing(&terms, true, Some(CLIP_CANDIDATES))?
+            .iter()
+            .map(|row| {
+                Ok(Clip {
+                    text_id: row.text("textId")?.to_owned(),
+                    title: row.text("title")?.to_owned(),
+                    video_id: row.text("videoId")?.to_owned(),
+                    start: row.f64("start")?,
+                    end: row.f64("end")?,
+                    text: row.text("text")?.to_owned(),
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        if candidates.is_empty() {
+            return Ok(Vec::new());
+        }
+        Ok(best_tier(
+            candidates,
+            &terms,
+            sentence,
+            &self.library_terms()?,
+        ))
+    }
+
+    /// For each of these words, the timed cues of any imported text holding its
+    /// term as a word, newest text first, at most [`CUES_PER_WORD`] each.
+    pub fn cues_for(&self, item_ids: &[String]) -> Result<Vec<CueCandidate>> {
+        let mut words: Vec<(String, String)> = Vec::new();
+        for row in self.query("SELECT id, term FROM items WHERE term IS NOT NULL", &[])? {
+            let id = row.text("id")?.to_owned();
+            let term = row.text("term")?.trim().to_lowercase();
+            if !term.is_empty() && item_ids.contains(&id) {
+                words.push((id, term));
+            }
+        }
+        if words.is_empty() {
+            return Ok(Vec::new());
+        }
+        let known = self.library_terms()?;
+        let terms: Vec<String> = words.iter().map(|(_, term)| term.clone()).collect();
+        let rows = self.cues_containing(&terms, false, None)?;
+        let mut out = Vec::new();
+        for (id, term) in &words {
+            let longer = covering(&known, term);
+            let mut left = CUES_PER_WORD;
+            for row in &rows {
+                if left == 0 {
+                    break;
+                }
+                let text = row.text("text")?;
+                if find_word(text, term, &longer).is_none() {
+                    continue;
+                }
+                left -= 1;
+                out.push(CueCandidate {
+                    item_id: id.clone(),
+                    text_id: row.text("textId")?.to_owned(),
+                    video_id: row.opt_text("videoId")?.map(str::to_owned),
+                    start: row.f64("start")?,
+                    end: row.f64("end")?,
+                    text: text.to_owned(),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Timed cues holding one of `terms` (lowercase) as a substring, newest text
+    /// first and in cue order.
+    fn cues_containing(
+        &self,
+        terms: &[String],
+        youtube_only: bool,
+        limit: Option<i64>,
+    ) -> Result<Vec<Row>> {
+        let matches = vec!["instr(lower(json_extract(s.value, '$.text')), ?) > 0"; terms.len()];
+        let youtube = if youtube_only {
+            format!("{YOUTUBE_ID} IS NOT NULL AND ")
+        } else {
+            String::new()
+        };
+        let query = format!(
+            "SELECT t.id AS textId, t.title AS title, {YOUTUBE_ID} AS videoId,
+                    json_extract(s.value, '$.start') AS start,
+                    json_extract(s.value, '$.end') AS end,
+                    json_extract(s.value, '$.text') AS text
+             FROM {READABLE_TEXTS} t, json_each(t.segments) s
+             WHERE {youtube}json_extract(s.value, '$.start') IS NOT NULL
+               AND json_extract(s.value, '$.end') IS NOT NULL
+               AND ({})
+             ORDER BY t.createdAt DESC, t.id, s.key{}",
+            matches.join(" OR "),
+            limit.map_or(String::new(), |n| format!(" LIMIT {n}"))
+        );
+        let params: Vec<Param> = terms.iter().map(Param::text).collect();
+        self.query(&query, &params)
+    }
+
+    fn library_terms(&self) -> Result<Vec<String>> {
+        self.query("SELECT term FROM items WHERE term IS NOT NULL", &[])?
+            .iter()
+            .map(|row| Ok(row.text("term")?.trim().to_lowercase()))
+            .collect()
+    }
+}
+
+/// The best of `candidates` for `terms`, best first. `known`, the learner's
+/// vocabulary, decides what a whole word is in a script without spaces.
+fn best_tier(
     candidates: Vec<Clip>,
     terms: &[String],
     sentence: Option<&str>,
@@ -69,17 +180,7 @@ pub fn best_tier(
 ) -> Vec<Clip> {
     let terms = normalised_terms(terms);
     let known = normalised_terms(known);
-    // For each term, the known terms that could cover one of its occurrences.
-    let longer: Vec<Vec<&str>> = terms
-        .iter()
-        .map(|term| {
-            known
-                .iter()
-                .filter(|k| k.len() > term.len() && k.contains(term.as_str()))
-                .map(String::as_str)
-                .collect()
-        })
-        .collect();
+    let longer: Vec<Vec<&str>> = terms.iter().map(|term| covering(&known, term)).collect();
     let sentence = sentence.filter(|s| !normalised(s).is_empty());
     let target = sentence.map(normalised);
 
@@ -91,7 +192,7 @@ pub fn best_tier(
             let matched = terms
                 .iter()
                 .zip(&longer)
-                .filter(|(term, longer)| occurs(&text, term, longer))
+                .filter(|(term, longer)| find_word(&text, term, longer).is_some())
                 .count();
             if matched == 0 {
                 return None;
@@ -162,14 +263,18 @@ fn normalised(text: &str) -> String {
         .collect()
 }
 
-/// Whether `term` occurs in `text` as a word (`text::find_word`).
-pub fn occurs(text: &str, term: &str, longer: &[&str]) -> bool {
-    find_word(text, term, longer).is_some()
+/// The known terms that could cover an occurrence of `term`: one held inside a
+/// longer known word is that word.
+fn covering<'k>(known: &'k [String], term: &str) -> Vec<&'k str> {
+    known
+        .iter()
+        .map(String::as_str)
+        .filter(|k| k.len() > term.len() && k.contains(term))
+        .collect()
 }
 
-/// Jaccard similarity of a cue and the served sentence, in [0, 1]: over word
-/// sets when both are written with spaces, over character bigrams otherwise
-/// (a script without spaces has no words to split on).
+/// Jaccard similarity, in [0, 1]: over words when both are written with spaces,
+/// over character bigrams otherwise.
 fn overlap(cue: &str, sentence: &str) -> f64 {
     let (a, b) = if uses_inter_word_spaces(cue) && uses_inter_word_spaces(sentence) {
         (words(cue), words(sentence))
@@ -191,8 +296,7 @@ fn words(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// Adjacent pairs of letters, punctuation and spaces dropped; a one-letter
-/// text is its letter.
+/// Adjacent pairs of letters; a one-letter text is its letter.
 fn bigrams(text: &str) -> BTreeSet<String> {
     let chars: Vec<char> = normalised(text).chars().collect();
     if chars.len() == 1 {
@@ -201,9 +305,8 @@ fn bigrams(text: &str) -> BTreeSet<String> {
     chars.windows(2).map(|w| w.iter().collect()).collect()
 }
 
-/// How well a cue's length sits in the comfortable bands, in (0, 1]: one
-/// inside both, falling off in proportion outside either, so a one-word
-/// fragment scores a third and a run-on of twice the band a half.
+/// How well a cue's length sits in the bands, in (0, 1]: one inside both,
+/// falling off in proportion outside either.
 fn fitness(clip: &Clip) -> f64 {
     let seconds = ((clip.end - clip.start) / 1000.0).max(0.0);
     band(words_in(&clip.text), WORD_BAND) * band(seconds, SECOND_BAND)

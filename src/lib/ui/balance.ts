@@ -1,15 +1,10 @@
 /**
- * Two balanced columns in source order, the same in every engine. CSS
- * multi-column balances unbreakable blocks differently per engine (WebKitGTK
- * and Chrome leave them far apart), so `.spread-flow` is a column-direction
- * flex-wrap instead, and this action gives it the one height that makes it
- * wrap after the right child: the taller column of the best contiguous split.
+ * Two balanced columns in source order. CSS multi-column balances differently per engine, so a
+ * column flex-wrap gets the height that wraps it after the right child.
  */
 
-export interface ColumnSplit {
-	/** How many leading items go in the first column. */
+interface ColumnSplit {
 	split: number;
-	/** The container height that wraps exactly after `split` items. */
 	height: number;
 }
 
@@ -17,11 +12,8 @@ const columnHeight = (heights: readonly number[], from: number, to: number, gap:
 	to > from ? heights.slice(from, to).reduce((sum, h) => sum + h, 0) + gap * (to - from - 1) : 0;
 
 /**
- * The split minimising the taller column. Ties go to the larger split, which
- * guarantees the next item overflows the first column; the height then adds
- * up to a pixel of slack (never as much as that overflow) so layout-unit
- * rounding can neither push the last item of a column over nor pull the next
- * one in.
+ * The split minimising the taller column. Ties go to the larger, so the next item must
+ * overflow; up to a pixel of slack absorbs layout rounding.
  */
 export function splitColumns(heights: readonly number[], gap: number): ColumnSplit {
 	let best = { split: heights.length, tallest: columnHeight(heights, 0, heights.length, gap) };

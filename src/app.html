@@ -5,14 +5,7 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="text-scale" content="scale" />
 
-		<!--
-			Installable-PWA wiring. The manifest carries the install metadata and
-			icons; the two extras below are the platforms that ignore it:
-			- theme-color paints the Android/desktop title bar. The early theme
-			  resolver keeps it aligned with the manually selected palette.
-			- iOS never reads the manifest for the home-screen icon, so it needs
-			  its own apple-touch-icon link.
-		-->
+		<!-- iOS never reads the manifest for its home-screen icon. -->
 		<link rel="manifest" href="%sveltekit.assets%/manifest.webmanifest" />
 		<meta id="sapling-theme-color" name="theme-color" content="#f4efe4" />
 		<script>
@@ -36,13 +29,7 @@
 		<meta name="apple-mobile-web-app-capable" content="yes" />
 		<meta name="apple-mobile-web-app-title" content="Sapling" />
 
-		<!--
-			Display + UI faces. Fraunces (variable, opsz/SOFT/WONK) carries the
-			editorial headings, Karla the body and controls; `display=swap` keeps
-			first paint on the system fallback rather than blocking it. Both are
-			Latin-only by design — the fallback stacks in `--font`/`--font-display`
-			hand non-Latin target-language text straight to the system fonts.
-		-->
+		<!-- Latin only: other scripts fall through to the system fonts. -->
 		<link rel="preconnect" href="https://fonts.googleapis.com" />
 		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 		<link

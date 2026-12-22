@@ -1,13 +1,8 @@
-/**
- * OpenRouter's PKCE sign-in, the pure half: a verifier, its S256 challenge, the
- * `/auth` URL and the code-for-key exchange. Where the code comes back from (a
- * callback page or the learner pasting it) is `$lib/ui/OpenRouterConnect`'s
- * business; nothing here stores the key.
- */
+/** OpenRouter's PKCE sign-in, the pure half. */
 
 import { OPENROUTER_BASE_URL } from './models';
 
-export const OPENROUTER_AUTH_URL = 'https://openrouter.ai/auth';
+const OPENROUTER_AUTH_URL = 'https://openrouter.ai/auth';
 const KEYS_URL = `${OPENROUTER_BASE_URL}/auth/keys`;
 const KEY_LABEL = 'Sapling';
 
@@ -17,8 +12,8 @@ export const CALLBACK_CHANNEL = 'sapling-openrouter-auth';
 
 type FetchFn = (url: string, init?: RequestInit) => Promise<Response>;
 
-export type ExchangeFailure = 'expired' | 'invalid' | 'network';
-export type ExchangeResult = { ok: true; key: string } | { ok: false; reason: ExchangeFailure };
+type ExchangeFailure = 'expired' | 'invalid' | 'network';
+type ExchangeResult = { ok: true; key: string } | { ok: false; reason: ExchangeFailure };
 
 function base64url(bytes: Uint8Array): string {
 	let binary = '';

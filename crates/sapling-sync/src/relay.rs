@@ -1,18 +1,7 @@
-//! An in-memory relay, speaking `worker/`'s wire protocol, for tests of the
-//! cycle — here, and for any host that wants to prove its [`SyncStore`] end to
-//! end without a network (`sapling-store`'s two-device test does).
-//!
-//! Faithful where the cycle could notice: a room per normalised phrase and 401
-//! for anything else, `INSERT OR IGNORE` by id with the existing `seq` answered
-//! for a re-push, and pulls clamped to [`PULL_PAGE`] and answering `latest`.
-//! Content objects too (`docs/content-objects.md` §5): `POST /objects/missing`,
-//! `PUT` verified against the name (400 on a mismatch, 413 over the cap) and
-//! `GET` (404 when absent); a pushed row's `owner`/`objects`/`retire` are
-//! recorded as sets beside the log and stripped from the row, so a pull never
-//! returns them. [`MemoryRelay::without_objects`] is a relay from before all
-//! that, answering 404 on every object route.
-//!
-//! [`SyncStore`]: crate::SyncStore
+//! An in-memory relay speaking `worker/`'s wire protocol, for testing a
+//! [`SyncStore`](crate::SyncStore) end to end. Faithful where the cycle could
+//! notice; [`MemoryRelay::without_objects`] is a relay from before content
+//! objects.
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};

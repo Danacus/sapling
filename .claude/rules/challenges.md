@@ -5,44 +5,19 @@ paths:
   - "src/routes/learn/**"
 ---
 
-# Challenge plugins
+# Challenges
 
-Rust decides and TypeScript draws. A stored challenge type is one compile-time plugin with one Rust folder and one frontend folder. Adding a type requires one line in each registry; generic code must not name it.
+**Rust decides, TypeScript draws.**
 
-## Rust contract
+- A type is one plugin, `crates/sapling-challenges/src/types/<type>/`: `mod.rs`, `type.json`, `lessons/*.json`. It owns the stored row, screen, answer, grading, feedback, help levels and generation.
+- Its component is `src/lib/challenges/types/<type>/`, registered in `CHALLENGE_COMPONENTS`. A missing one fails `pnpm check`.
+- A component renders a typed `screen` and submits a typed answer. It never grades, writes or reads the store.
+- Generic code never names a type. Shared controls live in `challenges/blocks/`.
+- A **kind** is a shape the model writes for a type. One without lengths is retired: still readable, never written or served. A `local` kind (cue-cloze) is built on the device from the learner's subtitles.
+- **Stable forever:** type tags, kind ids and ranks, help-level ids, logged answer text. Stored fields are additive and optional.
+- A row carries everything any help level needs. Serving hides, never invents, and keeps stored option order.
+- A row that fails its shape check when written is dropped. An unreadable stored row is kept and never served.
+- Sound never blocks: failed audio falls back to the text.
+- `ClipStage` is the only block that plays a recording.
 
-- `crates/sapling-challenges/src/types/mod.rs` owns `ChallengePlugin` and the `challenge_types!` registry. The registry generates `Challenge`, `ChallengeType`, `ChallengeScreen`, `ChallengeAnswer`, `STORED_TYPES`, tag-directed deserialization, and dispatch for every plugin operation.
-- Each plugin lives in `types/<type>/`: `mod.rs` owns its stored, screen, answer and generation wire shapes; shape checks; help steps; readings/listening facts; serving; audio; grading and stable `answerGiven` text; feedback; legacy-row length measurement; and canonical answer. `type.json` owns its steps, kinds, ranks, length ranges, written steps and `words` (how many of the learner's words one row needs, 1 unless said: a multi-cloze's 2, so the planner never asks for one while the learner has a single word); nothing about difficulty is written per kind (every kind's ratings start alike). `lessons/*.json` owns its model instructions and fixtures.
-- Stored JSON and event formats are permanent. Parsing remains lenient, new stored fields are additive and optional, help ids/kind ids/kind ranks stay stable, and plugin tests pin logged answer text.
-- `Common` is the only per-row view generic code may require: id, direction, item ids, explanation and asked length. Help levels, stream, top-up, replay, protocol and the difficulty model call generated dispatch methods and never match on a challenge variant. `legacy.rs` is the deliberate exception: it freezes the old presentation ladders needed to reconstruct historical answers.
-- `Step` is a stable string id. `HelpLevel` only adds generic reading-hidden/listening modifiers and parses/formats the recorded id. A plugin returns only the steps its stored row can distinguish and its own typed screen for a selected level.
-- Grading happens once, in the plugin. Components submit typed `ChallengeAnswer` data; `grade` returns verdict, closest accepted form, per-item verdicts, canonical feedback and the exact logged answer string. Difficulty never changes what an answer is worth.
-- Kinds belong to plugins. `kinds.rs` flattens every `type.json` in explicit rank order and validates ranks and declared steps. A kind without lengths is retired but still parses/resolves. Match pairs declares no kinds because it is built locally, outside the planner.
-- A kind marked `local` in `type.json` (`WireType::is_local`; `cue-cloze` is the first) is planned like any other but built on the device from the learner's own material by `local.rs`' `write_local`, never by the model: it has no lesson file, and `llm_kinds()` (what `sapling-llm` iterates for specs, prompts, schemas and glosses) leaves it out. The planner offers it only to the words its host names in `Scope.cued`, and a local want nothing could be built for is handed on as the model-written kind the same roll puts nearest for that word (`topup.rs`' `instead_of_local`). A new local kind adds a builder arm in `write_local` and the material it needs to `write_local`'s arguments.
-- Generation wire structs, lesson sources, schemas and resolution live in `sapling-challenges`; `sapling-llm` keeps prompt assembly, calls and batch orchestration. Shared resolver/text/schema helpers may remain generic.
-- The difficulty model's numbers are global, in `data/model.json`; length ranges live in plugin `type.json` files. The model uses asked length first and the plugin's `measure` only for older rows.
-
-## Frontend contract
-
-- `src/lib/challenges/types/<type>/<Component>.svelte` is the UI half. It receives `ChallengeProps<T>`: the narrowed stored challenge, the narrowed plugin screen, optional `Graded`, and `onanswer(AnswerOf<T>, responseMs)`. It renders and reports learner actions; it does not grade, select visible bank entries/tiles, compute feedback, or infer the correct answer.
-- `src/lib/challenges/types/index.ts` is the mapped component registry over generated `ChallengeType`. `ChallengeHost.svelte` performs the one sound registry cast and has no per-type branches.
-- Shared controls live in `src/lib/challenges/blocks/`. Shared reading rendering stays in `readings.ts`; it applies the plugin screen's reading flag but owns no challenge decisions.
-- `plugin.ts` is the synchronous protocol wrapper. `serveChallenge` returns `{screen, audio, shown}`; `gradeChallenge` returns `Graded`; canonical skip feedback and registry flags cross the same boundary. The session and feedback banner use these results and never inspect a challenge type.
-- Escalation receives the exact served `ChallengeScreen`, not a reconstructed presentation.
-
-## Stable flow
-
-1. The stream selects a stored row and help id.
-2. Rust serves it through the registered plugin and returns its typed screen, audio and normalized shown id.
-3. The registry renders the component; the component submits its typed answer.
-4. Rust grades it through the same plugin. The session files `graded.logged`, verdict and optional item verdicts, then passes `Graded` back to the component and banner.
-
-## Gates
-
-- `cargo build` catches missing trait implementations and registry wiring.
-- Generic registry tests cover every registered plugin: stored JSON round-trip, shape, every help screen's JSON round-trip, serving, canonical correct grading, stable logged text, and a wrong-answer case.
-- Kind-data tests require unique contiguous ranks, declared written steps, and complete kind coverage.
-- `pnpm check` fails at the mapped component registry when a Rust type has no UI.
-- Golden, calibration, Rust, wasm and frontend suites protect stored rows, events, help ids, seeded kind order, model values and learner-visible behavior.
-
-Use `.claude/skills/add-challenge-type/SKILL.md` for the concrete procedure.
+To add one, use the `add-challenge-type` skill.

@@ -1,12 +1,3 @@
-/**
- * The failure the reader actually shows.
- *
- * Until `onError` was wired, a player that errored left a black rectangle and
- * said nothing; the point of this mapping is that every code becomes a sentence
- * a learner can act on, so what is tested is that none of them falls through to
- * a bare number and that the two codes with one cause say one thing.
- */
-
 import { describe, expect, it } from 'vitest';
 
 import { playerErrorMessage } from './youtube-error';

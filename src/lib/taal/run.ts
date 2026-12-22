@@ -1,44 +1,19 @@
-/**
- * The host's half of Taal: when, with which code, for which profile, and what
- * Settings remembers. The push itself is Rust's (`core.ts`): the window of
- * sessions to read, the request, batching and what a response means.
- *
- * **One push at a time, and none lost.** `pushTaal` is single flight
- * (`$lib/remotes/flight`): a trigger while a push runs queues exactly one more
- * behind it, and every later trigger joins that one — the second push sees
- * whatever the first could not. A push is a no-op without a code or a
- * profile, and it never throws: Taal is a leaderboard, so a failure is a line
- * in Settings and nothing anywhere else.
- *
- * *When* to push is not this module's: the triggers call `$lib/remotes`'
- * `syncRemotes`, which runs Taal after sync — so another device's study time,
- * once pulled, goes out on the same trigger.
- */
-import { ready } from '$lib/db/backend';
+import { listProfiles } from '$lib/db';
 import type { TaalOutcome } from '$lib/db/generated/index';
+import { errorMessage } from '$lib/errors';
 import { singleFlight } from '$lib/remotes/flight';
-import {
-	getPushedThrough,
-	getTaalCode,
-	recordTaalOutcome,
-	setPushedThrough,
-	type TaalRecord
-} from './config';
+
+import { getPushedThrough, getTaalCode, recordTaalOutcome, setPushedThrough } from './config';
 import { callTaal } from './core';
 
-/** What one push did; `undefined` when there was nothing to push as (no code, no profile). */
+/** What one push did; `undefined` when there was no code or no profile to push as. */
 export type TaalRun = TaalOutcome | undefined;
 
 const push = singleFlight(pushNow);
 
-/** Pushes now, or after the push already running. `fetchImpl` is for tests. */
+/** Pushes now, or after the push already running. Never throws. */
 export function pushTaal(fetchImpl: typeof fetch = fetch): Promise<TaalRun> {
 	return push(fetchImpl);
-}
-
-async function activeProfile(): Promise<string | undefined> {
-	const backend = await ready();
-	return (await backend.listProfiles()).find((profile) => profile.active)?.id;
 }
 
 async function pushNow(fetchImpl: typeof fetch): Promise<TaalRun> {
@@ -46,7 +21,7 @@ async function pushNow(fetchImpl: typeof fetch): Promise<TaalRun> {
 	if (!code) return undefined;
 	let outcome: TaalOutcome;
 	try {
-		const profile = await activeProfile();
+		const profile = (await listProfiles()).find((entry) => entry.active)?.id;
 		if (!profile) return undefined;
 		const pushedThrough = getPushedThrough(code, profile);
 		outcome = await callTaal(
@@ -54,26 +29,14 @@ async function pushNow(fetchImpl: typeof fetch): Promise<TaalRun> {
 			{ code, profile, now: Date.now(), ...(pushedThrough === undefined ? {} : { pushedThrough }) },
 			fetchImpl
 		);
-		// A code changed or cleared mid-push: this outcome is about a code
-		// nobody holds any more, and its watermark must not land on the new one.
+		// Changed or cleared mid-push: this watermark must not land on the new code.
 		if (getTaalCode() !== code) return outcome;
 		if (outcome.status === 'ok' && outcome.pushedThrough !== undefined) {
 			setPushedThrough(code, profile, outcome.pushedThrough);
 		}
-	} catch (error) {
-		// The store failed to open: the push never started.
-		const message = error instanceof Error && error.message ? error.message : 'Taal push failed.';
-		outcome = { status: 'failed', sent: 0, message };
+	} catch (cause) {
+		outcome = { status: 'failed', sent: 0, message: errorMessage(cause, 'Taal push failed.') };
 	}
-	record(outcome);
+	recordTaalOutcome(outcome);
 	return outcome;
-}
-
-function record(outcome: TaalOutcome): void {
-	const entry: Omit<TaalRecord, 'okAt'> = {
-		at: Date.now(),
-		status: outcome.status,
-		message: outcome.message
-	};
-	recordTaalOutcome(entry);
 }

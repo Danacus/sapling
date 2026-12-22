@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { KnowledgeItem } from '$lib/types';
-import { annotateSentence } from './annotate';
+import { annotateLines } from './annotate';
 import type { AnnotateContext } from './annotate';
 import { harvestWords } from './harvest';
 import { tokenizeByTerms } from './tokenize';
@@ -24,7 +24,7 @@ function ctx(overrides: Partial<AnnotateContext> = {}): AnnotateContext {
 
 /** Segments as the words page annotates them: the reader's own tokens. */
 function annotated(texts: string[], context: AnnotateContext, tokenize = tokenizeByTerms) {
-	return texts.map((text) => ({ text, words: annotateSentence(text, tokenize, context) }));
+	return texts.map((text) => ({ text, words: annotateLines([text], tokenize, context)[0] }));
 }
 
 describe('harvestWords', () => {
@@ -46,12 +46,10 @@ describe('harvestWords', () => {
 			['heeft', 1],
 			['x', 1]
 		]);
-		// The sentence it first stands in, not the whole segment.
 		expect(words[1].sentence).toBe('Goedemorgen, Els!');
 		expect(words[5].sentence).toBe('Dit is Els, een collega.');
 		// No reading for a Latin word: there never was one.
 		expect(words.every((w) => w.reading === null)).toBe(true);
-		// Where each is first used: the segment, and the offset into it.
 		expect([words[0].segment, words[0].offset]).toEqual([0, 4]);
 		expect([words[2].segment, words[2].offset]).toEqual([1, 0]);
 		expect([words[3].segment, words[3].offset]).toEqual([1, 4]);

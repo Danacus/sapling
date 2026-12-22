@@ -1,11 +1,3 @@
-<!--
-  Generic horizontal progress bar. `value` is a 0..1 fraction (clamped);
-  `color` is any CSS color value, so callers can drive it from a design
-  token (`var(--primary)`) or a computed color (strength bars).
-
-  Used by the dashboard for the daily-goal ring and the per-word strength
-  bars, so it lives here instead of being duplicated.
--->
 <script lang="ts">
 	let {
 		value,
@@ -28,8 +20,6 @@
 </div>
 
 <style>
-	/* A ruled measure rather than a capsule: hairline trough, squared ends, a
-	   hint of inset so the fill reads as ink laid into the paper. */
 	.bar {
 		width: 100%;
 		height: 0.55rem;
@@ -49,9 +39,6 @@
 			background 0.3s ease;
 	}
 
-	/* A faint top highlight keeps the fill from reading as flat plastic. It has
-	   to be a pseudo-element: `color` arrives as an inline `background`
-	   shorthand, which would blow away any `background-image` set here. */
 	.fill::after {
 		content: '';
 		position: absolute;

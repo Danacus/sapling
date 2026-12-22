@@ -3,37 +3,32 @@ import { describe, expect, it } from 'vitest';
 import {
 	artifactUrl,
 	BUNDLE_REVISION,
-	formatMb,
-	KOKORO_MODEL_ID,
 	MODEL_CACHE_NAME,
-	RUNTIME_ARTIFACTS,
-	RUNTIME_DOWNLOAD_BYTES,
-	RUNTIME_SCRIPT_FILES,
 	BROWSER_TTS_MODELS,
 	browserModelDownloadBytes,
 	ttsAssetUrl,
 	WORKER_SCRIPT_FILE
 } from './models';
 
+const { kokoro } = BROWSER_TTS_MODELS;
+
 describe('runtime artifacts', () => {
 	it('names the two files the Emscripten bundle needs, with exact sizes', () => {
-		expect(RUNTIME_ARTIFACTS.map((artifact) => artifact.file)).toEqual([
+		expect(kokoro.artifacts.map((artifact) => artifact.file)).toEqual([
 			'sherpa-onnx-wasm-main-tts.wasm',
 			'sherpa-onnx-wasm-main-tts.data'
 		]);
-		// Checked against the pinned revision with HTTP HEAD. These are compared
-		// against the real download, so a wrong number here breaks the engine
-		// loudly instead of producing a truncated model.
-		expect(RUNTIME_ARTIFACTS[0].bytes).toBe(11903250);
-		expect(RUNTIME_ARTIFACTS[1].bytes).toBe(426654376);
-		expect(RUNTIME_DOWNLOAD_BYTES).toBe(11903250 + 426654376);
+		// The pinned revision's real sizes, checked by HTTP HEAD.
+		expect(kokoro.artifacts[0].bytes).toBe(11903250);
+		expect(kokoro.artifacts[1].bytes).toBe(426654376);
+		expect(browserModelDownloadBytes('kokoro')).toBe(11903250 + 426654376);
 	});
 
 	it('pins an immutable revision rather than a branch', () => {
 		// A moving `main` would eventually serve a .data whose byte offsets no
 		// longer match the glue vendored in static/tts/.
 		expect(BUNDLE_REVISION).toMatch(/^[0-9a-f]{40}$/);
-		expect(artifactUrl('sherpa-onnx-wasm-main-tts.data')).toBe(
+		expect(artifactUrl('kokoro', 'sherpa-onnx-wasm-main-tts.data')).toBe(
 			'https://huggingface.co/datasets/jiangzhuo9357/sherpa-onnx-tts-models/resolve/' +
 				`${BUNDLE_REVISION}/wasm-kokoro-fp32/sherpa-onnx-wasm-main-tts.data`
 		);
@@ -42,7 +37,7 @@ describe('runtime artifacts', () => {
 	it('loads the vendored glue wrapper-first', () => {
 		// The wrapper defines createOfflineTts, which the glue's
 		// onRuntimeInitialized callback needs the moment it fires.
-		expect(RUNTIME_SCRIPT_FILES).toEqual(['sherpa-onnx-tts.js', 'sherpa-onnx-wasm-main-tts.js']);
+		expect(kokoro.scripts).toEqual(['sherpa-onnx-tts.js', 'sherpa-onnx-wasm-main-tts.js']);
 	});
 
 	it('serves the worker verbatim from static/, not through Vite', () => {
@@ -58,8 +53,7 @@ describe('runtime artifacts', () => {
 	it('identifies the fp32 multi-lang model', () => {
 		// fp32 on purpose: the int8 export returns all-NaN samples under the WASM
 		// ONNX runtime (sherpa-onnx#2236), which is silence, not speech.
-		expect(KOKORO_MODEL_ID).toContain('kokoro-multi-lang-v1_1');
-		expect(KOKORO_MODEL_ID).toContain('fp32');
+		expect(kokoro.bundleDir).toBe('wasm-kokoro-fp32');
 	});
 });
 
@@ -79,20 +73,12 @@ describe('browser model registry', () => {
 describe('ttsAssetUrl', () => {
 	it("points at static/tts on the app's own origin", () => {
 		expect(ttsAssetUrl('sherpa-worker.js')).toBe('/tts/sherpa-worker.js');
-		expect(ttsAssetUrl(RUNTIME_SCRIPT_FILES[0])).toBe('/tts/sherpa-onnx-tts.js');
+		expect(ttsAssetUrl(kokoro.scripts[0])).toBe('/tts/sherpa-onnx-tts.js');
 	});
 
 	it('respects a SvelteKit base path', () => {
 		// `base` is '' today, but a sub-path deploy must not silently 404 the
 		// worker and leave speech dead.
 		expect(ttsAssetUrl('sherpa-worker.js', '/learn')).toBe('/learn/tts/sherpa-worker.js');
-	});
-});
-
-describe('formatMb', () => {
-	it('rounds to whole decimal megabytes for UI copy', () => {
-		expect(formatMb(RUNTIME_DOWNLOAD_BYTES)).toBe('439 MB');
-		expect(formatMb(11903250)).toBe('12 MB');
-		expect(formatMb(0)).toBe('0 MB');
 	});
 });

@@ -1,10 +1,5 @@
-//! The part of a `KnowledgeItem` the challenge layer reads — its cards'
-//! memory, `docs/cards.md` — and the two facts
-//! about a word that are *display*, never difficulty: how far along it looks
-//! (the home page's garden and the reader's colours) and how likely the reader
-//! is to hide its reading. Neither decides what a challenge asks — that is the
-//! difficulty model's (`ratings.rs`) — so their cut points live here,
-//! read off the strength bar alone.
+//! The part of a `KnowledgeItem` the challenge layer reads, and how likely the
+//! reader is to hide its reading.
 
 use std::collections::HashMap;
 
@@ -12,24 +7,31 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use sapling_domain::cards::{CardMemory, CardState, CardStatus, Template, WordCards};
+use sapling_domain::types::KnowledgeItem;
 
 use crate::model::tuning;
 
 /// The part of a `KnowledgeItem` the challenge layer reads.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Word {
     pub id: String,
     pub term: String,
     pub meaning: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
     pub romanization: Option<String>,
-    /// As of the read; absent for a word built by hand, which reads as never
-    /// reviewed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    /// As of the read; absent reads as never reviewed.
     pub cards: Option<WordCards>,
+}
+
+impl From<&KnowledgeItem> for Word {
+    fn from(item: &KnowledgeItem) -> Word {
+        Word {
+            id: item.id.clone(),
+            term: item.term.clone(),
+            meaning: item.meaning.clone(),
+            romanization: item.romanization.clone(),
+            cards: item.cards.clone(),
+        }
+    }
 }
 
 impl Word {
@@ -64,9 +66,8 @@ impl Word {
         self.cards.as_ref().and_then(|c| c.reviewed_today)
     }
 
-    /// FSRS's chance the word is remembered now, on the card `template`
-    /// names (`read` until that one has a review). A word never reviewed reads
-    /// the model's new-word memory, as replay does.
+    /// The chance the word is remembered now, on the card `template` names
+    /// (`read` until that one has a review).
     pub fn memory(&self, template: Template) -> f64 {
         match self.exercised(template) {
             Some(card) if card.retrievability > 0.0 => card.retrievability,
@@ -150,9 +151,8 @@ pub fn maturity_for_strength(strength: f64) -> Maturity {
     }
 }
 
-/// The reader's ramp: nothing hidden below this strength, everything from
-/// the ceiling, linear between. Challenges no longer read it — a challenge's
-/// reading is a help level — but a text in the reader still fades per word.
+/// The reader's ramp: nothing hidden below this strength, everything from the
+/// ceiling, linear between.
 const HIDE_FLOOR: f64 = 0.35;
 const HIDE_CEILING: f64 = 0.85;
 

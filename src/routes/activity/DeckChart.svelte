@@ -1,16 +1,13 @@
+<!--
+  Stepped areas over days, drawn by uPlot. Charts sharing a `sync` key move one
+  cursor together, and later lines draw over earlier ones.
+-->
 <script lang="ts" module>
-	/** One stepped area: its values per x, the colour token it is drawn in, and its fill's opacity. */
+	/** `token` is the CSS variable of its colour, `fill` the opacity under it. */
 	export type DeckLine = { label: string; values: number[]; token: string; fill: number };
 </script>
 
 <script lang="ts">
-	/**
-	 * Stepped areas over days, drawn by uPlot on a canvas — one y-scale per
-	 * chart, so measures of a different size get a chart of their own, and
-	 * charts sharing a `sync` key move one cursor together. Its colours are
-	 * read off the page's tokens, so the plot is rebuilt when the theme flips
-	 * (`data-theme` on the root). Later lines draw over earlier ones.
-	 */
 	import uPlot from 'uplot';
 	import 'uplot/dist/uPlot.min.css';
 
@@ -34,13 +31,14 @@
 	} = $props();
 
 	let host = $state<HTMLDivElement>();
+	/** Bumped when the theme flips: the canvas has the old colours baked in. */
 	let theme = $state(0);
 
 	function token(name: string): string {
 		return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 	}
 
-	/** A canvas fill takes no `color-mix()`; the tokens are hex, so alpha is two digits. */
+	/** A canvas fill takes no `color-mix()`, but the tokens are hex. */
 	function translucent(hex: string, alpha: number): string {
 		if (!/^#[0-9a-f]{6}$/i.test(hex)) return hex;
 		const byte = Math.round(Math.min(1, Math.max(0, alpha)) * 255);
@@ -65,8 +63,7 @@
 			{
 				width: host.clientWidth,
 				height,
-				// A fixed right edge, so charts sharing a cursor share an x-scale too
-				// (an x-axis's last label would otherwise widen only its own padding).
+				// A fixed right edge, or the x-axis's last label would widen one chart alone.
 				padding: [8, 20, null, null],
 				legend: { show: false },
 				cursor: {

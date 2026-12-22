@@ -1,21 +1,25 @@
 //! The three reading calls: a text written from the learner's vocabulary, one
-//! word explained in its sentence, one line translated. Stateless and only the
-//! text: a generated text carries no readings, translations or glossary.
+//! word explained in its sentence, one line translated. Only a written text is
+//! stored, and it carries no readings, translations or glossary.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use ts_rs::TS;
 
+use sapling_challenges::brief::{Learner, ReadingStyle, TextBrief};
 use sapling_domain::types::{Level, Segment};
 
-use crate::client::{ChatRequest, ErrorKind, Llm, LlmError, Message, Result, Transport};
+use crate::client::{
+    ChatRequest, ErrorKind, Llm, LlmError, Message, ProgressStepId, Result, Transport,
+};
 use crate::json::{fenced, fill, parse_reply, strict_schema};
-use crate::{is_mandarin, level_for, non_blank, truncated, LearnerProfile, MAX_ABOUT_CHARS};
+use crate::{
+    is_mandarin, level_for, needed, non_blank, truncated, LearnerProfile, Outcome, Store,
+    MAX_ABOUT_CHARS, NO_PROFILE,
+};
 
 pub const MAX_VOCABULARY_TERMS: usize = 400;
-/// Every focus word must be used; past a dozen a text turns into a bingo card.
-pub const MAX_FOCUS_WORDS: usize = 12;
 pub const MAX_TOPIC_CHARS: usize = 120;
 
 const GENERATE_PROMPT: &str = include_str!("../prompts/reading-generate.txt");
@@ -27,53 +31,25 @@ const TEXT_ZH: &str = include_str!("../fixtures/reading-text-zh.json");
 const LOOKUP_FIXTURE: &str = include_str!("../fixtures/reading-lookup.json");
 const TRANSLATE_FIXTURE: &str = include_str!("../fixtures/reading-translate.json");
 
-/// A word the text must use.
-#[derive(Debug, Clone, Deserialize, TS)]
-pub struct FocusWord {
-    pub term: String,
-    pub meaning: String,
-}
-
-/// What kind of generated reading text to write.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
-#[serde(rename_all = "kebab-case")]
-pub enum ReadingStyle {
-    #[default]
-    Standard,
-    /// A short 1–2 paragraph micro-story built almost entirely from words the
-    /// learner already knows, weaving in a few weak words for effortless flow.
-    MicroStory,
-}
-
-#[derive(Debug, Clone, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct GenerateTextArgs {
-    pub profile: LearnerProfile,
-    /// Every term the learner can read: what the text is built from.
-    pub vocabulary: Vec<String>,
-    /// What the schedule owes, most overdue first.
-    pub focus: Vec<FocusWord>,
+#[derive(Debug, Clone, Default, Deserialize, TS)]
+pub struct WriteTextArgs {
     #[serde(default)]
     #[ts(optional)]
     pub topic: Option<String>,
-    /// How many words the learner's library holds, which the level is read
-    /// off ([`level_for`]). Not `vocabulary`'s length: that also carries the
-    /// words marked known, which are not in the library.
-    pub word_count: usize,
-    /// Absent or `standard` writes a regular reading text; `micro-story`
-    /// writes a tight, high-comprehension 1–2 paragraph story.
     #[serde(default)]
     #[ts(optional)]
     pub style: Option<ReadingStyle>,
 }
 
+/// A text that is in the library now.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct WrittenText {
+    pub id: String,
+    pub title: String,
+}
+
 #[derive(Debug, Clone, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
 pub struct LookupWordArgs {
-    pub profile: LearnerProfile,
-    /// How many words the learner's library holds: the level the explanation
-    /// is pitched at ([`level_for`]).
-    pub word_count: usize,
     /// Exactly as the text spells it.
     pub term: String,
     /// The sentence it stands in, which picks the sense.
@@ -85,7 +61,6 @@ pub struct LookupWordArgs {
 
 #[derive(Debug, Clone, Deserialize, TS)]
 pub struct TranslateLineArgs {
-    pub profile: LearnerProfile,
     /// One segment, verbatim.
     pub text: String,
     #[serde(default)]
@@ -93,8 +68,7 @@ pub struct TranslateLineArgs {
     pub title: Option<String>,
 }
 
-/// A generated text before the caller gives it an id and stores it.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ReadingTextDraft {
     pub title: String,
     /// One untimed segment per paragraph.
@@ -218,29 +192,31 @@ fn request(system: &str, payload: &impl Serialize, schema: (&str, Value)) -> Cha
     }
 }
 
-pub fn generate_request(args: &GenerateTextArgs) -> ChatRequest {
-    let profile = &args.profile;
-    let level = level_for(args.word_count);
-    let style = args.style.filter(|s| *s != ReadingStyle::Standard);
+pub fn generate_request(
+    brief: &TextBrief,
+    topic: Option<&str>,
+    style: ReadingStyle,
+) -> ChatRequest {
+    let profile = &brief.learner.profile;
+    let level = level_for(brief.learner.word_count);
     let sentences = match style {
-        Some(ReadingStyle::MicroStory) => micro_story_sentence_count(level),
-        _ => sentence_count(level),
+        ReadingStyle::MicroStory => micro_story_sentence_count(level),
+        ReadingStyle::Standard => sentence_count(level),
     };
     let payload = GeneratePayload {
         native: &profile.native_language,
         target: &profile.target_language,
         level,
-        style,
+        style: (style != ReadingStyle::Standard).then_some(style),
         sentence_count: sentences,
-        topic: non_blank(args.topic.as_deref()).map(|topic| truncated(topic, MAX_TOPIC_CHARS)),
+        topic: non_blank(topic).map(|topic| truncated(topic, MAX_TOPIC_CHARS)),
         about: non_blank(profile.about.as_deref()).map(|about| truncated(about, MAX_ABOUT_CHARS)),
-        focus: args
+        focus: brief
             .focus
             .iter()
-            .take(MAX_FOCUS_WORDS)
-            .map(|word| serde_json::json!({ "t": word.term, "m": word.meaning }))
+            .map(|word| json!({ "t": word.term, "m": word.meaning }))
             .collect(),
-        vocabulary: capped_terms(&args.vocabulary, MAX_VOCABULARY_TERMS),
+        vocabulary: capped_terms(&brief.vocabulary, MAX_VOCABULARY_TERMS),
     };
     ChatRequest {
         temperature: Some(0.9),
@@ -252,12 +228,12 @@ pub fn generate_request(args: &GenerateTextArgs) -> ChatRequest {
     }
 }
 
-pub fn lookup_request(args: &LookupWordArgs) -> ChatRequest {
-    let profile = &args.profile;
+pub fn lookup_request(learner: &Learner, args: &LookupWordArgs) -> ChatRequest {
+    let profile = &learner.profile;
     let payload = LookupPayload {
         native: &profile.native_language,
         target: &profile.target_language,
-        level: level_for(args.word_count),
+        level: level_for(learner.word_count),
         term: args.term.trim(),
         sentence: args.sentence.trim(),
         title: non_blank(args.title.as_deref()),
@@ -272,8 +248,7 @@ pub fn lookup_request(args: &LookupWordArgs) -> ChatRequest {
     }
 }
 
-pub fn translate_request(args: &TranslateLineArgs) -> ChatRequest {
-    let profile = &args.profile;
+pub fn translate_request(profile: &LearnerProfile, args: &TranslateLineArgs) -> ChatRequest {
     let payload = TranslatePayload {
         native: &profile.native_language,
         target: &profile.target_language,
@@ -350,57 +325,84 @@ fn fixture(source: &str, vars: &[(&str, &str)]) -> String {
     fenced(&value)
 }
 
-fn mock_text(args: &GenerateTextArgs) -> String {
-    let source = if is_mandarin(&args.profile.target_language) {
+fn mock_text(profile: &LearnerProfile, topic: Option<&str>) -> String {
+    let source = if is_mandarin(&profile.target_language) {
         TEXT_ZH
     } else {
         TEXT_ES
     };
     let mut text: TextReply = serde_json::from_str(source).expect("a fixture is JSON");
-    if let Some(topic) = non_blank(args.topic.as_deref()) {
+    if let Some(topic) = non_blank(topic) {
         text.title = format!("{} ({topic})", text.title);
     }
     fenced(&serde_json::to_value(text).expect("a fixture serializes"))
 }
 
-pub async fn generate_text<T: Transport>(
+/// Writes a text out of the learner's own words and stores it.
+pub async fn write_text<T: Transport, S: Store>(
     llm: &Llm<T>,
-    args: &GenerateTextArgs,
-) -> Result<ReadingTextDraft> {
+    store: &S,
+    args: &WriteTextArgs,
+) -> Outcome<WrittenText> {
+    let style = args.style.unwrap_or_default();
+    let topic = non_blank(args.topic.as_deref());
+    let brief: TextBrief = needed(store.ask("textBrief", json!([style])).await?, NO_PROFILE)?;
+    llm.report(
+        ProgressStepId::Request,
+        match style {
+            ReadingStyle::Standard => "Writing the text",
+            ReadingStyle::MicroStory => "Writing your micro-story",
+        },
+    );
     let completion = llm
-        .complete_or_mock(&generate_request(args), || mock_text(args))
+        .complete_or_mock(&generate_request(&brief, topic, style), || {
+            mock_text(&brief.learner.profile, topic)
+        })
         .await?;
-    parse_text(&completion.content)
+    let ReadingTextDraft { title, segments } = parse_text(&completion.content)?;
+    llm.report(ProgressStepId::Save, "Saving");
+    let id = store
+        .ask("addGeneratedText", json!([title, segments, topic]))
+        .await?;
+    Ok(WrittenText { id, title })
 }
 
-pub async fn look_up_word<T: Transport>(llm: &Llm<T>, args: &LookupWordArgs) -> Result<GlossEntry> {
+pub async fn look_up_word<T: Transport, S: Store>(
+    llm: &Llm<T>,
+    store: &S,
+    args: &LookupWordArgs,
+) -> Outcome<GlossEntry> {
+    let learner = crate::learner(store).await?;
     let term = args.term.trim();
     let completion = llm
-        .complete_or_mock(&lookup_request(args), || {
+        .complete_or_mock(&lookup_request(&learner, args), || {
             fixture(LOOKUP_FIXTURE, &[("term", term)])
         })
         .await?;
-    parse_lookup(&completion.content, term)
+    Ok(parse_lookup(&completion.content, term)?)
 }
 
-pub async fn translate_line<T: Transport>(
+pub async fn translate_line<T: Transport, S: Store>(
     llm: &Llm<T>,
+    store: &S,
     args: &TranslateLineArgs,
-) -> Result<String> {
+) -> Outcome<String> {
+    let learner = crate::learner(store).await?;
     let completion = llm
-        .complete_or_mock(&translate_request(args), || {
+        .complete_or_mock(&translate_request(&learner.profile, args), || {
             fixture(TRANSLATE_FIXTURE, &[("text", args.text.trim())])
         })
         .await?;
-    parse_translation(&completion.content)
+    Ok(parse_translation(&completion.content)?)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::client::fake::{live, Fake};
+    use crate::testing::TestStore;
     use pollster::block_on;
-    use serde_json::json;
+    use sapling_challenges::brief::FocusWord;
 
     fn profile(target: &str) -> LearnerProfile {
         LearnerProfile {
@@ -420,31 +422,39 @@ mod tests {
         }
     }
 
-    fn generate_args() -> GenerateTextArgs {
-        GenerateTextArgs {
+    fn learner(word_count: usize) -> Learner {
+        Learner {
             profile: profile("Spanish"),
+            word_count,
+        }
+    }
+
+    fn brief() -> TextBrief {
+        TextBrief {
+            learner: learner(ELEMENTARY),
             vocabulary: vec![],
             focus: vec![],
-            topic: None,
-            word_count: ELEMENTARY,
-            style: None,
+            known_count: 0,
         }
+    }
+
+    fn standard(brief: &TextBrief, topic: Option<&str>) -> ChatRequest {
+        generate_request(brief, topic, ReadingStyle::Standard)
     }
 
     #[test]
     fn the_generate_payload_is_capped_and_ordered() {
-        let mut args = generate_args();
-        args.profile.about = Some(format!("  {}  ", "a".repeat(600)));
-        args.topic = Some(format!(" {} ", "t".repeat(200)));
+        let mut args = brief();
+        args.learner.profile.about = Some(format!("  {}  ", "a".repeat(600)));
         args.vocabulary = vec![" gato ".into(), "Gato".into(), "".into(), "perro".into()];
-        args.focus = (0..20)
+        args.focus = (0..2)
             .map(|i| FocusWord {
                 term: format!("w{i}"),
                 meaning: "m".into(),
             })
             .collect();
 
-        let request = generate_request(&args);
+        let request = standard(&args, Some(&format!(" {} ", "t".repeat(200))));
         let payload = user_payload(&request);
         let keys: Vec<&str> = payload
             .as_object()
@@ -470,27 +480,27 @@ mod tests {
         assert_eq!(payload["topic"].as_str().unwrap().len(), MAX_TOPIC_CHARS);
         assert_eq!(payload["about"].as_str().unwrap().len(), MAX_ABOUT_CHARS);
         assert_eq!(payload["vocabulary"], json!(["gato", "perro"]));
-        assert_eq!(payload["focus"].as_array().unwrap().len(), MAX_FOCUS_WORDS);
+        assert_eq!(payload["focus"].as_array().unwrap().len(), 2);
         assert_eq!(payload["focus"][0], json!({ "t": "w0", "m": "m" }));
         assert_eq!(request.temperature, Some(0.9));
     }
 
     #[test]
     fn blank_optionals_stay_out_of_the_payload() {
-        let mut args = generate_args();
-        args.topic = Some("  ".into());
-        args.profile.about = Some("".into());
-        let payload = user_payload(&generate_request(&args));
+        let mut args = brief();
+        args.learner.profile.about = Some("".into());
+        let payload = user_payload(&standard(&args, Some("  ")));
         assert!(payload.get("topic").is_none());
         assert!(payload.get("about").is_none());
 
-        let lookup = user_payload(&lookup_request(&LookupWordArgs {
-            profile: profile("Spanish"),
-            word_count: ELEMENTARY,
-            term: " gato ".into(),
-            sentence: " El gato duerme. ".into(),
-            title: Some(" ".into()),
-        }));
+        let lookup = user_payload(&lookup_request(
+            &learner(ELEMENTARY),
+            &LookupWordArgs {
+                term: " gato ".into(),
+                sentence: " El gato duerme. ".into(),
+                title: Some(" ".into()),
+            },
+        ));
         assert_eq!(
             lookup,
             json!({ "native": "English", "target": "Spanish", "level": "elementary", "term": "gato", "sentence": "El gato duerme." })
@@ -499,19 +509,20 @@ mod tests {
 
     #[test]
     fn the_system_prompts_are_static() {
-        let a = generate_request(&generate_args());
-        let mut other = generate_args();
-        other.profile = profile("Mandarin");
-        other.topic = Some("trains".into());
-        assert_eq!(a.messages[0], generate_request(&other).messages[0]);
+        let mut other = brief();
+        other.learner.profile = profile("Mandarin");
+        assert_eq!(
+            standard(&brief(), None).messages[0],
+            standard(&other, Some("trains")).messages[0]
+        );
     }
 
     #[test]
     fn the_level_and_length_follow_the_library() {
         let at = |word_count: usize| {
-            let mut args = generate_args();
-            args.word_count = word_count;
-            let payload = user_payload(&generate_request(&args));
+            let mut args = brief();
+            args.learner = learner(word_count);
+            let payload = user_payload(&standard(&args, None));
             (payload["level"].clone(), payload["sentenceCount"].clone())
         };
         assert_eq!(at(0), (json!("beginner"), json!(6)));
@@ -521,29 +532,28 @@ mod tests {
         );
         assert_eq!(at(crate::ADVANCED_WORDS), (json!("advanced"), json!(12)));
 
-        let lookup = user_payload(&lookup_request(&LookupWordArgs {
-            profile: profile("Spanish"),
-            word_count: crate::ADVANCED_WORDS,
-            term: "gato".into(),
-            sentence: "El gato duerme.".into(),
-            title: None,
-        }));
+        let lookup = user_payload(&lookup_request(
+            &learner(crate::ADVANCED_WORDS),
+            &LookupWordArgs {
+                term: "gato".into(),
+                sentence: "El gato duerme.".into(),
+                title: None,
+            },
+        ));
         assert_eq!(lookup["level"], "advanced");
         assert!(!GENERATE_PROMPT.contains("interests"));
     }
 
     #[test]
     fn micro_story_sets_style_and_shorter_sentence_count() {
-        let mut args = generate_args();
-        args.style = Some(ReadingStyle::MicroStory);
-        args.word_count = crate::ADVANCED_WORDS;
-        let payload = user_payload(&generate_request(&args));
+        let mut args = brief();
+        args.learner = learner(crate::ADVANCED_WORDS);
+        let payload = user_payload(&generate_request(&args, None, ReadingStyle::MicroStory));
         assert_eq!(payload["style"], "micro-story");
         assert_eq!(payload["sentenceCount"], 8);
 
         // Standard style is omitted from the payload, matching the default.
-        args.style = Some(ReadingStyle::Standard);
-        let standard = user_payload(&generate_request(&args));
+        let standard = user_payload(&standard(&args, None));
         assert!(standard.get("style").is_none());
         assert_eq!(standard["sentenceCount"], 12);
     }
@@ -602,31 +612,53 @@ mod tests {
     }
 
     #[test]
+    fn a_written_text_lands_in_the_library_with_its_topic() {
+        let fake = Fake::default();
+        let mock = Llm::new(&fake, None);
+        let store = TestStore::new("Spanish");
+        let text = block_on(write_text(&mock, &store, &WriteTextArgs::default())).unwrap();
+        assert_eq!(text.title, "Una mesa para dos");
+        let stored = store.core("getText", json!([text.id]));
+        assert_eq!(stored["segments"].as_array().unwrap().len(), 4);
+        assert_eq!(stored["source"], "generated");
+        assert!(stored.get("topic").is_none());
+
+        let args = WriteTextArgs {
+            topic: Some(" food ".into()),
+            style: Some(ReadingStyle::MicroStory),
+        };
+        let mandarin = TestStore::new("Chinese (Mandarin)");
+        let text = block_on(write_text(&mock, &mandarin, &args)).unwrap();
+        assert_eq!(text.title, "一张两个人的桌子 (food)");
+        assert_eq!(mandarin.core("getText", json!([text.id]))["topic"], "food");
+    }
+
+    #[test]
+    fn a_text_is_asked_for_from_the_learners_own_words() {
+        let store = TestStore::new("Spanish");
+        store.word("gato", None);
+        let fake = Fake::replying(r#"{"title":"T","paragraphs":["Un gato."]}"#);
+        block_on(write_text(&live(&fake), &store, &WriteTextArgs::default())).unwrap();
+        let asked = fake.body(0)["messages"][1]["content"].clone();
+        let asked: Value = serde_json::from_str(asked.as_str().unwrap()).unwrap();
+        assert_eq!(asked["vocabulary"], json!(["gato"]));
+        assert_eq!(
+            asked["focus"],
+            json!([{ "t": "gato", "m": "meaning of gato" }])
+        );
+    }
+
+    #[test]
     fn the_mock_goes_through_the_parsers() {
         let fake = Fake::default();
         let mock = Llm::new(&fake, None);
-
-        let text = block_on(generate_text(&mock, &generate_args())).unwrap();
-        assert_eq!(text.title, "Una mesa para dos");
-        assert_eq!(text.segments.len(), 4);
-
-        let mut args = generate_args();
-        args.profile = profile("Chinese (Mandarin)");
-        args.topic = Some("food".into());
-        let text = block_on(generate_text(&mock, &args)).unwrap();
-        assert_eq!(text.title, "一张两个人的桌子 (food)");
-
-        let entry = block_on(look_up_word(
-            &mock,
-            &LookupWordArgs {
-                profile: profile("Spanish"),
-                word_count: 0,
-                term: " \"mesa\" ".into(),
-                sentence: "Una mesa.".into(),
-                title: None,
-            },
-        ))
-        .unwrap();
+        let store = TestStore::new("Spanish");
+        let args = LookupWordArgs {
+            term: " \"mesa\" ".into(),
+            sentence: "Una mesa.".into(),
+            title: None,
+        };
+        let entry = block_on(look_up_word(&mock, &store, &args)).unwrap();
         assert_eq!(entry.term, "\"mesa\"");
         assert_eq!(entry.meaning, "(meaning of \"\"mesa\"\")");
         assert_eq!(
@@ -634,15 +666,11 @@ mod tests {
             Some("(how \"\"mesa\"\" is used in this sentence)")
         );
 
-        let line = block_on(translate_line(
-            &mock,
-            &TranslateLineArgs {
-                profile: profile("Spanish"),
-                text: " Hola. ".into(),
-                title: None,
-            },
-        ))
-        .unwrap();
+        let args = TranslateLineArgs {
+            text: " Hola. ".into(),
+            title: None,
+        };
+        let line = block_on(translate_line(&mock, &store, &args)).unwrap();
         assert_eq!(line, "(translation of \"Hola.\")");
     }
 
@@ -650,15 +678,11 @@ mod tests {
     fn a_live_call_sends_the_prompt_and_parses_the_reply() {
         let fake = Fake::replying("```json\n{\"translation\":\"Hello.\"}\n```");
         let llm = live(&fake);
-        let line = block_on(translate_line(
-            &llm,
-            &TranslateLineArgs {
-                profile: profile("Spanish"),
-                text: "Hola.".into(),
-                title: Some("Saludos".into()),
-            },
-        ))
-        .unwrap();
+        let args = TranslateLineArgs {
+            text: "Hola.".into(),
+            title: Some("Saludos".into()),
+        };
+        let line = block_on(translate_line(&llm, &TestStore::new("Spanish"), &args)).unwrap();
         assert_eq!(line, "Hello.");
 
         let body = fake.body(0);

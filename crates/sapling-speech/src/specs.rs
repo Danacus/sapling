@@ -1,24 +1,11 @@
-//! Every model this crate downloads, pinned.
-//!
-//! A [`ModelSpec`] (or, for a single file, a [`ModelFile`]) is the *only* place a model is described — URL, exact byte
-//! size, sha256 and the files that must exist — so swapping one is a constant
-//! change here. The shape, and the one install every spec goes through, are
-//! `sapling-models`'; the pins are speech's, and live beside the engines that
-//! read them. Ungated by feature on purpose: three constants cost nothing, and
-//! one list is what the pin tests below walk.
+//! Every model this crate downloads, pinned: URL, exact size, sha256 and the
+//! files that must exist.
 
 use sapling_models::{ModelFile, ModelSpec};
 
-/// Kokoro multi-lang v1.1, fp32 — 103 speakers, Mandarin + English.
-///
-/// **fp32, and not int8, deliberately.** The release also ships
-/// `kokoro-int8-multi-lang-v1_1.tar.bz2` at 147 MB against this one's 365 MB,
-/// and the temptation is obvious. See the note in `tts/mod.rs` for what was
-/// measured: the int8 bug is the *WASM* build's, and one model on both hosts is
-/// still worth more than the megabytes.
-///
-/// The size and hash are of the release asset as published; they are not
-/// derived from anything and must be re-measured if the pin ever moves.
+/// Kokoro multi-lang v1.1: 103 speakers, Mandarin and English. fp32, not int8,
+/// because the int8 WASM build returns NaN samples and both hosts must sound
+/// the same.
 pub const KOKORO: ModelSpec = ModelSpec {
     dir: "kokoro-multi-lang-v1_1",
     url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_1.tar.bz2",
@@ -51,23 +38,8 @@ pub const CANTONESE_VITS: ModelSpec = ModelSpec {
     ],
 };
 
-/// SenseVoice small, int8 — the recognizer, covering zh, en, ja, ko and yue.
-///
-/// **int8 here, and that is not a contradiction of [`KOKORO`].** The reason
-/// Kokoro ships fp32 is that one model must sound the same on both hosts, and
-/// the browser's fp32 is the one that works; there is no browser recognizer at
-/// all, so nothing has to agree with anything. What is left is the trade on its
-/// own terms, and int8 wins it: 239 MB of weights against 938 MB, indexed
-/// against a quality difference nobody has been able to hear in a dictated
-/// sentence, on a phone that has to hold the voice model too.
-///
-/// **The archive is the int8-only one**, not the combined release asset. Both
-/// unpack the same `model.int8.onnx`, but the combined archive is 1,047,870,769
-/// bytes because it also carries the fp32 export — a gigabyte downloaded to
-/// keep a sixth of it. This one is 163 MB and contains exactly what is used.
-///
-/// It also ships `test_wavs/`, one sentence per language, which is what
-/// `tests/dictation.rs` transcribes.
+/// SenseVoice small, int8, covering zh, en, ja, ko and yue. The int8-only
+/// archive: the combined one is a gigabyte, for the same file.
 pub const SENSE_VOICE: ModelSpec = ModelSpec {
     dir: "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17",
     url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2",
@@ -76,9 +48,8 @@ pub const SENSE_VOICE: ModelSpec = ModelSpec {
     files: &["model.int8.onnx", "tokens.txt"],
 };
 
-/// Silero VAD — one file, no archive — which cuts a whole recording into the
-/// spans SenseVoice transcribes one at a time (`asr::segments`). Dictation does
-/// not use it: a learner's press is already one utterance.
+/// Silero VAD, one file, which cuts a whole recording into spans
+/// (`asr::segments`). Dictation does not use it.
 pub const SILERO_VAD: ModelFile = ModelFile {
     name: "silero_vad.onnx",
     url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
@@ -105,9 +76,8 @@ mod tests {
     #[test]
     fn every_pin_names_an_immutable_release_asset() {
         for spec in [&KOKORO, &CANTONESE_VITS, &SENSE_VOICE] {
-            // A tag, not `latest`, and not a branch: the bytes behind this URL
-            // may never change, because the size and hash beside it are
-            // constants.
+            // A tag, not `latest` or a branch: the bytes behind a pinned hash
+            // may not change.
             assert!(
                 spec.url
                     .starts_with("https://github.com/k2-fsa/sherpa-onnx/releases/download/"),

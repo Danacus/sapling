@@ -1,22 +1,15 @@
-/**
- * Render-time annotation: the status of every word, and whether it keeps its
- * reading.
- *
- * Pure and deterministic, so the coin flip is injected — the same contract
- * `$lib/challenges/serve` keeps. There is no clock here any more: a word's
- * strength is derived by the core when the item is read, and this module reads
- * the number.
- */
-
 import { describe, expect, it } from 'vitest';
 import { card } from '$lib/srs/memory.testing';
 
 import type { KnowledgeItem } from '$lib/types';
-import { annotateSentence, lookedUpGloss, termsFor } from './annotate';
-import type { AnnotateContext, ReadingWord } from './annotate';
+import { annotateLines, lookedUpGloss, termsFor } from './annotate';
+import type { AnnotateContext, ReadingWord, TokenizeFn } from './annotate';
 import { tokenizeByTerms } from './tokenize';
 
-/** Fixed instant: 2026-01-01T00:00:00.000Z. */
+function annotateSentence(text: string, tokenize: TokenizeFn, ctx: AnnotateContext): ReadingWord[] {
+	return annotateLines([text], tokenize, ctx)[0];
+}
+
 const NOW = Date.UTC(2026, 0, 1);
 
 /**
@@ -35,11 +28,7 @@ function item(term: string, strength = 0, romanization?: string): KnowledgeItem 
 	};
 }
 
-/**
- * A tokenizer that hands every word a reading, standing in for a real
- * romanizer: without one, "the reading was taken away" and "there never was
- * one" are the same null and nothing about visibility is observable.
- */
+/** Hands every word a reading, so one taken away can be told from one never there. */
 function withReadings(text: string, terms: readonly string[] = []) {
 	return tokenizeByTerms(text, terms).map((token) => ({
 		text: token.text,
@@ -223,11 +212,6 @@ describe('lookedUpGloss', () => {
 	});
 });
 
-/**
- * Two cards, one spelling. Everything here turns on the token's own reading,
- * which a real romanizer derives from the whole sentence — the only signal that
- * knows a 长 is being read `zhǎng` this time.
- */
 describe('homographs', () => {
 	/** A tokenizer that reads a fixed script: one reading per occurrence, in order. */
 	function reading(readings: (string | null)[]) {

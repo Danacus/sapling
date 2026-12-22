@@ -1,15 +1,6 @@
-//! Subtitles as an import format: a `.srt`/`.vtt`/`.json3` file, or the
-//! transcript panel off a video page, turned into cues that carry when they
-//! are spoken.
-//!
-//! A cue is what the text is stored as: one segment per cue, its span kept
-//! exactly. What this module removes is only what is presentation or
-//! repetition — markup, entities, line breaks inside a cue, and the rolling
-//! repeats of auto-generated captions. It never joins cues or re-cuts them into
-//! sentences: a sentence spread over two cues is two segments, each with the
-//! span it was shown for, which is what the follow view needs to highlight the
-//! line actually on screen. The timings are recovered here because this is the
-//! only moment they exist: the file is gone as soon as the import finishes.
+//! Subtitles: `.srt`, `.vtt`, `.json3`, or a video page's transcript panel,
+//! into timed cues. Only presentation and repetition are removed; cues are
+//! never joined or re-cut, so the follow view can highlight the line on screen.
 
 use serde_json::Value;
 use ts_rs::TS;
@@ -35,21 +26,15 @@ pub struct Cue {
     pub text: String,
 }
 
-/// How long a cue with nothing after it to end it is assumed to last: the last
-/// line of a transcript panel, or a final json3 event with no duration. Four
-/// seconds is a spoken sentence.
+/// How long a cue with nothing after it to end it is assumed to last.
 const LAST_CUE_MS: f64 = 4000.0;
 
-/// A character that sets its own spacing, so joining across it must not
-/// insert a space: Han, kana, Hangul, and the CJK and fullwidth punctuation
-/// that sits between them (`。`, `、`, `，`, `？`). Block ranges rather than
-/// Unicode script data, which would cost a table in the wasm build.
+/// A character joined without a space: Han, kana, Hangul, and CJK and fullwidth
+/// punctuation. Ranges, because script data would cost a table in the wasm
+/// build.
 fn is_cjk(c: char) -> bool {
-    // Hangul Jamo; CJK and Kangxi radicals; CJK symbols and punctuation;
-    // Hiragana and Katakana; Hangul compatibility Jamo; Kanbun through CJK
-    // compatibility; extension A; unified ideographs; Hangul syllables;
-    // compatibility ideographs; compatibility forms; fullwidth ASCII; halfwidth
-    // kana and Hangul; the supplementary ideograph planes.
+    // Jamo, radicals, punctuation, kana, ideographs, syllables, compatibility
+    // and fullwidth forms, and the supplementary ideograph planes.
     matches!(
         c as u32,
         0x1100..=0x11FF
@@ -69,9 +54,7 @@ fn is_cjk(c: char) -> bool {
     )
 }
 
-/// The separator between two pieces of text that were on different lines: a
-/// space everywhere except between two CJK characters, where a space is not a
-/// word boundary but a visible mark the source did not have.
+/// What joins text from two lines: a space, except between two CJK characters.
 fn joiner(before: &str, after: &str) -> &'static str {
     match (before.chars().next_back(), after.chars().next()) {
         (Some(left), Some(right)) if !(is_cjk(left) && is_cjk(right)) => " ",
@@ -102,9 +85,8 @@ fn digits(raw: &str, max: usize) -> Option<f64> {
     raw.parse().ok()
 }
 
-/// `HH:MM:SS.mmm` or `MM:SS.mmm`, either separator, in milliseconds. VTT writes
-/// the fraction with a dot and SRT with a comma, and both are seen with the
-/// hours omitted.
+/// `HH:MM:SS.mmm` or `MM:SS.mmm`, with a dot (VTT) or a comma (SRT), in
+/// milliseconds.
 fn parse_timestamp(raw: &str) -> Option<f64> {
     let (clock, fraction) = raw.trim().rsplit_once(['.', ','])?;
     let millis = digits(fraction, 3)? * 10f64.powi(3 - fraction.len() as i32);
@@ -170,12 +152,8 @@ fn decode_entities(text: &str) -> String {
         .replace("&amp;", "&")
 }
 
-/// One line of cue text, stripped of everything that is presentation.
-///
-/// Every angle-bracket run goes: styling tags (`<i>`, `<c.colorE5E5E5>`), voice
-/// spans (`<v Speaker>`), and the per-word timestamps (`<00:00:01.240>`)
-/// auto-generated captions carry. Stripping tags before decoding entities is
-/// what makes that safe: a real `<` in the dialogue was written `&lt;`.
+/// One line without its tags, voice spans and per-word timestamps. Tags go
+/// before entities are decoded: a real `<` was written `&lt;`.
 fn clean_line(line: &str) -> String {
     let mut stripped = String::with_capacity(line.len());
     let mut rest = line;
@@ -200,9 +178,7 @@ struct RawCue {
     lines: Vec<String>,
 }
 
-/// A file's blank-line-separated blocks, each as its lines, trimmed. A cue's
-/// text may not contain a blank line, so this is very nearly the whole of the
-/// SRT and VTT structure.
+/// A file's blank-line-separated blocks, each as its lines, trimmed.
 fn blocks(text: &str) -> Vec<Vec<&str>> {
     let mut out = Vec::new();
     let mut block: Vec<&str> = Vec::new();
@@ -233,18 +209,11 @@ fn is_vtt_chrome(first: &str) -> bool {
     })
 }
 
-/// Reads the cues out of an SRT or VTT body.
+/// The cues of an SRT or VTT body.
 ///
-/// One reader for both: after the header the two formats differ only in how
-/// the fraction is punctuated and in what may appear around a cue — VTT's
-/// `NOTE`/`STYLE`/`REGION` blocks, an identifier line before the timing, and
-/// settings after it, all presentation.
-///
-/// The one repair: a block with no timing line, straight after a cue, is folded
-/// back into that cue. YouTube's automatic captions leave the top line of their
-/// rolling window blank until it has filled, and a blank-line split cuts the
-/// cue in half there; dropping the orphan would lose the transcript's opening
-/// line.
+/// A block with no timing line straight after a cue belongs to that cue:
+/// YouTube's automatic captions leave their top line blank until it fills,
+/// which splits the cue there.
 fn parse_block_cues(text: &str) -> Vec<RawCue> {
     let normalized = normalize_newlines(text);
     let mut out: Vec<RawCue> = Vec::new();
@@ -294,12 +263,8 @@ fn parse_block_cues(text: &str) -> Vec<RawCue> {
     out
 }
 
-/// Reads a transcript panel: alternating timestamp and text lines.
-///
-/// The panel prints no end times, so a cue runs until the next one starts and
-/// the last gets [`LAST_CUE_MS`]. A line that is not a timestamp belongs to the
-/// timestamp before it; text before the first timestamp is the panel's own
-/// chrome and belongs to no cue.
+/// A transcript panel: alternating timestamp and text lines. A cue runs until
+/// the next one starts. Text before the first timestamp is the panel's own.
 fn parse_panel_cues(text: &str) -> Vec<RawCue> {
     let mut out: Vec<RawCue> = Vec::new();
     for raw in normalize_newlines(text).split('\n') {
@@ -330,11 +295,8 @@ fn parse_panel_cues(text: &str) -> Vec<RawCue> {
     out
 }
 
-/// The events of a `json3` document, or `None` for anything else.
-///
-/// Detection has to be certain rather than eager, because the paste box runs it
-/// on every keystroke: a `{` is not enough, an `events` array is not enough,
-/// and what settles it is an event carrying both an offset and segments.
+/// The events of a `json3` document. Settled by an event with both an offset
+/// and segments, as the paste box runs this on every keystroke.
 fn parse_json3(text: &str) -> Option<Vec<Value>> {
     let normalized = normalize_newlines(text);
     let trimmed = normalized.trim();
@@ -355,15 +317,9 @@ fn parse_json3(text: &str) -> Option<Vec<Value>> {
     carries_a_cue.then_some(events)
 }
 
-/// `json3` events as cues.
-///
-/// A cue's `segs` are **joined with nothing** — they are word-level pieces of
-/// one line and carry their own spaces. An event with **no `dDurationMs`** ends
-/// where the next event starts: those are the newline-only separators between
-/// lines and the last line of a paragraph, and a real auto-generated track is
-/// about half separators. The events with nothing to say are dropped *after*
-/// the boundaries are worked out, so a separator still marks where the line
-/// before it ended.
+/// `segs` are pieces of one line and join with nothing. An event with no
+/// `dDurationMs` ends where the next starts, so the empty separators are
+/// dropped only after the boundaries are worked out.
 fn parse_json3_cues(events: &[Value]) -> Vec<RawCue> {
     let timed: Vec<(f64, &Value)> = events
         .iter()
@@ -393,9 +349,7 @@ fn parse_json3_cues(events: &[Value]) -> Vec<RawCue> {
     out
 }
 
-/// Which of the four shapes `text` is, or `None` for ordinary prose — a learner
-/// who pastes an article must not have it reinterpreted because one line of it
-/// looked like a timestamp.
+/// Which of the four shapes `text` is, or `None` for prose.
 pub fn detect_subtitle_format(text: &str) -> Option<SubtitleFormat> {
     let normalized = normalize_newlines(text);
     let normalized = normalized.trim_start();
@@ -423,16 +377,9 @@ pub fn detect_subtitle_format(text: &str) -> Option<SubtitleFormat> {
     (parse_panel_cues(normalized).len() >= 2).then_some(SubtitleFormat::YoutubeTranscript)
 }
 
-/// Drops the repetition out of auto-generated captions.
-///
-/// YouTube's automatic captions *roll*: each cue repeats the line already on
-/// screen and adds the next under it, and a ten-millisecond transition cue
-/// between every pair shows the same text again. So a line is emitted the first
-/// time it is seen, keeps the timing of the cue it first appeared in, and a cue
-/// left with nothing is dropped — which disposes of the transition cues without
-/// recognising them. Applied to every format: two consecutive cues with
-/// identical text are a subtitle held across a shot change, and reading it
-/// twice is wrong there too.
+/// Drops the repetition of automatic captions, whose every cue repeats the line
+/// on screen and adds the next: a line is kept the first time it is seen, at
+/// that cue's timing, and an emptied cue is dropped.
 fn dedupe_rolling(cues: Vec<RawCue>) -> Vec<Cue> {
     let mut out = Vec::new();
     let mut previous = String::new();
@@ -500,9 +447,8 @@ intro
 和米饭。
 ";
 
-    /// What `yt-dlp --write-auto-subs` produces: a rolling two-line window, a
-    /// ten-millisecond transition cue between every pair, an empty top line
-    /// where the window has not filled yet, and per-word timestamps.
+    /// `yt-dlp --write-auto-subs`: a rolling two-line window, transition cues,
+    /// empty top lines and per-word timestamps.
     const ROLLING_VTT: &str = "WEBVTT
 Kind: captions
 Language: zh
@@ -535,10 +481,8 @@ Language: zh
 1:02:33
 最后一句。";
 
-    /// What `yt-dlp --sub-format json3` writes: a `wireMagic` header and sibling
-    /// arrays that are not events, a timed window definition with nothing to
-    /// read, word-level `segs`, a newline-only separator, and an event with no
-    /// `dDurationMs`.
+    /// `yt-dlp --sub-format json3`: a header, a window definition with no text,
+    /// word-level `segs`, a separator, and an event with no duration.
     const JSON3: &str = r#"{"wireMagic":"pb3","pens":[{}],"wpWinPositions":[{}],"events":[
         {"tStartMs":0,"dDurationMs":3270,"wWinId":1},
         {"tStartMs":1000,"dDurationMs":2000,"segs":[{"utf8":"我们去了饭馆"},{"utf8":"。","tOffsetMs":600}]},
@@ -670,9 +614,8 @@ Language: zh
 
     #[test]
     fn reads_json3_events_as_cues_joining_segs_with_nothing() {
-        // Five events in, three cues out: the window definition has no text,
-        // the separator's only text is a newline, and the event with no
-        // duration ends where the next one starts.
+        // The window definition and the separator leave no cue; the event with
+        // no duration ends where the next starts.
         assert_eq!(
             cues(JSON3),
             [

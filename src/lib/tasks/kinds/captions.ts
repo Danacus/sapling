@@ -1,23 +1,6 @@
 /**
- * `captions` — a YouTube video's subtitle track, fetched from YouTube.
- *
- * A task rather than an awaited call because it is two network round trips,
- * and the composer must not be a frozen form while they run. The runner owns
- * the status and the tray carries the failure, so the page holds nothing but
- * the source card the result becomes.
- *
- * **The result carries the file, not a parse of it.** What comes back is raw
- * `json3`, and this def hands the composer exactly that — because
- * `json3` is an *import format* (the core's `importSource`), so the fetched
- * text enters the identical path an uploaded `.srt` does: one `subtitles` source, one
- * `plan` derivation behind the card, the counter, the button and the import. A
- * parsed cue list would have been a second, parallel source of truth for the
- * one thing that composer deliberately derives once.
- *
- * The line count is in the result too, and it is the reason this def parses at
- * all: a track that yields nothing readable is a failure worth
- * reporting in the tray rather than a dead Add button the learner has to work
- * out for themselves, and the count is what the summary says.
+ * A YouTube video's subtitle track. The result is the raw `json3` file, which goes through
+ * `importSource` like an uploaded one.
  */
 
 import { fetchCaptions } from '$lib/media';
@@ -25,32 +8,19 @@ import type { CaptionTrack } from '$lib/media';
 import { importSource } from '$lib/db';
 import type { TaskKindDef } from '../types';
 
-/**
- * The video, and which of its tracks. Complete on purpose — the runner keeps an
- * input for Retry, so a fetch that failed on a rate limit can be re-run without
- * the composer having to still be showing the track list it came from.
- */
-export interface CaptionsInput extends CaptionTrack {
+interface CaptionsInput extends CaptionTrack {
 	videoId: string;
 }
 
-export interface CaptionsResult {
-	/** What to call the track where an uploaded file's name would go. */
+interface CaptionsResult {
 	name: string;
-	/** The track exactly as YouTube sent it: `json3`, for the composer to import. */
 	text: string;
-	/** How many lines (cues) it holds — what {@link captionsTask.summary} says. */
 	lines: number;
 }
 
 export const captionsTask = {
-	// Not serial: nothing here writes anything. The rate limit that matters is
-	// YouTube's, and one learner fetching one track at a time is nowhere near it.
 	serial: false,
 
-	// The requests take no signal, so cancelling drops the record without
-	// ending the work — which is what `cancellable: false` says, and what makes
-	// the tray word its button "Stop watching" (`tts-model` is the same shape).
 	cancellable: false,
 
 	title(input) {
@@ -58,8 +28,6 @@ export const captionsTask = {
 	},
 
 	async run(input, ctx) {
-		// Two steps, because the seconds go to two different things and a ledger
-		// that said one thing for a minute would not be telling anyone anything.
 		ctx.step('fetch', 'Asking YouTube');
 		const text = await fetchCaptions(input.videoId, input);
 

@@ -1,18 +1,11 @@
-<!--
-  A ruled ledger of what a task is doing and where the seconds went — the
-  step log the session screen grew for lesson generation, now shared with the
-  task tray.
-
-  Each step shows its own duration, the open one ticking, so "that felt long"
-  can be checked against a number — above all whether the time went into the
-  model call. The ticker runs only while a step is open, and only here: the
-  runner stamps `startedAt`/`endedAt` and never counts.
--->
+<!-- A task's steps with each one's seconds, the open one ticking. -->
 <script lang="ts">
 	import { fade } from 'svelte/transition';
 
-	import { motionMs } from '$lib/ui/motion';
 	import type { TaskStep } from '$lib/tasks';
+
+	import Icon from './Icon.svelte';
+	import { motionMs } from './motion';
 
 	let {
 		steps,
@@ -20,18 +13,12 @@
 		doneMessage
 	}: {
 		steps: TaskStep[];
-		/**
-		 * The whole run's duration once it has finished; `null` while it runs or
-		 * after it failed. Shown under the ledger with `doneMessage`.
-		 */
 		totalMs?: number | null;
-		/** Follows the total, e.g. "it's in the pool". Optional. */
 		doneMessage?: string;
 	} = $props();
 
 	const running = $derived(steps.some((step) => step.endedAt === undefined));
 
-	/** Ticks while a step is open, so its counter moves. */
 	let now = $state(Date.now());
 
 	$effect(() => {
@@ -53,7 +40,7 @@
 			<li class:done>
 				{#if done}
 					<span class="mark" aria-hidden="true">
-						<svg class="ico" viewBox="0 0 24 24"><path d="m5 12.8 4.4 4.4L19 7.6" /></svg>
+						<Icon name="check" size="0.95rem" />
 					</span>
 				{:else}
 					<span class="mark spinner" aria-hidden="true"></span>
@@ -71,7 +58,6 @@
 {/if}
 
 <style>
-	/* Hairline between entries, the same rule the word lists use. */
 	.steps {
 		display: flex;
 		flex-direction: column;
@@ -103,12 +89,6 @@
 		align-items: center;
 		justify-content: center;
 		flex: 0 0 1rem;
-	}
-
-	.mark .ico {
-		width: 0.95rem;
-		height: 0.95rem;
-		stroke-width: 1.9;
 	}
 
 	.spinner {

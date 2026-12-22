@@ -179,228 +179,235 @@
 			}
 		}
 	},
-	"getPool": [
-		{
-			"id": "ch-cloze",
-			"type": "cloze",
-			"direction": "toTarget",
-			"sentence": "Yo ___ un libro.",
-			"acceptedAnswers": [
-				"leo"
-			],
-			"wordBank": [
-				"leo",
-				"bebo",
-				"como",
-				"vivo"
-			],
-			"translationHint": "I read a book.",
-			"itemIds": [
-				"item-leer"
-			],
-			"length": 4,
-			"generatedAt": 1710061320000,
-			"timesServed": 0,
-			"lastServedAt": null,
-			"reported": false
-		},
-		{
-			"id": "ch-multi",
-			"type": "multi-cloze",
-			"direction": "toTarget",
-			"passage": "Yo ___1___ un libro y ___2___ agua.",
-			"gaps": [
-				{
-					"itemId": "item-leer",
+	"tables": {
+		"challenges": [
+			{
+				"id": "ch-cloze",
+				"content": {
+					"id": "ch-cloze",
+					"type": "cloze",
+					"direction": "toTarget",
+					"sentence": "Yo ___ un libro.",
 					"acceptedAnswers": [
 						"leo"
-					]
+					],
+					"wordBank": [
+						"leo",
+						"bebo",
+						"como",
+						"vivo"
+					],
+					"translationHint": "I read a book.",
+					"itemIds": [
+						"item-leer"
+					],
+					"length": 4
 				},
-				{
-					"itemId": "item-beber",
-					"acceptedAnswers": [
-						"bebo"
-					]
-				}
-			],
-			"wordBank": [
-				"leo",
-				"bebo",
-				"como",
-				"vivo"
-			],
-			"itemIds": [
-				"item-leer",
-				"item-beber"
-			],
-			"length": 8,
-			"generatedAt": 1710061320000,
-			"timesServed": 0,
-			"lastServedAt": null,
-			"reported": false
-		}
-	],
-	"poolSize": 2,
-	"getChallengesByIds": [
-		{
-			"id": "ch-cloze",
-			"type": "cloze",
-			"direction": "toTarget",
-			"sentence": "Yo ___ un libro.",
-			"acceptedAnswers": [
-				"leo"
-			],
-			"wordBank": [
-				"leo",
-				"bebo",
-				"como",
-				"vivo"
-			],
-			"translationHint": "I read a book.",
-			"itemIds": [
-				"item-leer"
-			],
-			"length": 4
-		},
-		{
-			"id": "ch-multi",
-			"type": "multi-cloze",
-			"direction": "toTarget",
-			"passage": "Yo ___1___ un libro y ___2___ agua.",
-			"gaps": [
-				{
-					"itemId": "item-leer",
-					"acceptedAnswers": [
-						"leo"
-					]
+				"generatedAt": 1710061320000,
+				"topic": null,
+				"reported": 0,
+				"timesServed": 0,
+				"lastServedAt": null
+			},
+			{
+				"id": "ch-multi",
+				"content": {
+					"id": "ch-multi",
+					"type": "multi-cloze",
+					"direction": "toTarget",
+					"passage": "Yo ___1___ un libro y ___2___ agua.",
+					"gaps": [
+						{
+							"itemId": "item-leer",
+							"acceptedAnswers": [
+								"leo"
+							]
+						},
+						{
+							"itemId": "item-beber",
+							"acceptedAnswers": [
+								"bebo"
+							]
+						}
+					],
+					"wordBank": [
+						"leo",
+						"bebo",
+						"como",
+						"vivo"
+					],
+					"itemIds": [
+						"item-leer",
+						"item-beber"
+					],
+					"length": 8
 				},
-				{
-					"itemId": "item-beber",
-					"acceptedAnswers": [
-						"bebo"
-					]
-				}
+				"generatedAt": 1710061320000,
+				"topic": null,
+				"reported": 0,
+				"timesServed": 0,
+				"lastServedAt": null
+			}
+		],
+		"results": [
+			{
+				"id": "ev-result-cloze",
+				"challengeId": "ch-cloze",
+				"verdict": "wrong",
+				"answerGiven": "lea",
+				"at": 1710061800000,
+				"shown": "pick-4"
+			},
+			{
+				"id": "ev-result-later",
+				"challengeId": "ch-multi",
+				"verdict": "correct",
+				"answerGiven": "1: leo · 2: bebo",
+				"at": 1710063000000,
+				"shown": "extra-2"
+			},
+			{
+				"id": "ev-result-multi",
+				"challengeId": "ch-multi",
+				"verdict": "wrong",
+				"answerGiven": "1: lei · 2: bebe",
+				"at": 1710061920000,
+				"shown": "answers"
+			}
+		],
+		"ratings": [
+			{
+				"key": "base",
+				"value": 0.5646706377316207,
+				"margin": 0.4799621797716536,
+				"startMargin": 0.5,
+				"at": 1710063000000,
+				"answers": 3
+			},
+			{
+				"key": "challenge:cloze/pick-4",
+				"value": -0.4726580532806043,
+				"margin": 1.2489233186692743,
+				"startMargin": 1.5,
+				"at": 1710061800000,
+				"answers": 1
+			},
+			{
+				"key": "challenge:multi-cloze/answers",
+				"value": 0.43458631825008126,
+				"margin": 1.3008451183854044,
+				"startMargin": 1.5,
+				"at": 1710061920000,
+				"answers": 1
+			},
+			{
+				"key": "challenge:multi-cloze/extra-2",
+				"value": -0.31294746854783106,
+				"margin": 1.3217988008132375,
+				"startMargin": 1.5,
+				"at": 1710063000000,
+				"answers": 1
+			},
+			{
+				"key": "scale",
+				"value": 0.5256309101154587,
+				"margin": 0.4890349657978015,
+				"startMargin": 0.5,
+				"at": 1710063000000,
+				"answers": 3
+			},
+			{
+				"key": "slope:cloze",
+				"value": 0.10790498861338427,
+				"margin": 0.0994206034731111,
+				"startMargin": 0.1,
+				"at": 1710061800000,
+				"answers": 1
+			},
+			{
+				"key": "slope:multi-cloze",
+				"value": 0.09990570445635272,
+				"margin": 0.09749808386013148,
+				"startMargin": 0.1,
+				"at": 1710063000000,
+				"answers": 2
+			}
+		],
+		"writeCards": []
+	},
+	"activity": {
+		"today": "2024-03-12",
+		"streak": 1,
+		"longestStreak": 1,
+		"activeDays": 1,
+		"answers": 3,
+		"days": [
+			{
+				"day": "2024-03-10",
+				"answers": 3,
+				"correct": 1,
+				"almost": 0,
+				"wrong": 2,
+				"reviewed": 4,
+				"lookups": 0,
+				"added": 2,
+				"total": 9,
+				"shade": 4,
+				"minutes": 0,
+				"sessions": [
+					{
+						"id": "words-1710061200000",
+						"at": 1710061200000,
+						"mode": "words",
+						"minutes": 0,
+						"answers": 0,
+						"words": 2,
+						"characters": 0,
+						"reviews": 0
+					},
+					{
+						"id": "practice-1710061200000",
+						"at": 1710061800000,
+						"mode": "practice",
+						"minutes": 0,
+						"answers": 3,
+						"words": 0,
+						"characters": 0,
+						"reviews": 0
+					}
+				]
+			}
+		],
+		"months": [
+			{
+				"month": "2024-03",
+				"activeDays": 1,
+				"answers": 3,
+				"accepted": 1,
+				"reviewed": 4,
+				"lookups": 0,
+				"added": 2
+			}
+		],
+		"deck": {
+			"from": "2024-03-10",
+			"due": [
+				1,
+				1,
+				2
 			],
-			"wordBank": [
-				"leo",
-				"bebo",
-				"como",
-				"vivo"
+			"cards": [
+				2,
+				2,
+				2
 			],
-			"itemIds": [
-				"item-leer",
-				"item-beber"
-			],
-			"length": 8
+			"mature": [
+				0,
+				0,
+				0
+			]
 		}
-	],
-	"recentResults": [
-		{
-			"challengeId": "ch-multi",
-			"verdict": "correct",
-			"answerGiven": "1: leo · 2: bebo",
-			"at": 1710063000000,
-			"shown": "extra-2"
-		},
-		{
-			"challengeId": "ch-multi",
-			"verdict": "wrong",
-			"answerGiven": "1: lei · 2: bebe",
-			"at": 1710061920000,
-			"shown": "answers"
-		},
-		{
-			"challengeId": "ch-cloze",
-			"verdict": "wrong",
-			"answerGiven": "lea",
-			"at": 1710061800000,
-			"shown": "pick-4"
-		}
-	],
-	"getRatings": [
-		{
-			"key": "base",
-			"value": 0.5646706377316207,
-			"margin": 0.4799621797716536,
-			"startMargin": 0.5,
-			"at": 1710063000000,
-			"answers": 3
-		},
-		{
-			"key": "challenge:cloze/pick-4",
-			"value": -0.4726580532806043,
-			"margin": 1.2489233186692743,
-			"startMargin": 1.5,
-			"at": 1710061800000,
-			"answers": 1
-		},
-		{
-			"key": "challenge:multi-cloze/answers",
-			"value": 0.43458631825008126,
-			"margin": 1.3008451183854044,
-			"startMargin": 1.5,
-			"at": 1710061920000,
-			"answers": 1
-		},
-		{
-			"key": "challenge:multi-cloze/extra-2",
-			"value": -0.31294746854783106,
-			"margin": 1.3217988008132375,
-			"startMargin": 1.5,
-			"at": 1710063000000,
-			"answers": 1
-		},
-		{
-			"key": "scale",
-			"value": 0.5256309101154587,
-			"margin": 0.4890349657978015,
-			"startMargin": 0.5,
-			"at": 1710063000000,
-			"answers": 3
-		},
-		{
-			"key": "slope:cloze",
-			"value": 0.10790498861338427,
-			"margin": 0.0994206034731111,
-			"startMargin": 0.1,
-			"at": 1710061800000,
-			"answers": 1
-		},
-		{
-			"key": "slope:multi-cloze",
-			"value": 0.09990570445635272,
-			"margin": 0.09749808386013148,
-			"startMargin": 0.1,
-			"at": 1710063000000,
-			"answers": 2
-		}
-	],
-	"getDailyActivity": [
-		{
-			"day": "2024-03-10",
-			"count": 3,
-			"correct": 1,
-			"almost": 0,
-			"wrong": 2,
-			"reviewed": 4,
-			"lookups": 0,
-			"added": 2
-		}
-	],
-	"deckHistory": [
-		{
-			"day": "2024-03-10",
-			"due": 1,
-			"cards": 2,
-			"mature": 0
-		},
-		{
-			"day": "2024-03-12",
-			"due": 2,
-			"cards": 2,
-			"mature": 0
-		}
-	],
+	},
 	"studySessions": [
 		{
 			"id": "words-1710061200000",
@@ -426,7 +433,6 @@
 	"getTexts": [],
 	"getText": {},
 	"missingObjects": [],
-	"getCharacters": [],
 	"writingSession": [],
 	"getReviewSettings": {
 		"templates": {
@@ -599,12 +605,6 @@
 			"deck": "words",
 			"due": 2,
 			"owed": 2,
-			"new": 0
-		},
-		{
-			"deck": "writing",
-			"due": 0,
-			"owed": 0,
 			"new": 0
 		}
 	],

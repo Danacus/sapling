@@ -1,26 +1,17 @@
-/**
- * Importing a v3 file is a **union**, not a restore.
- *
- * The file is a log, so its events are merged in by id and the read model is
- * rebuilt from the result. That is what makes an import safe to repeat and safe
- * to run on a device that has kept living since the file was written: a word
- * deleted since stays deleted, and a profile edited since is not reverted.
- */
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
+	activity,
 	deleteItem,
 	deleteText,
 	getAllItems,
-	getDailyActivity,
 	getKnownTerms,
-	getPool,
 	getProfile,
 	getTexts,
 	importData,
 	saveProfile
 } from '$lib/db';
-import type { SyncEvent } from './events';
+import type { SyncEvent } from './events.testing';
 import { setBackendForTesting } from './backend';
 import { makeTestBackend, type TestBackend } from './backend.testing';
 
@@ -114,7 +105,6 @@ function file(list: SyncEvent[]): string {
 	return JSON.stringify({ version: 3, exportedAt: 9999, events: list });
 }
 
-/** The same history as it would look in another device's log: different ids. */
 function foreign(list: SyncEvent[]): SyncEvent[] {
 	return list.map((event) => ({ ...event, id: `${event.id}-B`, device: 'devB' }));
 }
@@ -122,9 +112,9 @@ function foreign(list: SyncEvent[]): SyncEvent[] {
 async function readModel() {
 	return {
 		items: await getAllItems(),
-		pool: await getPool(),
+		pool: await store.query('SELECT * FROM challenges'),
 		profile: await getProfile(),
-		activity: await getDailyActivity(),
+		activity: await activity(),
 		texts: await getTexts(),
 		known: await getKnownTerms(),
 		lookups: await store.query<{ term: string; itemId: string | null; textId: string }>(

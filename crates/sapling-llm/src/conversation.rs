@@ -1,8 +1,6 @@
-//! Conversation mode: the setup call that picks a scene, and the turn loop
-//! where a teacher plays it with the learner. A turn's reply is an envelope —
-//! the spoken line, its translation, what the teacher heard and what it
-//! corrected — so a correction never enters the spoken line. The one tool is
-//! `add_words`, the assistant's own.
+//! Conversation mode: the call that picks a scene, and the turn where a teacher
+//! plays it. A turn's reply is an envelope, so a correction never enters the
+//! spoken line.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -10,16 +8,19 @@ use serde_json::{json, Value};
 use ts_rs::TS;
 
 use sapling_domain::types::{
-    ConversationCorrection, ConversationLearnerTurn, ConversationLine, ConversationOutcome,
-    ConversationScenario, ConversationTeacherTurn, KnowledgeItem, Level, Speaker, TeacherRole,
+    ConversationCorrection, ConversationDetail, ConversationExchange, ConversationLearnerTurn,
+    ConversationLine, ConversationOutcome, ConversationScenario, ConversationTeacherTurn,
+    KnowledgeItem, LearnerRole, Level, Speaker, TeacherRole,
 };
 
 use crate::client::{ChatRequest, Completion, ErrorKind, Llm, LlmError, Message, Transport};
 use crate::json::{fenced, parse_reply, strict_schema};
 use crate::reading::MAX_TOPIC_CHARS;
 use crate::text::{same_romanization, template};
-use crate::tools::{self, mock_call, word_lines, LoopError, ToolContext, ToolName};
-use crate::{level_for, non_blank, truncated, LearnerProfile};
+use crate::tools::{self, mock_call, word_lines, ToolName};
+use crate::{
+    level_for, needed, non_blank, trimmed, truncated, Learner, LearnerProfile, Outcome, Store,
+};
 
 const SCENARIO_PROMPT: &str = include_str!("../prompts/scenario.txt");
 const TEACHER_PROMPT: &str = include_str!("../prompts/teacher.txt");
@@ -36,48 +37,20 @@ const MAX_SCENARIO_TOKENS: u32 = 2000;
 /// When the model said nothing usable: a pause, never words put in its mouth.
 pub const ROUND_LIMIT_REPLY: &str = "…";
 
-#[derive(Debug, Clone, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, Deserialize, TS)]
 pub struct ScenarioArgs {
-    pub profile: LearnerProfile,
-    /// How many words the learner's library holds: the level the scene is
-    /// pitched at ([`level_for`]). The host counts, since this call lends no
-    /// word list; a turn reads its own off the [`ToolContext`].
-    pub word_count: usize,
     /// Blank means "you choose".
     #[serde(default)]
     #[ts(optional)]
     pub topic: Option<String>,
 }
 
-/// The transcript, as stored.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(untagged)]
-pub enum ConversationTurn {
-    Learner(ConversationLearnerTurn),
-    Teacher(ConversationTeacherTurn),
-}
-
 #[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct TurnArgs {
-    pub profile: LearnerProfile,
-    pub scenario: ConversationScenario,
-    pub history: Vec<ConversationTurn>,
+    pub conversation_id: String,
     /// Exactly what the learner typed.
     pub text: String,
-}
-
-/// One exchange. `heard` and `correction` belong to the learner's message,
-/// not the teacher's line, and are never both set.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
-pub struct TurnResult {
-    pub teacher: ConversationTeacherTurn,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub heard: Option<ConversationLine>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub correction: Option<ConversationCorrection>,
 }
 
 #[derive(Debug, Deserialize, Serialize, JsonSchema)]
@@ -144,25 +117,21 @@ fn line(raw: Line) -> Option<ConversationLine> {
     let text = raw.text.trim();
     (!text.is_empty()).then(|| ConversationLine {
         text: text.to_owned(),
-        reading: non_blank(raw.reading.as_deref()).map(str::to_owned),
+        reading: trimmed(raw.reading.as_deref()),
     })
 }
 
-fn owned(text: Option<&str>) -> Option<String> {
-    non_blank(text).map(str::to_owned)
-}
-
-pub fn scenario_request(args: &ScenarioArgs) -> ChatRequest {
-    let profile = &args.profile;
+pub fn scenario_request(learner: &Learner, topic: Option<&str>) -> ChatRequest {
+    let profile = &learner.profile;
     let system = template(
         SCENARIO_PROMPT,
         &[
-            ("level", level_for(args.word_count).as_str()),
+            ("level", level_for(learner.word_count).as_str()),
             ("target", &profile.target_language),
             ("native", &profile.native_language),
         ],
     );
-    let user = match non_blank(args.topic.as_deref()) {
+    let user = match non_blank(topic) {
         Some(topic) => format!(
             "Topic the learner asked for: {}",
             truncated(topic, MAX_TOPIC_CHARS)
@@ -191,9 +160,9 @@ pub fn parse_scenario(raw: &str) -> Result<ConversationScenario, LlmError> {
         )
     };
     let reply: SceneReply = parse_reply(raw).ok_or_else(unusable)?;
-    let setting = owned(Some(&reply.setting)).ok_or_else(unusable)?;
-    let teacher_role = owned(Some(&reply.teacher_role)).ok_or_else(unusable)?;
-    let learner_role = owned(Some(&reply.learner_role)).ok_or_else(unusable)?;
+    let setting = trimmed(Some(&reply.setting)).ok_or_else(unusable)?;
+    let teacher_role = trimmed(Some(&reply.teacher_role)).ok_or_else(unusable)?;
+    let learner_role = trimmed(Some(&reply.learner_role)).ok_or_else(unusable)?;
     let opener = match reply.first_speaker {
         FirstSpeaker::Teacher => reply.opener.and_then(line),
         FirstSpeaker::Learner => None,
@@ -202,8 +171,8 @@ pub fn parse_scenario(raw: &str) -> Result<ConversationScenario, LlmError> {
         setting,
         teacher_role,
         learner_role,
-        goal: owned(reply.goal.as_deref()),
-        complication: owned(reply.complication.as_deref()),
+        goal: trimmed(reply.goal.as_deref()),
+        complication: trimmed(reply.complication.as_deref()),
         first_speaker: if opener.is_some() {
             Speaker::Teacher
         } else {
@@ -211,7 +180,7 @@ pub fn parse_scenario(raw: &str) -> Result<ConversationScenario, LlmError> {
         },
         opener_translation: opener
             .as_ref()
-            .and(owned(reply.opener_translation.as_deref())),
+            .and(trimmed(reply.opener_translation.as_deref())),
         opener,
     })
 }
@@ -220,9 +189,9 @@ fn mock_fixture() -> Value {
     serde_json::from_str(MOCK).expect("a fixture is JSON")
 }
 
-fn mock_scenario(args: &ScenarioArgs) -> String {
+fn mock_scenario(topic: Option<&str>) -> String {
     let mut scene = mock_fixture()["scenario"].take();
-    if let Some(topic) = non_blank(args.topic.as_deref()) {
+    if let Some(topic) = non_blank(topic) {
         let setting = format!(
             "{} You asked to talk about: {topic}.",
             scene["setting"].as_str().unwrap_or_default()
@@ -232,14 +201,19 @@ fn mock_scenario(args: &ScenarioArgs) -> String {
     fenced(&scene)
 }
 
-pub async fn start<T: Transport>(
+/// Writes a scene, stores it and answers its conversation's id.
+pub async fn start<T: Transport, S: Store>(
     llm: &Llm<T>,
+    store: &S,
     args: &ScenarioArgs,
-) -> Result<ConversationScenario, LlmError> {
+) -> Outcome<String> {
+    let learner = crate::learner(store).await?;
+    let topic = non_blank(args.topic.as_deref());
     let completion = llm
-        .complete_or_mock(&scenario_request(args), || mock_scenario(args))
+        .complete_or_mock(&scenario_request(&learner, topic), || mock_scenario(topic))
         .await?;
-    parse_scenario(&completion.content)
+    let scene = parse_scenario(&completion.content)?;
+    Ok(store.ask("addConversation", json!([scene, topic])).await?)
 }
 
 /// A hard shape rather than "at their level", and always a question at the
@@ -277,7 +251,6 @@ pub fn system_prompt(
     items: &[KnowledgeItem],
 ) -> String {
     let target = profile.target_language.as_str();
-    // `items` is the whole word list the host lent, so its size is the library's.
     let level = level_for(items.len());
     let goal_block = match scenario.goal.as_deref() {
         Some(goal) => {
@@ -320,38 +293,30 @@ fn replay(line: &ConversationLine) -> Value {
     json!({ "text": line.text, "reading": line.reading })
 }
 
-/// Learner turns as typed; teacher turns as the whole envelope they came from,
-/// `heard` and `correction` paired back from the message they were about — a
-/// bare line would teach the model the wrong contract, once per turn.
-fn history_messages(history: &[ConversationTurn]) -> Vec<Message> {
-    history
-        .iter()
-        .enumerate()
-        .map(|(index, turn)| match turn {
-            ConversationTurn::Learner(learner) => Message::User(learner.text.clone()),
-            ConversationTurn::Teacher(teacher) => {
-                let answered = match index.checked_sub(1).map(|i| &history[i]) {
-                    Some(ConversationTurn::Learner(learner)) => Some(learner),
-                    _ => None,
-                };
-                let envelope = json!({
-                    "reply": replay(&teacher.reply),
-                    "translation": teacher.translation,
-                    "heard": answered.and_then(|l| l.heard.as_ref()).map(replay),
-                    "correction": answered.and_then(|l| l.correction.as_ref()).map(|c| json!({
-                        "corrected": replay(&c.corrected),
-                        "note": c.note,
-                    })),
-                    "outcome": teacher.outcome,
-                    "outcomeNote": teacher.outcome_note,
-                });
-                Message::Assistant {
-                    content: envelope.to_string(),
-                    tool_calls: Vec::new(),
-                }
-            }
-        })
-        .collect()
+/// The teacher's lines go back as the whole envelope they came from: a bare
+/// line would teach the model the wrong contract.
+fn history_messages(history: &[ConversationExchange]) -> Vec<Message> {
+    let mut messages = Vec::new();
+    for ConversationExchange {
+        learner, teacher, ..
+    } in history
+    {
+        let learner = learner.as_ref();
+        messages.extend(learner.map(|learner| Message::User(learner.text.clone())));
+        let envelope = json!({
+            "reply": replay(&teacher.reply),
+            "translation": teacher.translation,
+            "heard": learner.and_then(|l| l.heard.as_ref()).map(replay),
+            "correction": learner.and_then(|l| l.correction.as_ref()).map(|c| json!({
+                "corrected": replay(&c.corrected),
+                "note": c.note,
+            })),
+            "outcome": teacher.outcome,
+            "outcomeNote": teacher.outcome_note,
+        });
+        messages.push(Message::assistant(envelope.to_string()));
+    }
+    messages
 }
 
 struct Parsed {
@@ -370,15 +335,15 @@ fn parse_turn(raw: &str) -> Parsed {
         let outcome = reply.outcome.map(ConversationOutcome::from);
         let outcome_note = outcome
             .as_ref()
-            .and_then(|_| owned(reply.outcome_note.as_deref()));
+            .and_then(|_| trimmed(reply.outcome_note.as_deref()));
         Some(Parsed {
             reply: line(reply.reply)?,
-            translation: owned(reply.translation.as_deref()),
+            translation: trimmed(reply.translation.as_deref()),
             heard: reply.heard.and_then(line),
             correction: reply.correction.and_then(|c| {
                 Some(ConversationCorrection {
                     corrected: line(c.corrected)?,
-                    note: owned(c.note.as_deref()),
+                    note: trimmed(c.note.as_deref()),
                 })
             }),
             outcome,
@@ -417,18 +382,28 @@ fn is_no_op(typed: &str, corrected: &ConversationLine) -> bool {
             .is_some_and(|reading| same_romanization(typed, reading))
 }
 
-pub async fn send<T: Transport, C: ToolContext>(
+/// Plays one exchange, stores it after the latest one and answers it. A failed
+/// turn stores nothing.
+pub async fn send<T: Transport, S: Store>(
     llm: &Llm<T>,
-    ctx: &C,
+    store: &S,
     args: &TurnArgs,
-) -> Result<TurnResult, LoopError> {
-    let items = ctx.all_items().await?;
+) -> Outcome<ConversationExchange> {
+    let learner = crate::learner(store).await?;
+    let items: Vec<KnowledgeItem> = store.ask("getAllItems", json!([])).await?;
+    let detail: ConversationDetail = needed(
+        store
+            .ask("getConversation", json!([args.conversation_id]))
+            .await?,
+        "That conversation was deleted.",
+    )?;
+    let scenario = &detail.conversation.scenario;
     let mut messages = vec![Message::System(system_prompt(
-        &args.profile,
-        &args.scenario,
+        &learner.profile,
+        scenario,
         &items,
     ))];
-    messages.extend(history_messages(&args.history));
+    messages.extend(history_messages(&detail.exchanges));
     messages.push(Message::User(args.text.clone()));
 
     let request = ChatRequest {
@@ -440,12 +415,12 @@ pub async fn send<T: Transport, C: ToolContext>(
     };
     let ran = tools::run(
         llm,
-        ctx,
+        store,
         request,
         &[ToolName::AddWords],
         MAX_TOOL_ROUNDS,
         true,
-        |messages| mock_turn(args, messages),
+        |messages| mock_turn(&detail, &args.text, messages),
     )
     .await?;
 
@@ -464,23 +439,27 @@ pub async fn send<T: Transport, C: ToolContext>(
             .filter(|line| line.text != args.text.trim()),
     };
     // Only scenes with a goal can resolve with an outcome.
-    let (outcome, outcome_note) = if args.scenario.goal.is_some() {
+    let (outcome, outcome_note) = if scenario.goal.is_some() {
         (parsed.outcome, parsed.outcome_note)
     } else {
         (None, None)
     };
-    Ok(TurnResult {
-        teacher: ConversationTeacherTurn {
-            role: TeacherRole::Teacher,
-            reply: parsed.reply,
-            translation: parsed.translation,
-            actions: ran.actions,
-            outcome,
-            outcome_note,
-        },
+    let learner = ConversationLearnerTurn {
+        role: LearnerRole::Learner,
+        text: args.text.clone(),
         heard,
         correction,
-    })
+    };
+    let teacher = ConversationTeacherTurn {
+        role: TeacherRole::Teacher,
+        reply: parsed.reply,
+        translation: parsed.translation,
+        actions: ran.actions,
+        outcome,
+        outcome_note,
+    };
+    let exchange = json!([args.conversation_id, learner, teacher]);
+    Ok(store.ask("addExchange", exchange).await?)
 }
 
 /// Capitalized and full-stopped: a rewrite that reliably differs from what
@@ -497,9 +476,8 @@ fn tidied(text: &str) -> Option<String> {
 }
 
 /// Offline, the mock plays the teacher: `term = meaning` lines become an
-/// `add_words` call, then a canned reply by turn number — the second message
-/// gets a correction, the third a `heard` line.
-fn mock_turn(args: &TurnArgs, messages: &[Message]) -> Completion {
+/// `add_words` call, then a canned reply by turn number.
+fn mock_turn(detail: &ConversationDetail, text: &str, messages: &[Message]) -> Completion {
     if let [.., Message::User(said)] = messages {
         let words = word_lines(said);
         if !words.is_empty() {
@@ -507,15 +485,15 @@ fn mock_turn(args: &TurnArgs, messages: &[Message]) -> Completion {
         }
     }
     let fixture = mock_fixture();
-    let spoken = args
-        .history
+    let spoken = detail
+        .exchanges
         .iter()
-        .filter(|turn| matches!(turn, ConversationTurn::Learner(_)))
+        .filter(|exchange| exchange.learner.is_some())
         .count();
     let replies = fixture["replies"].as_array().expect("mock replies");
     let reply = &replies[spoken % replies.len()];
-    let rewrite = tidied(&args.text).map(|text| json!({ "text": text, "reading": null }));
-    let resolved = spoken == 3 && args.scenario.goal.is_some();
+    let rewrite = tidied(text).map(|text| json!({ "text": text, "reading": null }));
+    let resolved = spoken == 3 && detail.conversation.scenario.goal.is_some();
     let envelope = json!({
         "reply": { "text": reply["text"], "reading": null },
         "translation": reply["translation"],
@@ -527,10 +505,7 @@ fn mock_turn(args: &TurnArgs, messages: &[Message]) -> Completion {
         "outcome": if resolved { Some("achieved") } else { None },
         "outcomeNote": if resolved { Some(&fixture["outcomeNote"]) } else { None },
     });
-    Completion {
-        content: fenced(&envelope),
-        tool_calls: Vec::new(),
-    }
+    fenced(&envelope).into()
 }
 
 #[cfg(test)]
@@ -538,16 +513,35 @@ mod tests {
     use super::*;
     use crate::client::fake::{live, ok, Fake};
     use crate::client::HttpResponse;
-    use crate::tools::tests::item;
-    use crate::tools::MemoryTools;
+    use crate::testing::TestStore;
     use pollster::block_on;
-    use sapling_domain::types::{ConversationAction, LearnerRole};
+    use sapling_domain::types::{ConversationAction, ItemKind};
 
     fn profile() -> LearnerProfile {
         LearnerProfile {
             native_language: "English".into(),
             target_language: "Mandarin".into(),
             about: None,
+        }
+    }
+
+    fn learner_of(word_count: usize) -> Learner {
+        Learner {
+            profile: profile(),
+            word_count,
+        }
+    }
+
+    fn item(id: &str, term: &str, romanization: Option<&str>) -> KnowledgeItem {
+        KnowledgeItem {
+            id: id.into(),
+            kind: ItemKind::Vocab,
+            term: term.into(),
+            meaning: format!("meaning of {term}"),
+            romanization: romanization.map(str::to_owned),
+            notes: None,
+            introduced_at: 1.0,
+            cards: None,
         }
     }
 
@@ -571,35 +565,41 @@ mod tests {
         }
     }
 
-    fn learner(text: &str) -> ConversationTurn {
-        ConversationTurn::Learner(ConversationLearnerTurn {
-            role: LearnerRole::Learner,
-            text: text.into(),
-            heard: None,
-            correction: None,
-        })
+    /// A stored conversation playing `scene`, and what was said in it.
+    struct Stage {
+        store: TestStore,
+        id: String,
     }
 
-    fn teacher(text: &str) -> ConversationTurn {
-        ConversationTurn::Teacher(ConversationTeacherTurn {
-            role: TeacherRole::Teacher,
-            reply: ConversationLine {
+    impl Stage {
+        fn new(scene: &ConversationScenario) -> Stage {
+            let store = TestStore::new("Mandarin");
+            let id = store.core("addConversation", json!([scene]));
+            Stage {
+                id: id.as_str().unwrap().to_owned(),
+                store,
+            }
+        }
+
+        fn said(&self, learner: Value, teacher: &str) {
+            let teacher = json!({
+                "role": "teacher", "reply": { "text": teacher }, "translation": "t", "actions": []
+            });
+            self.store
+                .core("addExchange", json!([self.id, learner, teacher]));
+        }
+
+        fn send(&self, llm: &Llm<&Fake>, text: &str) -> ConversationExchange {
+            let args = TurnArgs {
+                conversation_id: self.id.clone(),
                 text: text.into(),
-                reading: None,
-            },
-            translation: Some("t".into()),
-            actions: vec![],
-            outcome: None,
-            outcome_note: None,
-        })
-    }
+            };
+            block_on(send(llm, &self.store, &args)).unwrap()
+        }
 
-    fn turn_args(text: &str, history: Vec<ConversationTurn>) -> TurnArgs {
-        TurnArgs {
-            profile: profile(),
-            scenario: scene(),
-            history,
-            text: text.into(),
+        fn stored(&self) -> Vec<Value> {
+            let detail = self.store.core("getConversation", json!([self.id]));
+            serde_json::from_value(detail["exchanges"].clone()).unwrap()
         }
     }
 
@@ -620,8 +620,10 @@ mod tests {
         })
     }
 
-    fn run(fake: &Fake, args: &TurnArgs) -> TurnResult {
-        block_on(send(&live(fake), &MemoryTools::default(), args)).unwrap()
+    /// One turn in a fresh conversation: the learner's half, and the teacher's.
+    fn run(fake: &Fake, text: &str) -> (ConversationLearnerTurn, ConversationTeacherTurn) {
+        let exchange = Stage::new(&scene()).send(&live(fake), text);
+        (exchange.learner.unwrap(), exchange.teacher)
     }
 
     #[test]
@@ -670,11 +672,10 @@ mod tests {
 
     #[test]
     fn the_scenario_request_is_strict_and_carries_the_topic() {
-        let request = scenario_request(&ScenarioArgs {
-            profile: profile(),
-            word_count: crate::ELEMENTARY_WORDS,
-            topic: Some(format!(" {} ", "x".repeat(200))),
-        });
+        let request = scenario_request(
+            &learner_of(crate::ELEMENTARY_WORDS),
+            Some(&format!(" {} ", "x".repeat(200))),
+        );
         let (name, schema) = request.schema.unwrap();
         assert_eq!(name, "conversation_scenario");
         assert_eq!(schema["required"].as_array().unwrap().len(), 8);
@@ -694,34 +695,32 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        let fresh = scenario_request(&ScenarioArgs {
-            profile: profile(),
-            word_count: 0,
-            topic: None,
-        });
+        let fresh = scenario_request(&learner_of(0), None);
         assert!(matches!(&fresh.messages[0], Message::System(system)
             if system.starts_with("You set up goal-driven role-play scenes for a beginner learner")));
     }
 
     #[test]
-    fn the_mock_scene_names_the_topic() {
-        let scene = block_on(start(
-            &Llm::new(&Fake::default(), None),
-            &ScenarioArgs {
-                profile: profile(),
-                word_count: 0,
-                topic: Some("football".into()),
-            },
-        ))
-        .unwrap();
-        assert!(scene
-            .setting
+    fn a_started_scene_is_stored_with_its_topic_and_opener() {
+        let store = TestStore::new("Spanish");
+        let args = ScenarioArgs {
+            topic: Some(" football ".into()),
+        };
+        let id = block_on(start(&Llm::new(&Fake::default(), None), &store, &args)).unwrap();
+        let stored = store.core("getConversation", json!([id]));
+        let conversation = &stored["conversation"];
+        assert_eq!(conversation["topic"], "football");
+        assert!(conversation["scenario"]["setting"]
+            .as_str()
+            .unwrap()
             .ends_with("You asked to talk about: football."));
-        assert_eq!(scene.opener.unwrap().text, "¡Hola! ¿Qué te pongo?");
+        let opener = &stored["exchanges"][0];
+        assert_eq!(opener["teacher"]["reply"]["text"], "¡Hola! ¿Qué te pongo?");
         assert_eq!(
-            scene.opener_translation.as_deref(),
-            Some("Hello! What can I get you?")
+            opener["teacher"]["translation"],
+            "Hello! What can I get you?"
         );
+        assert!(opener.get("learner").is_none());
     }
 
     #[test]
@@ -756,25 +755,20 @@ mod tests {
 
     #[test]
     fn history_replays_as_dialogue_with_each_envelope_paired_to_its_message() {
-        let corrected = ConversationLearnerTurn {
-            role: LearnerRole::Learner,
-            text: "wo yao cha".into(),
-            heard: None,
-            correction: Some(ConversationCorrection {
-                corrected: ConversationLine {
-                    text: "我要茶。".into(),
-                    reading: Some("wǒ yào chá.".into()),
-                },
-                note: None,
-            }),
-        };
-        let history = vec![
-            teacher("你好"),
-            ConversationTurn::Learner(corrected),
-            teacher("好的"),
-        ];
+        let mut opened = scene();
+        opened.opener = Some(ConversationLine {
+            text: "你好".into(),
+            reading: None,
+        });
+        opened.opener_translation = Some("t".into());
+        let stage = Stage::new(&opened);
+        let corrected = json!({
+            "role": "learner", "text": "wo yao cha",
+            "correction": { "corrected": { "text": "我要茶。", "reading": "wǒ yào chá." } }
+        });
+        stage.said(corrected, "好的");
         let fake = Fake::new(vec![reply(envelope(Value::Null, Value::Null))]);
-        run(&fake, &turn_args("xie xie", history));
+        assert_eq!(stage.send(&live(&fake), "xie xie").index, 2.0);
         let messages = fake.body(0)["messages"].clone();
         let first: Value = serde_json::from_str(messages[1]["content"].as_str().unwrap()).unwrap();
         assert_eq!(
@@ -800,17 +794,11 @@ mod tests {
             Value::Null,
             json!({ "corrected": line, "note": "tones" }),
         ))]);
-        let result = run(&fake, &turn_args("ni hao ma?", vec![]));
-        assert_eq!(result.correction, None);
-        assert_eq!(result.heard.unwrap().text, "你好吗?");
-        assert_eq!(
-            result.teacher.translation.as_deref(),
-            Some("What do you want?")
-        );
-        assert_eq!(
-            result.teacher.reply.reading.as_deref(),
-            Some("nǐ yào shénme?")
-        );
+        let (learner, teacher) = run(&fake, "ni hao ma?");
+        assert_eq!(learner.correction, None);
+        assert_eq!(learner.heard.unwrap().text, "你好吗?");
+        assert_eq!(teacher.translation.as_deref(), Some("What do you want?"));
+        assert_eq!(teacher.reply.reading.as_deref(), Some("nǐ yào shénme?"));
     }
 
     #[test]
@@ -819,9 +807,9 @@ mod tests {
             json!({ "text": "我要茶。", "reading": "wǒ yào chá." }),
             json!({ "corrected": { "text": "我要茶。", "reading": "wǒ yào chá." }, "note": " " }),
         ))]);
-        let result = run(&fake, &turn_args("wo yao cai", vec![]));
-        assert_eq!(result.heard, None);
-        let correction = result.correction.unwrap();
+        let (learner, _) = run(&fake, "wo yao cai");
+        assert_eq!(learner.heard, None);
+        let correction = learner.correction.unwrap();
         assert_eq!(correction.corrected.text, "我要茶。");
         assert_eq!(correction.note, None);
     }
@@ -832,7 +820,7 @@ mod tests {
             json!({ "text": "你好", "reading": null }),
             Value::Null,
         ))]);
-        assert_eq!(run(&fake, &turn_args("你好", vec![])).heard, None);
+        assert_eq!(run(&fake, "你好").0.heard, None);
     }
 
     #[test]
@@ -840,14 +828,11 @@ mod tests {
         let fake = Fake::new(vec![Ok(ok(
             json!({ "choices": [{ "message": { "content": "你好!" } }] }),
         ))]);
-        assert_eq!(
-            run(&fake, &turn_args("hi", vec![])).teacher.reply.text,
-            "你好!"
-        );
+        assert_eq!(run(&fake, "hi").1.reply.text, "你好!");
         let fake = Fake::new(vec![reply(json!({ "reply": "a bare string" }))]);
-        let result = run(&fake, &turn_args("hi", vec![]));
-        assert_eq!(result.teacher.reply.text, ROUND_LIMIT_REPLY);
-        assert_eq!(result.teacher.translation, None);
+        let (_, teacher) = run(&fake, "hi");
+        assert_eq!(teacher.reply.text, ROUND_LIMIT_REPLY);
+        assert_eq!(teacher.translation, None);
     }
 
     #[test]
@@ -860,8 +845,8 @@ mod tests {
             )),
             reply(envelope(Value::Null, Value::Null)),
         ]);
-        let ctx = MemoryTools::default();
-        let result = block_on(send(&live(&fake), &ctx, &turn_args("cha", vec![]))).unwrap();
+        let stage = Stage::new(&scene());
+        let result = stage.send(&live(&fake), "cha");
         assert_eq!(fake.body(0)["tools"].as_array().unwrap().len(), 1);
         assert_eq!(
             fake.body(0)["response_format"]["json_schema"]["name"],
@@ -885,38 +870,53 @@ mod tests {
                 ok: true
             }]
         );
-        assert_eq!(ctx.items.borrow()[0].romanization.as_deref(), Some("chá"));
+        assert_eq!(stage.store.items()[0]["romanization"], "chá");
     }
 
     #[test]
-    fn the_mock_files_words_and_walks_the_correction_and_heard_paths() {
+    fn the_mock_files_words_walks_the_correction_and_heard_paths_and_resolves() {
         let fake = Fake::default();
         let llm = Llm::new(&fake, None);
-        let ctx = MemoryTools::default();
-        let first = block_on(send(&llm, &ctx, &turn_args("helado = ice cream", vec![]))).unwrap();
+        let mut goal = scene();
+        goal.goal = Some("Order an ice cream.".into());
+        let stage = Stage::new(&goal);
+
+        let first = stage.send(&llm, "helado = ice cream");
         assert_eq!(first.teacher.reply.text, "Muy bien. ¿Algo más?");
         assert_eq!(first.teacher.actions[0].tool, "add_words");
-        assert_eq!(ctx.items.borrow().len(), 1);
-        assert_eq!(
-            (first.heard.as_ref(), first.correction.as_ref()),
-            (None, None)
-        );
+        assert_eq!(stage.store.terms(), ["helado"]);
+        let said = first.learner.unwrap();
+        assert_eq!((said.heard, said.correction), (None, None));
 
-        let second = block_on(send(
-            &llm,
-            &ctx,
-            &turn_args("un helado", vec![learner("x"), teacher("y")]),
-        ))
-        .unwrap();
+        let second = stage.send(&llm, "un helado").learner.unwrap();
         assert_eq!(second.correction.unwrap().corrected.text, "Un helado.");
         assert_eq!(second.heard, None);
 
-        let history = vec![learner("x"), teacher("y"), learner("x"), teacher("y")];
-        let third = block_on(send(&llm, &ctx, &turn_args("agua", history))).unwrap();
-        assert_eq!(third.heard.unwrap().text, "Agua.");
-        assert_eq!(third.correction, None);
+        let third = stage.send(&llm, "agua");
+        let said = third.learner.unwrap();
+        assert_eq!(said.heard.unwrap().text, "Agua.");
+        assert_eq!(said.correction, None);
         assert_eq!(third.teacher.outcome, None);
+
+        let last = stage.send(&llm, "¿algo secreto?");
+        assert_eq!(last.teacher.outcome, Some(ConversationOutcome::Achieved));
+        assert_eq!(stage.stored().last().unwrap(), &json!(last));
         assert!(fake.requests.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_failed_turn_stores_nothing_and_a_deleted_scene_is_said_so() {
+        let stage = Stage::new(&scene());
+        let args = TurnArgs {
+            conversation_id: stage.id.clone(),
+            text: "hola".into(),
+        };
+        let fake = Fake::new(vec![Err("offline".into())]);
+        assert!(block_on(send(&live(&fake), &stage.store, &args)).is_err());
+        assert!(stage.stored().is_empty());
+        stage.store.core("deleteConversation", json!([stage.id]));
+        let error = block_on(send(&live(&fake), &stage.store, &args)).unwrap_err();
+        assert_eq!(error.message(), "That conversation was deleted.");
     }
 
     #[test]
@@ -938,9 +938,7 @@ mod tests {
             "outcomeNote": "You got the full refund."
         });
         let fake = Fake::new(vec![reply(resolved_reply.clone())]);
-        let mut args = turn_args("我有发票", vec![]);
-        args.scenario = goal_scene;
-        let result = run(&fake, &args);
+        let result = Stage::new(&goal_scene).send(&live(&fake), "我有发票");
         assert_eq!(result.teacher.outcome, Some(ConversationOutcome::Achieved));
         assert_eq!(
             result.teacher.outcome_note.as_deref(),
@@ -949,8 +947,8 @@ mod tests {
 
         // A scene without a goal drops any spurious outcome from the model.
         let fake_no_goal = Fake::new(vec![reply(resolved_reply)]);
-        let no_goal = run(&fake_no_goal, &turn_args("我有发票", vec![]));
-        assert_eq!(no_goal.teacher.outcome, None);
-        assert_eq!(no_goal.teacher.outcome_note, None);
+        let (_, no_goal) = run(&fake_no_goal, "我有发票");
+        assert_eq!(no_goal.outcome, None);
+        assert_eq!(no_goal.outcome_note, None);
     }
 }

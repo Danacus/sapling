@@ -1,13 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-	audioCacheKey,
-	audioCacheUrl,
-	formatCacheSize,
-	LruCache,
-	planEviction,
-	type StoredClip
-} from './cache';
+import { audioCacheKey, audioCacheUrl, LruCache, planEviction, type StoredClip } from './cache';
 
 describe('LruCache', () => {
 	it('returns what was put in, and undefined for misses', () => {
@@ -55,7 +48,7 @@ describe('LruCache', () => {
 		cache.set('a', 1);
 		cache.clear();
 		expect(cache.size).toBe(0);
-		expect(cache.has('a')).toBe(false);
+		expect(cache.get('a')).toBeUndefined();
 	});
 
 	it('never accepts a cap below one', () => {
@@ -159,26 +152,5 @@ describe('planEviction', () => {
 		const clips = [clip('b', 80, 2), clip('a', 80, 1)];
 		planEviction(clips, 100);
 		expect(clips.map((entry) => entry.url)).toEqual(['b', 'a']);
-	});
-});
-
-describe('formatCacheSize', () => {
-	it('reports an empty cache as zero rather than a stray unit', () => {
-		expect(formatCacheSize(0)).toBe('0 kB');
-		expect(formatCacheSize(-1)).toBe('0 kB');
-		expect(formatCacheSize(Number.NaN)).toBe('0 kB');
-	});
-
-	it('never rounds a non-empty cache down to nothing', () => {
-		expect(formatCacheSize(120)).toBe('1 kB');
-	});
-
-	it('uses decimal kB below a megabyte', () => {
-		expect(formatCacheSize(150_000)).toBe('150 kB');
-	});
-
-	it('switches to MB above a megabyte', () => {
-		expect(formatCacheSize(37_400_000)).toBe('37 MB');
-		expect(formatCacheSize(100 * 1024 * 1024)).toBe('105 MB');
 	});
 });

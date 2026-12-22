@@ -1,7 +1,6 @@
-//! A one-shot loopback listener for OpenRouter's sign-in. This window has no
-//! origin a callback can reach, so the system browser is sent back to
-//! `http://localhost:<port>/callback` instead, and the code arrives here.
-//! Tauri-free: `lib.rs` turns the answer into an event.
+//! A one-shot loopback listener for OpenRouter's sign-in: this window has no
+//! origin a callback can reach, so the system browser is sent to
+//! `http://localhost:<port>/callback`.
 
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, TcpListener, TcpStream};
@@ -61,8 +60,8 @@ impl Listener {
     }
 
     /// Answers requests until one is the callback, the deadline passes or
-    /// `stop` says so. Each connection gets its own thread, so a browser's
-    /// speculative connection that never sends anything holds nothing up.
+    /// `stop` says so. Each connection has its own thread, so a browser's
+    /// silent speculative one holds nothing up.
     pub fn wait(&self, deadline: Instant, stop: impl Fn() -> bool) -> Option<Callback> {
         let (tx, rx) = mpsc::channel();
         loop {

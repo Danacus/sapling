@@ -1,7 +1,5 @@
-//! `sapling-sync`'s store over the native core: what a native frontend (a CLI,
-//! say) hands `sapling_sync::run` beside a transport of its own. Each call is
-//! one [`CoreHandle::run`] and answers before its future is polled, which is
-//! fine for a cycle that awaits each call before the next.
+//! `sapling-sync`'s store over the native core. Each call answers before its
+//! future is polled.
 
 use std::future::{ready, Future};
 

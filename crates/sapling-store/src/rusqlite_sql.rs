@@ -1,9 +1,5 @@
-//! `sapling-db`'s [`Sql`] seam over rusqlite — the adapter a native host uses,
-//! and the one `sapling-db`'s own tests run the golden fixtures through.
-//!
-//! It lives here rather than in `sapling-db` so the database crate never
-//! mentions rusqlite, and a wasm build that borrows the browser's sqlite-wasm
-//! through its own adapter never links a second SQLite.
+//! `sapling-db`'s [`Sql`] seam over rusqlite. Here so a wasm build never links
+//! a second SQLite.
 
 use std::sync::Arc;
 
@@ -12,13 +8,8 @@ use rusqlite::{params_from_iter, Connection};
 
 use sapling_db::{Error, Param, Result, Row, Sql, SqlValue};
 
-/// How many compiled statements the connection keeps.
-///
-/// The core issues around seventy fixed statement shapes, plus a few whose text
-/// varies with the call — an `IN (?, ?, …)` as wide as the id list, an `UPDATE`
-/// naming whichever fields a patch carries. This is comfortably above the fixed
-/// set, so the hot ones (one `SELECT` and three to six writes per event
-/// materialised) are never the ones a widening `IN` list evicts.
+/// Comfortably above the core's fixed statement shapes, so the ones whose text
+/// varies with the call never evict a hot one.
 const STATEMENT_CACHE: usize = 128;
 
 pub struct RusqliteSql {
@@ -69,18 +60,13 @@ fn from_sqlite(value: ValueRef<'_>) -> SqlValue {
     }
 }
 
-/// Every statement is compiled once and kept: the core issues the same few
-/// dozen shapes over and over — three to six writes for every event
-/// materialised — and recompiling them per call was most of what a pulled page
-/// of a thousand events spent its time on. SQLite re-prepares a cached
-/// statement itself when the schema under it changes, which is what makes the
-/// drop-and-rebuild in `open_schema` safe.
+/// SQLite re-prepares a cached statement when the schema changes under it, so
+/// `open_schema`'s drop-and-rebuild is safe.
 impl Sql for RusqliteSql {
     fn exec(&self, sql: &str, params: &[Param]) -> Result<()> {
         if params.is_empty() {
-            // A script, possibly of several statements — the DDL, `BEGIN`, a
-            // `DELETE`. A prepared statement is one statement, so this path
-            // cannot be cached without silently dropping the rest of the script.
+            // A script may hold several statements; preparing it would silently
+            // drop all but the first.
             return self.conn.execute_batch(sql).map_err(sqlite_error);
         }
         self.conn

@@ -1,13 +1,9 @@
-/**
- * The OCR worker: fetches and caches the models, holds the ONNX sessions and
- * runs the whole page — preprocessing, both models, decoding — off the window
- * thread. One page at a time; the window queues.
- */
+/** The OCR worker: downloads the models and runs whole pages off the window thread. */
 import * as ort from 'onnxruntime-web/webgpu';
 
 import type { ModelSet } from './models';
 import { detBoxes, detInput, recDecode, recInput, type OcrLine, type Raster } from './pipeline';
-import type { OcrBackend, OcrRequest, OcrResponse } from './protocol';
+import type { OcrRequest, OcrResponse } from './protocol';
 
 // From the CDN, at exactly the installed version (`vite.config.ts` says why).
 ort.env.wasm.wasmPaths = `https://cdn.jsdelivr.net/npm/onnxruntime-web@${ort.env.versions.web}/dist/`;
@@ -48,18 +44,16 @@ async function fetchCached(url: string, id: number, label: string): Promise<Arra
 }
 
 interface Loaded {
-	key: string;
+	set: string;
 	det: ort.InferenceSession;
 	rec: ort.InferenceSession;
 	dict: string[];
-	backend: string;
 }
 
 let loaded: Loaded | undefined;
 
-async function load(set: ModelSet, backend: OcrBackend, id: number): Promise<Loaded> {
-	const key = `${set.id}:${backend}`;
-	if (loaded?.key === key) return loaded;
+async function load(set: ModelSet, id: number): Promise<Loaded> {
+	if (loaded?.set === set.id) return loaded;
 	await loaded?.det.release();
 	await loaded?.rec.release();
 	loaded = undefined;
@@ -69,18 +63,16 @@ async function load(set: ModelSet, backend: OcrBackend, id: number): Promise<Loa
 		fetchCached(set.dict, id, 'dictionary')
 	]);
 	post({ id, kind: 'progress', stage: 'Starting the models', done: 0, total: 0 });
-	const gpu = backend !== 'wasm' && 'gpu' in navigator;
 	const options: ort.InferenceSession.SessionOptions = {
-		executionProviders: gpu ? ['webgpu', 'wasm'] : ['wasm']
+		executionProviders: 'gpu' in navigator ? ['webgpu', 'wasm'] : ['wasm']
 	};
 	const lines = new TextDecoder().decode(dict).split(/\r?\n/);
 	if (lines.at(-1) === '') lines.pop();
 	loaded = {
-		key,
+		set: set.id,
 		det: await ort.InferenceSession.create(new Uint8Array(det), options),
 		rec: await ort.InferenceSession.create(new Uint8Array(rec), options),
-		dict: lines,
-		backend: gpu ? 'webgpu' : 'wasm'
+		dict: lines
 	};
 	return loaded;
 }
@@ -121,24 +113,14 @@ self.onmessage = (event: MessageEvent<OcrRequest>) => {
 	queue = queue.then(() => run(event.data));
 };
 
-async function run({ id, raster, set, backend }: OcrRequest) {
+async function run({ id, raster, set }: OcrRequest) {
 	if (id !== latest) {
 		post({ id, kind: 'error', message: 'superseded' });
 		return;
 	}
 	try {
-		const started = performance.now();
-		const models = await load(set, backend, id);
-		const loadMs = performance.now() - started;
-		const t = performance.now();
-		const lines = await recognize(raster, models, id);
-		post({
-			id,
-			kind: 'done',
-			lines,
-			timings: { loadMs, pageMs: performance.now() - t },
-			backend: models.backend
-		});
+		const models = await load(set, id);
+		post({ id, kind: 'done', lines: await recognize(raster, models, id) });
 	} catch (cause) {
 		post({ id, kind: 'error', message: cause instanceof Error ? cause.message : String(cause) });
 	}

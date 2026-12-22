@@ -1,171 +1,80 @@
-//! The model calls by name, like the `Backend` table but async and without
-//! `Core`: stateless, so the window runs them and never the database Worker.
-//! Each method takes one argument object; the table also generates the
-//! TypeScript `Llm` interface and `LLM_METHODS` (`llm.ts`). The tool-calling
-//! ones also need the host's [`ToolContext`].
+//! The use cases around a model call, by name, over the host's [`Transport`]
+//! and the core as a [`Store`].
 
 use serde_json::{json, Value};
 
-use sapling_domain::types::ConversationScenario;
+use sapling_challenges::vocabulary::NewWord;
+use sapling_domain::types::ConversationExchange;
 use sapling_llm::chat::{self, AssistantTurn, ChatArgs};
-use sapling_llm::conversation::{self, ScenarioArgs, TurnArgs, TurnResult};
-use sapling_llm::escalation::{self, EscalationArgs, EscalationReply};
+use sapling_llm::conversation::{self, ScenarioArgs, TurnArgs};
+use sapling_llm::escalation::{self, EscalationArgs, Explanation};
 use sapling_llm::gloss::{self, GlossWordsArgs, GlossedWord};
-use sapling_llm::lesson::{self, BatchArgs, BatchResult};
-use sapling_llm::reading::TranslateLineArgs;
-use sapling_llm::reading::{self, GenerateTextArgs, GlossEntry, LookupWordArgs, ReadingTextDraft};
-use sapling_llm::tools::{self as word_tools, AddWordsParams, LoopError, ToolContext, ToolOutcome};
-use sapling_llm::word_batch::{self, WordBatch, WordBatchArgs};
-use sapling_llm::{Llm, LlmError, Transport};
+use sapling_llm::lesson::TopUpArgs;
+use sapling_llm::reading::{
+    self, GlossEntry, LookupWordArgs, TranslateLineArgs, WriteTextArgs, WrittenText,
+};
+use sapling_llm::top_up::{self, TopUpResult};
+use sapling_llm::word_batch::{self, WordGridArgs};
+use sapling_llm::{Failure, Llm, Store, Transport};
 
-use crate::required;
+use crate::arguments;
 
-/// Why a call failed: the model's side, or a malformed call (or the host's
-/// store failing under a tool).
-#[derive(Debug)]
-pub enum LlmFailure {
-    Model(LlmError),
-    Call(String),
-}
-
-impl From<LlmError> for LlmFailure {
-    fn from(error: LlmError) -> Self {
-        LlmFailure::Model(error)
-    }
-}
-
-impl From<LoopError> for LlmFailure {
-    fn from(error: LoopError) -> Self {
-        match error {
-            LoopError::Model(error) => LlmFailure::Model(error),
-            LoopError::Store(error) => LlmFailure::Call(error.0),
+calls! {
+    [async] "llm" dispatch_llm llm_methods visit_llm_types
+    [T: Transport, S: Store](llm: &Llm<T>, store: &S) -> Failure {
+        /// Writes what practice is short of into the pool. Reports progress.
+        topUp(args: TopUpArgs) -> TopUpResult {
+            top_up::top_up(llm, store, &args).await?
         }
-    }
-}
-
-impl From<word_tools::StoreError> for LlmFailure {
-    fn from(error: word_tools::StoreError) -> Self {
-        LlmFailure::Call(error.0)
-    }
-}
-
-fn needs<C>(tools: Option<&C>) -> Result<&C, LlmFailure> {
-    tools.ok_or_else(|| LlmFailure::Call("this call needs a tool context".to_owned()))
-}
-
-macro_rules! llm {
-    (
-        |$llm:ident, $tools:ident| {
-            $(
-                $(#[doc = $doc:literal])*
-                $method:ident($arg:ident: $ty:ty) -> $ret:ty $body:block
-            )*
+        /// One question about the answer just given, which may overturn it.
+        escalate(args: EscalationArgs) -> Explanation {
+            escalation::escalate(llm, store, &args).await?
         }
-    ) => {
-        /// Runs one model call by name.
-        #[allow(non_snake_case)]
-        pub async fn dispatch_llm<T: Transport, C: ToolContext>(
-            $llm: &Llm<T>,
-            $tools: Option<&C>,
-            method: &str,
-            args: &[Value],
-        ) -> Result<Value, LlmFailure> {
-            match method {
-                $(
-                    stringify!($method) => {
-                        let $arg: $ty =
-                            required(method, args, 0).map_err(|e| LlmFailure::Call(e.0))?;
-                        let value: $ret = $body.await.map_err(LlmFailure::from)?;
-                        serde_json::to_value(value).map_err(|e| LlmFailure::Call(e.to_string()))
-                    }
-                )*
-                _ => Err(LlmFailure::Call(format!("Unknown llm method {method}"))),
-            }
-        }
-
-        #[cfg(test)]
-        pub(crate) fn llm_methods(cfg: &ts_rs::Config) -> Vec<crate::typescript::Method> {
-            vec![$(
-                crate::typescript::Method {
-                    name: stringify!($method),
-                    docs: &[$($doc),*],
-                    params: vec![(stringify!($arg), false, <$ty as ts_rs::TS>::name(cfg))],
-                    returns: <$ret as ts_rs::TS>::name(cfg),
-                },
-            )*]
-        }
-
-        #[cfg(test)]
-        pub(crate) fn visit_llm_types(visitor: &mut impl ts_rs::TypeVisitor) {
-            $(
-                visitor.visit::<$ty>();
-                visitor.visit::<$ret>();
-            )*
-        }
-    };
-}
-
-llm! {
-    |llm, tools| {
-        /// A text written out of the learner's vocabulary, paragraphs only.
-        generateReadingText(args: GenerateTextArgs) -> ReadingTextDraft {
-            reading::generate_text(llm, &args)
+        /// Writes a text out of the learner's own words into the library.
+        writeText(args: WriteTextArgs) -> WrittenText {
+            reading::write_text(llm, store, &args).await?
         }
         /// One word explained in the sentence it stands in.
         lookUpWord(args: LookupWordArgs) -> GlossEntry {
-            reading::look_up_word(llm, &args)
+            reading::look_up_word(llm, store, &args).await?
         }
         /// One segment in the learner's native language.
         translateLine(args: TranslateLineArgs) -> String {
-            reading::translate_line(llm, &args)
+            reading::translate_line(llm, store, &args).await?
         }
         /// Meanings for the words a learner picked from a text, each in its sentence.
         glossWords(args: GlossWordsArgs) -> Vec<GlossedWord> {
-            gloss::gloss_words(llm, &args)
+            gloss::gloss_words(llm, store, &args).await?
         }
-        /// A grid of everyday or topic words for "Check what you know".
-        wordBatch(args: WordBatchArgs) -> WordBatch {
-            word_batch::word_batch(llm, &args)
-        }
-        /// A top-up: one request per wire type, a few at a time. Reports progress.
-        generateBatch(args: BatchArgs) -> BatchResult {
-            lesson::generate_batch(llm, &args)
-        }
-        /// One follow-up about a graded answer, which may overturn it.
-        escalate(args: EscalationArgs) -> EscalationReply {
-            escalation::escalate(llm, &args)
+        /// New words for "Check what you know"; none is added.
+        wordGrid(args: WordGridArgs) -> Vec<NewWord> {
+            word_batch::word_grid(llm, store, &args).await?
         }
         /// One chat-assistant turn, with the word-list tools.
         sendChatMessage(args: ChatArgs) -> AssistantTurn {
-            chat::send(llm, needs(tools)?, &args)
+            chat::send(llm, store, &args).await?
         }
-        /// The scene a conversation plays.
-        startConversation(args: ScenarioArgs) -> ConversationScenario {
-            conversation::start(llm, &args)
+        /// Writes the scene a conversation plays; answers the conversation's id.
+        startConversation(args: ScenarioArgs) -> String {
+            conversation::start(llm, store, &args).await?
         }
-        /// One conversation exchange: the teacher's line, and what it heard or corrected.
-        sendTurn(args: TurnArgs) -> TurnResult {
-            conversation::send(llm, needs(tools)?, &args)
-        }
-        /// `add_words` without a model: the reader's "Add to my words".
-        addWords(args: AddWordsParams) -> ToolOutcome {
-            word_tools::add_words(&args, needs(tools)?)
+        /// Plays one exchange and stores it.
+        sendTurn(args: TurnArgs) -> ConversationExchange {
+            conversation::send(llm, store, &args).await?
         }
     }
 }
 
-/// [`dispatch_llm`] over the wire: `{result, usage?}` as JSON, `usage` only
-/// when a live call spent something. An `Err` is the [`LlmError`] as JSON, or
-/// plain text for a malformed call.
-pub async fn dispatch_llm_json<T: Transport, C: ToolContext>(
+/// Answers `{result, usage?}`. An `Err` is the `LlmError` as JSON, or plain
+/// text for a malformed call or a failing store.
+pub async fn dispatch_llm_json<T: Transport, S: Store>(
     llm: &Llm<T>,
-    tools: Option<&C>,
+    store: &S,
     method: &str,
     args_json: &str,
 ) -> Result<String, String> {
-    let args: Vec<Value> = serde_json::from_str(args_json)
-        .map_err(|e| format!("{method}: arguments are not a JSON array: {e}"))?;
-    match dispatch_llm(llm, tools, method, &args).await {
+    let args = arguments(method, args_json)?;
+    match dispatch_llm(llm, store, method, &args).await {
         Ok(result) => {
             let mut answer = json!({ "result": result });
             if llm.usage().requests > 0 {
@@ -173,16 +82,16 @@ pub async fn dispatch_llm_json<T: Transport, C: ToolContext>(
             }
             Ok(answer.to_string())
         }
-        Err(LlmFailure::Model(error)) => Err(json!(error).to_string()),
-        Err(LlmFailure::Call(message)) => Err(message),
+        Err(Failure::Model(error)) => Err(json!(error).to_string()),
+        Err(Failure::Store(error)) => Err(error.0),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sapling_llm::tools::MemoryTools;
-    use sapling_llm::{HttpRequest, HttpResponse};
+    use sapling_llm::StoreError;
+    use sapling_llm::{HttpRequest, HttpResponse, StoreResult};
     use std::future::{ready, Future};
 
     struct Offline;
@@ -193,122 +102,53 @@ mod tests {
         }
     }
 
-    /// A stored profile, deprecated `level` and `interests` included: it reads
-    /// as a `LearnerProfile`, which ignores both.
-    const PROFILE: &str = r#"{"nativeLanguage":"English","targetLanguage":"Spanish","level":"beginner","interests":[],"model":"m","createdAt":1}"#;
+    /// Answers `learner`, and refuses everything else.
+    struct OnlyLearner;
 
-    fn call(llm: &Llm<Offline>, method: &str, args: &str) -> Result<Value, String> {
-        call_with(llm, None, method, args)
+    impl Store for OnlyLearner {
+        fn call(&self, method: &str, _: Value) -> impl Future<Output = StoreResult<Value>> {
+            ready(match method {
+                "learner" => Ok(json!({
+                    "profile": { "nativeLanguage": "English", "targetLanguage": "Spanish" },
+                    "wordCount": 0
+                })),
+                _ => Err(StoreError(format!("{method} refused"))),
+            })
+        }
     }
 
-    fn call_with(
-        llm: &Llm<Offline>,
-        tools: Option<&MemoryTools>,
-        method: &str,
-        args: &str,
-    ) -> Result<Value, String> {
-        pollster::block_on(dispatch_llm_json(llm, tools, method, args))
+    fn call(endpoint: Option<&str>, method: &str, args: &str) -> Result<Value, String> {
+        let endpoint = endpoint.map(|json| serde_json::from_str(json).unwrap());
+        let llm = Llm::new(Offline, endpoint);
+        pollster::block_on(dispatch_llm_json(&llm, &OnlyLearner, method, args))
             .map(|answer| serde_json::from_str(&answer).unwrap())
     }
 
     #[test]
-    fn a_tool_call_runs_against_the_host_context_and_needs_one() {
-        let mock = Llm::new(Offline, None);
-        let tools = MemoryTools::default();
-        let chat = format!(r#"[{{"profile":{PROFILE},"history":[],"text":"hola = hi"}}]"#);
-        let answer = call_with(&mock, Some(&tools), "sendChatMessage", &chat).unwrap();
-        assert_eq!(answer["result"]["role"], "assistant");
-        assert_eq!(answer["result"]["actions"][0]["tool"], "add_words");
-        assert_eq!(tools.items.borrow()[0].term, "hola");
-
-        let added = call_with(
-            &mock,
-            Some(&tools),
-            "addWords",
-            r#"[{"words":[{"term":"gato","meaning":"cat"}]}]"#,
-        )
-        .unwrap();
-        assert_eq!(added["result"]["summary"], "Added 1 word: gato");
-
-        assert_eq!(
-            call(&mock, "sendChatMessage", &chat).unwrap_err(),
-            "this call needs a tool context"
-        );
-    }
-
-    #[test]
     fn a_mock_call_answers_its_result_and_no_usage() {
-        let mock = Llm::new(Offline, None);
-        let answer = call(
-            &mock,
-            "translateLine",
-            &format!(r#"[{{"profile":{PROFILE},"text":"Hola."}}]"#),
-        )
-        .unwrap();
+        let answer = call(None, "translateLine", r#"[{"text":"Hola."}]"#).unwrap();
         assert_eq!(answer, json!({ "result": "(translation of \"Hola.\")" }));
     }
 
     #[test]
-    fn a_mock_word_batch_answers_its_words() {
-        let mock = Llm::new(Offline, None);
-        let answer = call(
-            &mock,
-            "wordBatch",
-            &format!(
-                r#"[{{"profile":{PROFILE},"wordCount":0,"mode":"check","step":"start","count":2,"exclude":[]}}]"#
-            ),
-        )
-        .unwrap();
-        assert_eq!(
-            answer["result"]["words"],
-            json!([
-                { "term": "casa", "meaning": "house" },
-                { "term": "agua", "meaning": "water" }
-            ])
-        );
-    }
-
-    #[test]
-    fn a_mock_top_up_answers_its_challenges() {
-        let mock = Llm::new(Offline, None);
-        let want = r#"{"item":{"id":"w","term":"hola","meaning":"hi"},"kind":{"type":"recognize-mc"},"length":1}"#;
-        let answer = call(
-            &mock,
-            "generateBatch",
-            &format!(r#"[{{"profile":{PROFILE},"wants":[{want}]}}]"#),
-        )
-        .unwrap();
-        let result = &answer["result"];
-        assert_eq!(result["challenges"][0]["type"], "multiple-choice");
-        assert_eq!(result["challenges"][0]["itemIds"], json!(["w"]));
-        assert_eq!(result["failedRequests"], 0);
-        assert!(answer.get("usage").is_none());
-    }
-
-    #[test]
     fn a_model_failure_is_its_error_as_json() {
-        let live = Llm::new(
-            Offline,
-            Some(serde_json::from_str(r#"{"apiKey":"k","model":"m"}"#).unwrap()),
-        );
-        let error = call(
-            &live,
-            "lookUpWord",
-            &format!(r#"[{{"profile":{PROFILE},"wordCount":0,"term":"a","sentence":"a"}}]"#),
-        )
-        .unwrap_err();
+        let live = Some(r#"{"apiKey":"k","model":"m"}"#);
+        let error = call(live, "translateLine", r#"[{"text":"Hola."}]"#).unwrap_err();
         let error: Value = serde_json::from_str(&error).unwrap();
         assert_eq!(error["kind"], "network");
     }
 
     #[test]
-    fn a_malformed_call_is_plain_text() {
-        let mock = Llm::new(Offline, None);
+    fn a_failing_store_and_a_malformed_call_are_plain_text() {
         assert_eq!(
-            call(&mock, "nope", "[]").unwrap_err(),
+            call(None, "topUp", "[{}]").unwrap_err(),
+            "planRefill refused"
+        );
+        assert_eq!(
+            call(None, "nope", "[]").unwrap_err(),
             "Unknown llm method nope"
         );
-        assert!(call(&mock, "lookUpWord", "[]")
+        assert!(call(None, "lookUpWord", "[]")
             .unwrap_err()
             .starts_with("lookUpWord: argument 0"));
     }

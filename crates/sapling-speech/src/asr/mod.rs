@@ -1,50 +1,8 @@
-//! Dictation, natively — the second thing this host lends to speech, and the
-//! mirror of this crate's `tts`.
+//! Dictation and transcription through SenseVoice. The window captures the
+//! audio on every host; samples come in, a sentence goes out.
 //!
-//! The web app has had one recognizer since dictation existed: the browser's
-//! Web Speech API. It is absent in Firefox, absent in WebKitGTK, absent in
-//! Android's WebView, and where it *is* present it ships the audio to a vendor.
-//! sherpa-onnx runs a recognizer on the device, over the same libraries the
-//! voice already links, so on a Tauri host dictation stops being a browser
-//! feature and becomes a host capability — text in, audio out for the voice;
-//! audio in, text out for this.
-//!
-//! It is still a *host* capability in the narrow sense `desktop.md` insists on:
-//! samples in, a sentence out, and not one word of domain knowledge. Which
-//! languages route here, what a transcript is then used for, and the rule that
-//! it lands in the composer for the learner to endorse rather than being sent —
-//! all of that stays in `src/lib/asr/`, which is the same code the web build
-//! runs.
-//!
-//! ## The audio is captured in the WebView, on both hosts
-//!
-//! Unlike playback, capture did not move. The desktop's reason for taking
-//! *playback* over is a measured WebKitGTK stall building a GStreamer pipeline
-//! per clip, and nothing like it applies to `getUserMedia` — which works in
-//! both webviews. So one code path captures 16 kHz mono PCM with an
-//! `AudioWorklet` (`static/asr/pcm-worklet.js`), the learner presses stop, and
-//! the samples cross the IPC as a raw body exactly as `tts_play`'s clip does.
-//! The host never opens a microphone and has no `cpal` on the recording side.
-//!
-//! ## The engine is loaded once and kept, and status waits for nothing
-//!
-//! Both are the voice's rules for the voice's reasons, and this module is the
-//! same shape one model over: [`AsrHandle::transcribe`] builds the recognizer
-//! on the first utterance and every later one reuses it, behind a `Mutex`;
-//! [`AsrHandle::status`] takes no lock at all, because Settings asks it while
-//! an utterance may be decoding and because the screen that asks is one a
-//! learner opens mid-sentence. `loaded` is an [`AtomicBool`] beside the engine,
-//! and "installed" is measured once and latched — an installed model does not
-//! uninstall itself while the process runs.
-//!
-//! ## Dictation has no VAD; a recording does
-//!
-//! Dictation is button-stopped: the learner presses stop, and only then does
-//! anything reach this module, so [`AsrHandle::transcribe`] is one utterance.
-//! A whole recording (a video's audio, for its subtitles) is cut into spans by
-//! Silero VAD first — [`AsrHandle::segments`], `segments.rs` — on the same
-//! loaded recognizer. The VAD is a 644 KB [`SILERO_VAD`] beside the model,
-//! installed by the same [`AsrHandle::install`].
+//! The recognizer is built on first use and kept. [`AsrHandle::status`] takes
+//! no lock, as Settings asks for it while an utterance decodes.
 
 pub mod segments;
 pub mod sense_voice;
@@ -59,27 +17,16 @@ use crate::specs::{SENSE_VOICE, SILERO_VAD};
 use sapling_models::{self as models, available_threads, ModelSpec};
 use sense_voice::{SenseVoice, SenseVoiceConfig};
 
-/// Directory holding every recognition model, inside the host's app-data
-/// directory. A sibling of `tts/`, so neither install can see the other's
+/// Beside `tts/` in the app-data directory, so neither install sees the other's
 /// staging trees.
 pub const ASR_DIR: &str = "asr";
 
-/// What the samples crossing the IPC are, and what the recognizer is fed.
-///
-/// 16 kHz mono is what every speech model in sherpa-onnx wants and what the
-/// feature extractor is configured for; the window resamples to it if the
-/// `AudioContext` would not open at that rate (`src/lib/asr/pcm.ts`). Named
-/// here as well because a mismatch is not an error anywhere — it is a
-/// transcript of the right words at the wrong speed.
+/// What the window sends and the recognizer is fed. A mismatch is no error
+/// anywhere, only a wrong transcript.
 pub const SAMPLE_RATE: i32 = 16_000;
 
-/// The BCP-47 primary subtags this model covers, in the order upstream names
-/// them.
-///
-/// This is the whole of the routing contract with the window: `src/lib/asr/`
-/// reads the profile's language tag (`$lib/text`'s `targetTagOf`), takes the
-/// primary subtag, and asks whether it is in this list. Everything else keeps
-/// Web Speech, or gets no microphone button at all.
+/// The BCP-47 primary subtags this model covers: `src/lib/asr/` offers this
+/// host for these languages only.
 pub const LANGUAGES: &[&str] = &["zh", "en", "ja", "ko", "yue"];
 
 /// What `asr_status` answers. Serialized camelCase because it is read by
@@ -97,9 +44,7 @@ pub struct AsrStatus {
     pub download_bytes: u64,
     /// Whether the recognizer is loaded and warm in this process.
     pub loaded: bool,
-    /// The languages this host can transcribe — [`LANGUAGES`]. Sent rather than
-    /// hard-coded on the other side, so swapping the model is a spec change
-    /// here and nothing at all in the window.
+    /// The languages this host can transcribe: [`LANGUAGES`].
     pub languages: &'static [&'static str],
 }
 
@@ -117,11 +62,8 @@ pub struct AsrHandle {
     /// What the installed model occupies on disk, latched the first time every
     /// file the recognizer names is present.
     installed: OnceLock<u64>,
-    /// Held for the length of an install, so two Settings taps do not download
-    /// the same 163 MB twice over each other. Nothing that *reads* the model
-    /// touches it — not [`status`](Self::status) and not [`load`](Self::load) —
-    /// because the staging rename means a reader can never catch the model
-    /// mid-write.
+    /// Held for the length of an install, so two taps do not download twice. No
+    /// reader takes it.
     installing: Mutex<()>,
 }
 
@@ -139,12 +81,7 @@ impl AsrHandle {
         }
     }
 
-    /// What the Settings screen shows without downloading anything, and what
-    /// the window's one memoised probe reads to decide whether the microphone
-    /// button renders at all.
-    ///
-    /// Waits on nothing — not the engine mutex a decode holds, and not the
-    /// model tree once it has been walked.
+    /// What Settings and the window's one probe read. Waits on nothing.
     pub fn status(&self) -> AsrStatus {
         let installed = self.installed_bytes();
         AsrStatus {
@@ -152,18 +89,14 @@ impl AsrHandle {
             installed: installed.is_some(),
             bytes: installed.unwrap_or(0),
             download_bytes: self.spec.bytes,
-            // Relaxed because nothing is published through this flag: it is one
-            // boolean on a settings row, and the engine it describes is reached
-            // through the mutex either way.
+            // Relaxed: nothing is published through this flag.
             loaded: self.loaded.load(Ordering::Relaxed),
             languages: LANGUAGES,
         }
     }
 
-    /// What the model costs on disk, or `None` while it is not (yet) all here.
-    ///
-    /// Latched once it answers, and it takes no lock of any kind to answer: an
-    /// install in flight is assembling its tree somewhere else entirely.
+    /// What the model costs on disk, or `None` while it is not all here.
+    /// Latched once known.
     fn installed_bytes(&self) -> Option<u64> {
         if let Some(bytes) = self.installed.get() {
             return Some(*bytes);
@@ -174,10 +107,8 @@ impl AsrHandle {
         Some(*self.installed.get_or_init(|| self.spec.bytes_in(&self.dir)))
     }
 
-    /// Downloads and unpacks the model if it is not already here.
-    ///
-    /// Idempotent and safe to call from two places at once — the second caller
-    /// waits on the first and then finds the model installed.
+    /// Downloads and unpacks the model if it is not here; a second caller waits
+    /// for the first.
     pub fn install(&self, on_progress: models::OnProgress<'_>) -> Result<(), String> {
         let _guard = self
             .installing
@@ -187,19 +118,8 @@ impl AsrHandle {
         SILERO_VAD.install(&self.dir, on_progress).map(|_| ())
     }
 
-    /// Transcribes one utterance handed over as 16-bit little-endian mono PCM.
-    ///
-    /// The bytes are what crossed the IPC as a raw body: signed 16-bit samples
-    /// at [`SAMPLE_RATE`], which is half the size of the `f32` the
-    /// `AudioWorklet` produced and the format every speech tool in the world
-    /// agrees on. An odd length is a caller bug and says so.
-    ///
-    /// **Silence is not a failure.** No samples, or samples the model found no
-    /// words in, come back as an empty string; `native.ts` ends such a session
-    /// silently, which is exactly what Web Speech's `no-speech` does. Only a
-    /// recognizer that could not be built or could not run is an `Err`.
-    ///
-    /// Blocking, and expected to be. The caller runs it off the main thread.
+    /// Transcribes one utterance of 16-bit little-endian mono PCM at
+    /// [`SAMPLE_RATE`]. Silence is an empty string, not an error. Blocking.
     pub fn transcribe(&self, pcm: &[u8]) -> Result<String, String> {
         let samples = decode_pcm16(pcm)?;
         // Nothing was said. Building a 239 MB ONNX session to be told so would
@@ -242,12 +162,8 @@ impl AsrHandle {
         work(engine.as_ref().expect("the recognizer was just loaded"))
     }
 
-    /// Builds the recognizer over the installed files.
-    ///
-    /// Runs happily while a download is unpacking and takes no install lock to
-    /// do it, for the reason `sapling_models` gives: the live path is either a
-    /// whole model or nothing at all. Nothing at all is an ordinary `Err`, and
-    /// the window turns it into a microphone button that is simply not there.
+    /// Builds the recognizer over the installed files. No install lock: the
+    /// live path is a whole model or nothing (`sapling_models`).
     fn load(&self) -> Result<SenseVoice, String> {
         if !self.spec.installed_in(&self.dir) {
             return Err("the dictation model is not downloaded yet".to_owned());
@@ -265,11 +181,8 @@ impl AsrHandle {
     }
 }
 
-/// 16-bit little-endian PCM to the `f32` samples in [-1, 1] sherpa-onnx wants.
-///
-/// The divisor is 32768 rather than 32767, matching `tts::wav`'s encoder in the
-/// other direction: it is the one that maps the format's range symmetrically
-/// and cannot overflow on `i16::MIN`.
+/// 16-bit little-endian PCM to `f32` samples in [-1, 1]. Dividing by 32768
+/// cannot overflow on `i16::MIN`.
 fn decode_pcm16(pcm: &[u8]) -> Result<Vec<f32>, String> {
     if !pcm.len().is_multiple_of(2) {
         return Err(format!(
@@ -291,9 +204,8 @@ mod tests {
 
     #[test]
     fn the_languages_are_the_ones_the_model_was_trained_on() {
-        // The routing contract with `src/lib/asr/`: primary subtags, lowercase,
-        // and `yue` rather than a `zh-` region, because Cantonese is its own
-        // language everywhere else in this app too (`languages.ts`).
+        // `yue` rather than a `zh-` region: Cantonese is its own language in
+        // this app (`languages.ts`).
         assert_eq!(LANGUAGES, &["zh", "en", "ja", "ko", "yue"]);
         assert!(LANGUAGES.iter().all(|tag| !tag.contains('-')));
     }
@@ -322,9 +234,7 @@ mod tests {
 
     #[test]
     fn an_empty_utterance_is_an_empty_transcript_and_never_loads_the_model() {
-        // The learner opened the microphone and said nothing. Web Speech calls
-        // that `no-speech` and ends silently; so does this, and without paying
-        // for an ONNX session to find out.
+        // An empty utterance ends silently, without paying for an ONNX session.
         let handle = AsrHandle::new(Path::new("/nonexistent/sapling"));
 
         assert_eq!(handle.transcribe(&[]).unwrap(), "");
@@ -365,9 +275,8 @@ mod tests {
     #[test]
     fn status_answers_while_an_utterance_holds_the_recognizer() {
         let handle = AsrHandle::new(Path::new("/nonexistent/sapling"));
-        // The lock `transcribe` holds across a model load and a decode. If
-        // `status` took it too this test would hang here — which is what
-        // Settings did to the main thread before the voice's rule existed.
+        // The lock `transcribe` holds; if `status` took it too, this test would
+        // hang.
         let engine = handle.engine.lock().expect("the recognizer lock is free");
 
         let status = handle.status();

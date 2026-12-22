@@ -1,8 +1,6 @@
 /**
- * Transcribing a local recording, the pure half: which stretch of audio to
- * listen to next, which moments to read the subtitles at and where on the
- * picture they are. The task that drives it is `$lib/tasks/kinds/transcribe`;
- * the merge of the two witnesses is the Rust core's (`mergeTranscript`).
+ * The pure half of transcribing a recording: which audio to hear next, and where and when to
+ * look for subtitles.
  */
 
 /** Audio is listened to this much at a time: progress, cancel, bounded memory. */
@@ -14,7 +12,6 @@ export const AUDIO_WINDOW_MS = 300_000;
  */
 export const WINDOW_TAIL_MS = 1000;
 
-/** Spans read before deciding whether the recording has subtitles at all. */
 export const PROBE_SPANS = 20;
 
 /** A span shorter than this is read once, in its middle; longer, twice. */
@@ -54,14 +51,12 @@ export function keepSpans(
 	return { keep: [...spans], next: windowEnd };
 }
 
-/** The moments a span's subtitles are read at: its middle, or its thirds. */
 export function framesFor(span: Pick<Span, 'start' | 'end'>): number[] {
 	const length = span.end - span.start;
 	if (length < TWO_FRAMES_MS) return [span.start + length / 2];
 	return [span.start + length / 3, span.start + (2 * length) / 3];
 }
 
-/** The subtitle band of a `width × height` picture, in its pixels. */
 export function subtitleRect(
 	width: number,
 	height: number

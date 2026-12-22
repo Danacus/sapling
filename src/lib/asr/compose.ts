@@ -1,25 +1,13 @@
 /**
- * Splicing a dictated chunk into whatever is already in the composer.
- *
- * This is the whole reason dictation is safe to add to conversation mode: the
- * transcript lands in the *input*, not in the send. An engine that mishears is
- * then a typo the learner fixes before pressing Send, never a mistake the
- * teacher attributes to them — and `diff.ts` keeps aligning corrections against
- * a message the learner endorsed, exactly as it does for a typed one.
+ * The transcript lands in the input, never in the send: a mishearing is a typo the learner
+ * fixes first.
  */
 
 import { spanGap } from '$lib/text';
 
 /**
- * `existing` with `transcript` appended, joined the way the script joins words.
- *
- * The separator is `$lib/text`'s `spanGap`, not a space: a dictated 我想要 must
- * sit flush against what is already there and a dictated `please` must not —
- * the same rule the conversation's correction spans are rebuilt with.
- *
- * Empty transcripts return `existing` untouched, which is what makes this safe
- * to call on every interim result: the caller keeps the pre-dictation text and
- * re-splices, so a revised guess replaces the last one instead of stacking.
+ * `existing` with `transcript` appended, joined the way the script joins words. An empty one
+ * changes nothing, so it is safe to call on every interim result.
  */
 export function appendDictation(existing: string, transcript: string): string {
 	const heard = transcript.trim();

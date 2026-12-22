@@ -1,8 +1,7 @@
 //! What a pick is made against besides the pool, the words and the ratings
-//! (`Serving`), and the help levels a row is shown at under it: a stored
-//! row's read off the row ([`help_levels`]), a row not written yet's off its
-//! kind ([`written_levels`]). The writer and serving ask the same levels, so a
-//! row written now is judged on the screens it will be served at.
+//! ([`Serving`]), and the help levels a row is shown at under it. The writer
+//! and serving ask the same levels, so a row is judged on the screens it will
+//! be served at.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -13,9 +12,7 @@ use crate::model::Aim;
 use crate::serve::RomanizationMode;
 use crate::Challenge;
 
-/// What a pick is made against besides the pool, the words and the ratings:
-/// the learner's aim, the two things that bound which help levels exist at
-/// all, and whether a row written now carries readings.
+/// The learner's aim and what bounds which help levels exist.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Serving {
@@ -28,22 +25,15 @@ pub struct Serving {
     /// Whether this device can speak and the learner wants listening.
     #[serde(default)]
     pub audio: bool,
-    /// Whether a row written now carries readings: the target language is
-    /// written in a script other than Latin, for which the lesson prompt has
-    /// the model write a reading beside every target-language string. A
-    /// stored row's levels are read off the row itself ([`help_levels`]);
-    /// this is what a row not written yet is judged by ([`written_levels`]).
-    /// Absent is `false`, a Latin-script language.
+    /// Whether a row written now carries readings: the target language is not
+    /// in the Latin script. A stored row's levels are read off the row itself.
     #[serde(default)]
     pub readings: bool,
 }
 
-/// The help levels of a row with these steps, whether it carries readings and
-/// whether it can be heard, under these settings, easiest first. A row with a
-/// reading shows it at every step and, where the setting allows, hides it at
-/// the hardest step too; `off` hides it everywhere and `on` never does.
-/// Listening, where the row can be heard and the device can speak, is the
-/// hardest.
+/// The help levels of a row with these steps, easiest first. A reading shows at
+/// every step and, where the setting allows, hides at the hardest; listening is
+/// harder still.
 fn levels(steps: &[Step], readings: bool, listen: bool, serving: &Serving) -> Vec<HelpLevel> {
     let mut levels = Vec::with_capacity(steps.len() + 2);
     for (i, step) in steps.iter().enumerate() {
@@ -79,10 +69,8 @@ pub fn help_levels(challenge: &Challenge, serving: &Serving) -> Vec<HelpLevel> {
     )
 }
 
-/// Every help level a row of `kind` written now will be shown at: the steps
-/// it is written with (the resolver always writes the full bank, tray and
-/// hint), a reading where the language has one, and listening where it can be
-/// heard — exactly what [`help_levels`] reads off the row once it is stored.
+/// The help levels a row of `kind` written now will be shown at: exactly what
+/// [`help_levels`] reads off it once stored.
 pub fn written_levels(kind: WireType, serving: &Serving) -> Vec<HelpLevel> {
     let steps = kind.written_steps();
     levels(&steps, serving.readings, kind.can_listen(), serving)

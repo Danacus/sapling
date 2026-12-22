@@ -1,48 +1,9 @@
-//! Where a native model comes from, how it gets here, and how much CPU it gets
-//! once it is here.
+//! Pinned model files on a native host: download, verify, unpack, publish by
+//! one rename.
 //!
-//! Three capabilities run ONNX on a native host — the voice (`sapling-speech`'s
-//! `tts`), the SenseVoice recognizer (its `asr`) and `sapling-ocr` — and everything they share
-//! about a *model on disk* lives here rather than being copied: the
-//! [`ModelSpec`] shape that pins URL, exact byte size and sha256, one
-//! download-verify-unpack-rename install, one "is it here and what does it
-//! cost" probe. The engines keep their own configuration, their own opinions
-//! and their own specs (`sapling_speech::specs`, `sapling_ocr::models`); none knows about the others,
-//! and all of them call this. The crate knows nothing about speech, so the
-//! next thing that wants a pinned archive on disk can use it as it is.
-//!
-//! The browser fetches Kokoro as an Emscripten *file package* — one 427 MB blob
-//! whose byte offsets are baked into vendored glue, which is why
-//! `src/lib/tts/models.ts` pins a third-party mirror commit. Native sherpa-onnx
-//! reads ordinary files, so a native host takes every model straight from
-//! k2-fsa's own release assets instead: no mirror in the trust path.
-//!
-//! A model that is not an archive — OCR's ONNX files and dictionaries — is a
-//! [`ModelFile`]: the same pin and the same verified download, then one rename
-//! from `<name>.part`, because there is nothing to unpack.
-//!
-//! Both numbers beside a URL are checked before anything is extracted, because
-//! a truncated `model.onnx` does not fail at load — it fails somewhere inside
-//! ONNX with a message about a tensor.
-//!
-//! ## An install is staged, and one rename publishes it
-//!
-//! [`ModelSpec::unpack`] extracts into a `.partial` directory beside the model
-//! and [`ModelSpec::commit_staged`] moves it into place with a single
-//! `fs::rename`. That is not tidiness. A learner who opens a lesson while the
-//! download is unpacking makes the session screen call `warmSpeech`, which
-//! loads the engine over whatever is on disk — and sherpa-onnx handed a
-//! half-written `espeak-ng-data` does not return an error: espeak's own init
-//! calls `exit(-1)` and takes the process with it. A rename inside one
-//! directory is atomic, so the live path is only ever *absent* or a *whole*
-//! model, and no reader has to hold a lock to be safe from a writer. A crash
-//! or a cancel leaves the staging tree behind instead, which the next install
-//! removes before it starts.
-//!
-//! ## The thread count is here because it is the same question twice
-//!
-//! Both engines are one interactive ONNX request at a time on whatever machine
-//! this is, so both want the same answer — see [`available_threads`].
+//! A rename because an engine may load while an install runs, and sherpa-onnx
+//! over a half-written `espeak-ng-data` calls `exit(-1)` instead of failing:
+//! the live path is only ever absent or whole, so no reader needs a lock.
 
 #![forbid(unsafe_code)]
 
@@ -54,9 +15,8 @@ use sha2::{Digest, Sha256};
 
 /// One pinned model archive, and what it must unpack to.
 pub struct ModelSpec {
-    /// The directory the archive contains, and therefore the one it creates.
-    /// It is also the model's name everywhere else: the progress keys are built
-    /// from it, and it is what `status` reports to the window.
+    /// The directory the archive contains, which is also the model's name in
+    /// progress keys and `status`.
     pub dir: &'static str,
     /// Download URL, pinned to an immutable release asset.
     pub url: &'static str,
@@ -64,11 +24,8 @@ pub struct ModelSpec {
     pub bytes: u64,
     /// Sha256 of the archive, lowercase hex.
     pub sha256: &'static str,
-    /// Files that must exist under `dir` for the model to be usable. Not the
-    /// whole archive — the ones the engine config actually names. The staging
-    /// rename is what keeps a partial tree off the live path; this list is the
-    /// cheap sanity check either side of it, and the only thing that would
-    /// catch a tree an *older* build left half-extracted where the model goes.
+    /// Files the engine config names, which must exist under `dir` for the
+    /// model to be usable.
     pub files: &'static [&'static str],
 }
 
@@ -76,21 +33,11 @@ pub struct ModelSpec {
 /// across an IPC boundary for a bar that is 400 pixels wide.
 const PROGRESS_STEP_BYTES: u64 = 4 * 1024 * 1024;
 
-/// Threads to give ONNX on a phone, whatever [`std::thread::available_parallelism`]
-/// says.
-///
-/// A desktop gets every core, because this is one interactive request at a time
-/// and nothing else is competing for the box. A phone's cores are not
-/// interchangeable: a big.LITTLE eight is four fast and four slow, and an ONNX
-/// session split evenly across them runs at the pace of the slow ones while
-/// spending the battery of all eight. Four is the usual size of the fast
-/// cluster and is the number to revisit if anyone ever measures this on a
-/// device — nobody here has.
+/// A phone's cores are not alike: a session split across all of them runs at
+/// the pace of the slow ones. Four is the usual fast cluster.
 const MOBILE_MAX_THREADS: usize = 4;
 
-/// What the UI is told while an install runs: a step name, bytes so far, bytes
-/// expected. Deliberately the same three fields `sherpa.ts` emits, so the
-/// browser's progress listener takes these unchanged.
+/// A step name, bytes so far, bytes expected: the fields `sherpa.ts` emits.
 pub type OnProgress<'a> = &'a (dyn Fn(&str, u64, u64) + Send + Sync);
 
 /// Cores to give ONNX, never fewer than one and never more than a phone should
@@ -115,13 +62,9 @@ impl ModelSpec {
         models_dir.join(self.dir)
     }
 
-    /// Where an install assembles the model before it is published.
-    ///
-    /// A sibling of [`dir_in`](Self::dir_in), so the two are on one filesystem
-    /// and the move between them is a rename rather than a copy. One fixed
-    /// name, not one per run: the only thing that may be assembling a model is
-    /// the install holding that handle's `installing` lock, and a fixed name is
-    /// what makes a crashed run's leftovers findable by the next one.
+    /// Where an install assembles the model: a sibling of
+    /// [`dir_in`](Self::dir_in), so publishing is a rename, under one fixed
+    /// name, so the next run finds a crashed one's leftovers.
     pub fn staging_in(&self, models_dir: &Path) -> PathBuf {
         models_dir.join(format!("{}.partial", self.dir))
     }
@@ -132,54 +75,30 @@ impl ModelSpec {
         self.files.iter().all(|file| dir.join(file).is_file())
     }
 
-    /// Bytes the model occupies on disk right now — 0 when nothing is there.
-    ///
-    /// This walks the tree rather than summing [`files`](Self::files): what the
-    /// Settings row reports is "what is this costing me", and for the voice
-    /// espeak-ng-data is most of the answer.
+    /// Bytes the whole model tree occupies on disk; 0 when nothing is there.
     pub fn bytes_in(&self, models_dir: &Path) -> u64 {
         directory_bytes(&self.dir_in(models_dir))
     }
 
-    /// Progress key for the download half — the archive's own file name.
-    ///
-    /// Built from [`dir`](Self::dir) rather than stored, so a spec cannot name
-    /// itself two different things. `$lib/tasks/kinds/model-download` keys the
-    /// bar on exactly these strings, which is why they are worth a comment:
-    /// changing one changes what a progress bar sums.
+    /// Progress key for the download half. `$lib/tasks/kinds/model-download`
+    /// keys its bar on exactly these strings.
     pub fn download_step(&self) -> String {
         format!("{}.tar.bz2", self.dir)
     }
 
-    /// Progress key for the extraction half. Its total is the archive size too,
-    /// so the two halves make one bar that runs 0 → 100% twice over rather than
-    /// stalling at 100% for the minute bzip2 takes.
+    /// Progress key for the extraction half, whose total is the archive size
+    /// too.
     pub fn extract_step(&self) -> String {
         format!("{} (unpacking)", self.dir)
     }
 
-    /// Downloads, verifies and unpacks the model into `models_dir`.
-    ///
-    /// Idempotent: an installed model returns immediately, having reported one
-    /// completed step so a caller watching progress does not hang on a bar that
-    /// never moves — but not before sweeping what the last run left behind,
-    /// which is the only place that sweep can happen. The archive lands beside
-    /// the model directory with a `.part` suffix and is verified *before* a
-    /// single entry is unpacked; the entries then land in a `.partial`
-    /// directory and reach the live path by one rename. So a failed download,
-    /// a cancelled unpack and a crash all leave the same thing behind — files
-    /// with a suffix nothing reads — and never a half-model where the engine
-    /// looks for a whole one.
+    /// Downloads, verifies and unpacks the model into `models_dir`. An
+    /// installed model returns at once, having reported one completed step.
     pub fn install(&self, models_dir: &Path, on_progress: OnProgress<'_>) -> Result<(), String> {
         let archive = models_dir.join(format!("{}.tar.bz2.part", self.dir));
         let staging = self.staging_in(models_dir);
-        // Leftovers from an interrupted run, and neither is ever reused: a
-        // range request that half-worked is exactly the kind of thing the hash
-        // would catch one download too late, and a staging tree is by
-        // definition whatever the interruption stopped mid-write. Swept ahead
-        // of the "already installed" answer as well — hundreds of megabytes
-        // that nothing will ever read again are not worth keeping for the sake
-        // of returning two syscalls sooner.
+        // An interrupted run's leftovers are never resumed, and are swept even
+        // when the model is already installed.
         let _ = fs::remove_file(&archive);
         let _ = fs::remove_dir_all(&staging);
 
@@ -196,10 +115,7 @@ impl ModelSpec {
             .and_then(|_| self.unpack(&archive, &staging, on_progress))
             .and_then(|_| self.commit_staged(&staging, models_dir))
             .inspect_err(|_| {
-                // Nothing half-finished survives a failure: the next attempt
-                // starts from an empty directory and a fresh request. The live
-                // path is not touched, because nothing partial was ever put
-                // there to clean up.
+                // Nothing half-finished survives a failure.
                 let _ = fs::remove_file(&archive);
                 let _ = fs::remove_dir_all(&staging);
             })?;
@@ -220,12 +136,7 @@ impl ModelSpec {
         )
     }
 
-    /// Unpacks the verified archive into `staging`, where the archive's own
-    /// top-level directory becomes the model directory awaiting its rename.
-    ///
-    /// Never into the live directory: for the whole of this call the tree is
-    /// growing, and a tree that is growing is one the engine must not be able
-    /// to find. [`commit_staged`](Self::commit_staged) is what publishes it.
+    /// Unpacks the verified archive into `staging`, never the live directory.
     fn unpack(
         &self,
         archive: &Path,
@@ -260,20 +171,10 @@ impl ModelSpec {
         Ok(())
     }
 
-    /// Publishes a finished staging tree: the one step an install is visible
-    /// from, and the reason nothing else has to defend against a partial one.
-    ///
-    /// Verifies the staged model first — an archive that unpacked without every
-    /// file the engine names is a failed install, and it fails here rather than
-    /// where it would kill the process. Then the live path changes in a single
-    /// `rename`, which within one directory is atomic: a reader sees the old
-    /// tree or the new one and never a mixture.
-    ///
-    /// Whatever was at the live path is removed immediately before that rename,
-    /// and it can only ever be junk: [`install`](Self::install) returns early
-    /// when a complete model is already there, so reaching this line means the
-    /// live path held nothing, or held something the engine could not have
-    /// loaded anyway.
+    /// Publishes a finished staging tree in a single rename, after checking it
+    /// holds every file the engine names. Whatever was at the live path is not
+    /// a complete model, or [`install`](Self::install) would have returned
+    /// early.
     pub fn commit_staged(&self, staging: &Path, models_dir: &Path) -> Result<(), String> {
         if !self.installed_in(staging) {
             return Err(format!("{} unpacked but is missing files", self.dir));
@@ -450,9 +351,8 @@ fn hex(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
 
-    /// A spec in the shape a real one has — nested paths included, since the
-    /// list carries paths and not names — pointing at nothing. The real pins
-    /// are `sapling-speech`'s, and so are the tests of them.
+    /// In the shape of a real spec, nested paths included, and pointing at
+    /// nothing.
     const FIXTURE: ModelSpec = ModelSpec {
         dir: "fixture-model",
         url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/fixture-model.tar.bz2",

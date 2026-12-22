@@ -6,15 +6,7 @@ description = "Sapling as a Tauri v2 desktop app: the persistence core over a re
 publish = false
 
 [lib]
-# The app lives in the library and the binary is three lines over it.
-#
-# `cdylib` is Android's, and the only reason it is listed: there is no
-# executable on that platform: gradle packs `libsapling_desktop.so` into the
-# APK and `TauriActivity` loads it and calls the `start_app` symbol
-# `mobile_entry_point` generates over `run()`. The mobile template carries a
-# third type, `staticlib`, which is iOS's — left out because iOS is not built
-# here and it would cost every desktop check an archive of the whole dependency
-# graph.
+# `cdylib` is Android's: `TauriActivity` loads the library out of the APK.
 name = "sapling_desktop"
 crate-type = ["cdylib", "rlib"]
 
@@ -23,89 +15,36 @@ name = "sapling-desktop"
 path = "src/main.rs"
 
 [features]
-# On by default: a desktop build without it has neither a neural voice nor
-# dictation, because WebKitGTK can run neither the browser's sherpa-onnx WASM
-# path (no `SharedArrayBuffer`, and a 439 MB Emscripten file package on top) nor
-# a `SpeechRecognition` it does not have. It is a feature only so `cargo check
-# -p sapling-desktop --no-default-features` can still typecheck the host on a
-# machine with no sherpa toolchain.
-#
-# **One feature for both directions**, not `tts` and `asr`. Synthesis and
-# recognition are one crate, `sapling-speech`, over one dependency set —
-# sherpa-onnx, and `sapling-models`' download, checksum and unpack of a pinned
-# archive — and splitting them here would make a matrix of four builds nobody
-# would ever check. It was called `tts` until dictation arrived.
-#
-# **Enabling it does not mean the whole of speech exists.** `sapling-speech` is
-# declared twice below: on every target with `tts` and `asr`, and once more for
-# desktop targets with `playback` added, which is the one part that is
-# rodio — there is nothing for it to do on a phone, whose WebView is Chromium
-# and plays a clip perfectly well. So `lib.rs` gates the six
-# synthesis/recognition commands on `feature = "speech"` and only `tts_play` and
-# `tts_stop` on `all(feature = "speech", desktop)`. One `dep:` entry enables
-# both declarations; resolver 2 applies a target table's features only where
-# that target is being built.
+# `speech` is one feature for both directions; the player is desktop only, below.
 default = ["speech", "ocr", "media"]
 speech = ["dep:sapling-speech"]
-# PP-OCRv5 on ONNX Runtime, every target — the runtime sherpa-onnx already links,
-# so it is not a second one (`sapling-ocr`'s manifest says how).
 ocr = ["dep:sapling-ocr"]
-# A local recording read on the system GStreamer (`sapling-media`), for
-# transcribing a video. The dependency is desktop-only (below): a phone has no
-# GStreamer, so on Android the feature enables nothing and the commands are not
-# compiled (`all(feature = "media", desktop)`).
+# Desktop only, below: a phone has no GStreamer, so there this enables nothing.
 media = ["dep:sapling-media"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-# `derived_schema_version` reads the constant straight off the database crate.
 sapling-db = { path = "../sapling-db" }
-# The database in the app-data directory: the file, the device id, the clock
-# and the time zone. Everything but the Tauri side of it.
 sapling-store = { path = "../sapling-store" }
-# The `Backend` protocol by name: the two persistence commands are its JSON
-# entry points, called on the store's core thread.
 sapling-protocol = { path = "../sapling-protocol" }
-# Synthesis and recognition on every target, phones included: they are the same
-# code and the same models wherever this crate runs. Recording is not here at
-# all: the WebView captures the audio on both hosts and hands it over as a raw
-# IPC body.
 sapling-speech = { path = "../sapling-speech", optional = true, default-features = false, features = [
 	"tts",
 	"asr",
 ] }
-# The page viewer's OCR, natively: all cores instead of the webview's one.
 sapling-ocr = { path = "../sapling-ocr", optional = true }
-# `devtools` is on because this is a spike and the APK CI hands out is now a
-# *release* build: without it a release webview has no inspector at all, and the
-# only way anyone here sees a console on the phone is `chrome://inspect` over
-# adb — the feature is exactly what gates wry's `setWebContentsDebuggingEnabled`
-# on Android (and `open_devtools` on the desktop window). **It comes off when
-# the app is distributed**: it leaves a shipped build inspectable by anyone with
-# a cable, and on macOS it reaches for private APIs the App Store rejects.
+# `devtools` is on because the APK is a release build, which has no inspector
+# without it. It must come off before the app is distributed.
 tauri = { version = "2", features = ["devtools"] }
-# A video's caption tracks, over ureq: this window's origin is one YouTube's
-# `player` endpoint refuses, so the host asks instead, on every target.
 sapling-captions = { path = "../sapling-captions", features = ["native"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-# The system browser, for OpenRouter's sign-in (`oauth.rs`): a link in this
-# window goes nowhere.
+# The system browser, for OpenRouter's sign-in (`oauth.rs`).
 tauri-plugin-opener = "2"
 
-# -- Playback is a desktop capability ------------------------------------------
-#
-# This is the whole of what a phone does differently. `playback` is rodio,
-# which exists because *WebKitGTK* cannot play a clip without a second of
-# latency per word and its Web Audio output is unusable
-# (`crates/sapling-speech/src/tts/play.rs` has the measurements); Android's
-# WebView is Chromium, where `<audio>` over a blob is the ordinary path and
-# works. So it is target-scoped here, `tts_play`/`tts_stop` are gated on
-# `desktop`, and everything else is one configuration on every target. `desktop` is Tauri's own cfg alias (`tauri_build::build()` emits
-# it) and means exactly this table's condition — which is why the condition is
-# spelled here and not in the crates, which cannot see the alias.
+# `playback` is for WebKitGTK, which cannot play a clip well; Android's WebView
+# can. This condition is Tauri's `desktop` cfg alias spelled out.
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 sapling-speech = { path = "../sapling-speech", optional = true, default-features = false, features = [
 	"tts",
@@ -114,26 +53,8 @@ sapling-speech = { path = "../sapling-speech", optional = true, default-features
 ] }
 sapling-media = { path = "../sapling-media", optional = true }
 
-# -- One Linux-only dependency, and it is a permission prompt ----------------
-#
-# WebKitGTK has no permission UI of its own: it emits `permission-request` on
-# the `WebKitWebView` and **denies** the request when nothing handles the
-# signal. wry connects WebGL, WebAudio and the clipboard settings and not that
-# signal, and Tauri connects nothing, so `getUserMedia` on this webview fails
-# with `NotAllowedError` and there is no browser setting a learner could change
-# — see `src/permissions.rs`. Answering it needs the `WebKitWebView` behind
-# `with_webview`, which is this crate.
-#
-# **Pinned `=2.0.2`, which is what Tauri 2.12.5 already locks** (via
-# `tauri-runtime-wry` 2.12.3's `=2.0` and wry 0.57.1's `=2.0.2`):
-# `PlatformWebview::inner()` hands back a `webkit2gtk::WebView` from *their* copy of the crate, and two
-# semver-compatible versions would be two unrelated types. `v2_40` is
-# `tauri-runtime-wry`'s own feature set for it, so nothing new is unified in —
-# the two properties read here arrive with it (`is-for-audio-device` at v2_8,
-# `enable-media-stream` at v2_4).
-#
-# Android is unaffected and never sees this table: wry's own
-# `RustWebChromeClient.onPermissionRequest` answers the WebView there, over the
-# permissions the committed `AndroidManifest.xml` declares.
+# `permissions.rs` answers WebKitGTK's microphone request. Pinned to the version
+# Tauri locks: `PlatformWebview::inner()` hands back a type from its copy, and
+# another version's would be an unrelated type.
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = { version = "=2.0.2", features = ["v2_40"] }

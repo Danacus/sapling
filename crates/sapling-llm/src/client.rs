@@ -48,6 +48,8 @@ pub enum ErrorKind {
     Server,
     Network,
     BadResponse,
+    /// The learner stopped it.
+    Cancelled,
 }
 
 impl LlmError {
@@ -74,6 +76,7 @@ impl LlmError {
                 "Could not reach OpenRouter. Check your connection and try again."
             }
             ErrorKind::BadResponse => "The model returned something unusable. Try again.",
+            ErrorKind::Cancelled => "Cancelled.",
         };
         LlmError {
             kind,
@@ -110,6 +113,9 @@ pub struct HttpResponse {
     pub body: String,
 }
 
+/// What a [`Transport`] fails with when the learner stopped the call.
+pub const CANCELLED: &str = "cancelled";
+
 /// One POST. `Err` is a failure to get any response at all.
 pub trait Transport {
     fn post(
@@ -141,6 +147,13 @@ pub enum Message {
 }
 
 impl Message {
+    pub(crate) fn assistant(content: impl Into<String>) -> Message {
+        Message::Assistant {
+            content: content.into(),
+            tool_calls: Vec::new(),
+        }
+    }
+
     fn wire(&self) -> Value {
         match self {
             Message::System(content) => json!({ "role": "system", "content": content }),
@@ -148,17 +161,21 @@ impl Message {
             Message::Assistant {
                 content,
                 tool_calls,
-            } if !tool_calls.is_empty() => json!({
-                "role": "assistant",
-                "content": content,
-                "tool_calls": tool_calls.iter().map(|call| json!({
-                    "id": call.id,
-                    "type": "function",
-                    "function": { "name": call.name, "arguments": call.arguments },
-                })).collect::<Vec<_>>(),
-            }),
-            Message::Assistant { content, .. } => {
-                json!({ "role": "assistant", "content": content })
+            } => {
+                let mut message = json!({ "role": "assistant", "content": content });
+                if !tool_calls.is_empty() {
+                    message["tool_calls"] = tool_calls
+                        .iter()
+                        .map(|call| {
+                            json!({
+                                "id": call.id,
+                                "type": "function",
+                                "function": { "name": call.name, "arguments": call.arguments },
+                            })
+                        })
+                        .collect();
+                }
+                message
             }
             Message::Tool {
                 content,
@@ -204,6 +221,15 @@ pub struct Completion {
     pub tool_calls: Vec<ToolCall>,
 }
 
+impl From<String> for Completion {
+    fn from(content: String) -> Self {
+        Completion {
+            content,
+            tool_calls: Vec::new(),
+        }
+    }
+}
+
 type Progress = Box<dyn Fn(&ProgressStep)>;
 
 /// The chat client: an endpoint (or mock mode), a transport, the usage it has
@@ -230,10 +256,6 @@ impl<T: Transport> Llm<T> {
         self
     }
 
-    pub fn is_mock(&self) -> bool {
-        self.endpoint.is_none()
-    }
-
     /// The configured model; `None` in mock mode.
     pub fn model(&self) -> Option<&str> {
         self.endpoint.as_ref().map(|e| e.model.as_str())
@@ -253,28 +275,15 @@ impl<T: Transport> Llm<T> {
         self.usage.get()
     }
 
-    /// A live completion, or in mock mode `mock()`'s content, so both go
+    /// A live completion, or in mock mode what `mock` answers, so both go
     /// through the caller's parser.
-    pub async fn complete_or_mock(
+    pub async fn complete_or_mock<C: Into<Completion>>(
         &self,
         request: &ChatRequest,
-        mock: impl FnOnce() -> String,
-    ) -> Result<Completion> {
-        self.complete_or(request, || Completion {
-            content: mock(),
-            tool_calls: Vec::new(),
-        })
-        .await
-    }
-
-    /// [`Self::complete_or_mock`] for a mock that may call tools.
-    pub async fn complete_or(
-        &self,
-        request: &ChatRequest,
-        mock: impl FnOnce() -> Completion,
+        mock: impl FnOnce() -> C,
     ) -> Result<Completion> {
         match &self.endpoint {
-            None => Ok(mock()),
+            None => Ok(mock().into()),
             Some(endpoint) => self.complete(endpoint, request).await,
         }
     }
@@ -309,45 +318,39 @@ impl<T: Transport> Llm<T> {
             ));
         }
 
-        let mut body = request_body(&endpoint.model, request);
         let url = format!("{base_url}/chat/completions");
-        let mut with_schema = request.schema.is_some();
-        let response = loop {
-            if !with_schema {
-                if let Some(body) = body.as_object_mut() {
-                    body.remove("response_format");
-                }
-            }
-            let response = self
-                .transport
-                .post(HttpRequest {
-                    url: url.clone(),
-                    headers: headers.clone(),
-                    body: body.to_string(),
-                })
-                .await
-                .map_err(|detail| LlmError::stock(ErrorKind::Network, Some(&detail), None))?;
-            if (200..300).contains(&response.status) {
-                break response;
-            }
-            // Some models reject structured outputs outright; ask once more without.
-            if with_schema && rejects_schema(&response) {
-                with_schema = false;
-                continue;
-            }
-            let kind = match response.status {
-                401 | 403 => ErrorKind::Auth,
-                429 => ErrorKind::RateLimit,
-                500.. => ErrorKind::Server,
-                _ => ErrorKind::BadResponse,
-            };
-            return Err(LlmError::stock(
-                kind,
-                error_detail(&response.body).as_deref(),
-                Some(response.status),
-            ));
+        let post = |body: &Value| {
+            self.transport.post(HttpRequest {
+                url: url.clone(),
+                headers: headers.clone(),
+                body: body.to_string(),
+            })
         };
-        self.read(&response)
+        let unreachable = |detail: String| match detail.as_str() {
+            CANCELLED => LlmError::stock(ErrorKind::Cancelled, None, None),
+            detail => LlmError::stock(ErrorKind::Network, Some(detail), None),
+        };
+        let mut body = request_body(&endpoint.model, request);
+        let mut response = post(&body).await.map_err(unreachable)?;
+        // Some models reject structured outputs outright; ask once more without.
+        if request.schema.is_some() && rejects_schema(&response) {
+            body.as_object_mut()
+                .expect("a request body is an object")
+                .remove("response_format");
+            response = post(&body).await.map_err(unreachable)?;
+        }
+        let kind = match response.status {
+            200..=299 => return self.read(&response),
+            401 | 403 => ErrorKind::Auth,
+            429 => ErrorKind::RateLimit,
+            500.. => ErrorKind::Server,
+            _ => ErrorKind::BadResponse,
+        };
+        Err(LlmError::stock(
+            kind,
+            error_detail(&response.body).as_deref(),
+            Some(response.status),
+        ))
     }
 
     fn read(&self, response: &HttpResponse) -> Result<Completion> {
@@ -582,7 +585,7 @@ mod tests {
     use pollster::block_on;
 
     fn ask(llm: &Llm<&Fake>, request: &ChatRequest) -> Result<Completion> {
-        block_on(llm.complete_or_mock(request, || unreachable!()))
+        block_on(llm.complete_or_mock(request, || -> String { unreachable!() }))
     }
 
     fn hello() -> ChatRequest {
@@ -669,6 +672,11 @@ mod tests {
         assert_eq!(
             ask(&live(&fake), &hello()).unwrap_err().kind,
             ErrorKind::Network
+        );
+        let fake = Fake::new(vec![Err(CANCELLED.into())]);
+        assert_eq!(
+            ask(&live(&fake), &hello()).unwrap_err().kind,
+            ErrorKind::Cancelled
         );
     }
 
@@ -794,7 +802,7 @@ mod tests {
     fn mock_mode_makes_no_request_and_spends_nothing() {
         let fake = Fake::default();
         let llm = Llm::new(&fake, None);
-        let completion = block_on(llm.complete_or_mock(&hello(), || "canned".into())).unwrap();
+        let completion = block_on(llm.complete_or_mock(&hello(), || "canned".to_owned())).unwrap();
         assert_eq!(completion.content, "canned");
         assert!(fake.requests.borrow().is_empty());
         assert_eq!(llm.usage(), TokenUsage::default());

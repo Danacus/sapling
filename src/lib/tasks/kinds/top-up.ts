@@ -1,25 +1,12 @@
 /**
- * `top-up` — a lesson written into the pool, in the background.
- *
- * Wraps `generateChallenges` unchanged: its progress steps become the task's
- * ledger, its abort signal is the task's, and its result is summarised for
- * the tray. Serial, because two top-ups at once would ask for the same wants
- * twice.
+ * `top-up`: writes challenges for the words practice is about to need. Serial,
+ * because the core holds one refill at a time.
  */
 
 import { getReasoningEffort, getRequestItems } from '$lib/db';
-import { generateChallenges } from '$lib/session/engine';
-import type { GenerateInfo } from '$lib/session/engine';
-import type { Profile } from '$lib/types';
+import { topUp } from '$lib/llm';
+import type { TopUpResult } from '$lib/llm';
 import type { TaskKindDef } from '../types';
-
-/** A practice stream's refill: the ids it has shown, the words it already asked for, and how many words ahead it writes for. */
-export interface TopUpInput {
-	profile: Profile;
-	served: string[];
-	asked: string[];
-	limit: number;
-}
 
 export const topUpTask = {
 	serial: true,
@@ -28,27 +15,20 @@ export const topUpTask = {
 		return 'New lesson';
 	},
 
-	run(input, ctx) {
-		// The generation knobs are device settings, read here rather than
-		// threaded through the page: every top-up gets whatever is configured now.
-		const itemsPerRequest = getRequestItems();
+	async run(_input, ctx) {
 		const reasoningEffort = getReasoningEffort();
-		return generateChallenges(input.profile, {
-			signal: ctx.signal,
-			onProgress: (step) => ctx.step(step.id, step.label),
-			served: input.served,
-			asked: input.asked,
-			limit: input.limit,
-			...(itemsPerRequest === undefined ? {} : { itemsPerRequest }),
-			...(reasoningEffort === 'default' ? {} : { reasoningEffort })
-		});
+		return topUp(
+			{
+				itemsPerRequest: getRequestItems(),
+				...(reasoningEffort === 'default' ? {} : { reasoningEffort })
+			},
+			{ signal: ctx.signal, onProgress: (step) => ctx.step(step.id, step.label) }
+		);
 	},
 
-	summary(result) {
-		const n = result.addedChallenges;
-		const added = `${n} challenge${n === 1 ? '' : 's'} added`;
-		if (result.failedRequests === 0) return added;
-		const f = result.failedRequests;
-		return `${added} — ${f} request${f === 1 ? '' : 's'} failed`;
+	summary({ added, failedRequests }) {
+		const landed = `${added} challenge${added === 1 ? '' : 's'} added`;
+		if (failedRequests === 0) return landed;
+		return `${landed} — ${failedRequests} request${failedRequests === 1 ? '' : 's'} failed`;
 	}
-} satisfies TaskKindDef<TopUpInput, GenerateInfo>;
+} satisfies TaskKindDef<undefined, TopUpResult>;

@@ -1,10 +1,5 @@
-//! A YouTube video's caption tracks, as the file a subtitle import reads.
-//!
-//! [`innertube`] lists a video's tracks and fetches one as `json3` over an HTTP
-//! transport the host lends, as `sapling-sync` does: the browser's is a
-//! sandboxed-iframe relay (`src/lib/media/youtube-relay.ts`), a native host's
-//! is [`native`]. **Nothing here parses a caption file**: `json3` goes to
-//! `sapling-import` verbatim, where the app's one subtitle parser lives.
+//! A YouTube video's caption tracks over an HTTP transport the host lends.
+//! Nothing here parses one: `json3` goes to `sapling-import` verbatim.
 
 #![forbid(unsafe_code)]
 

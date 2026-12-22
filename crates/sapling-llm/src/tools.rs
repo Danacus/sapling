@@ -1,110 +1,21 @@
-//! The assistant's tools: what a model may do to the learner's word list, and
-//! the loop that lets it. Every read and write goes through a [`ToolContext`]
-//! the host lends, so the store stays the host's and every write is its event.
-//!
-//! A domain failure (no such word, bad arguments) is a result the model reads,
-//! never an error; only the store failing ends the call.
-
-use std::cell::{Cell, RefCell};
-use std::future::{ready, Future};
+//! The assistant's tools and the loop that runs them. A domain failure (no such
+//! word, bad arguments) is a result the model reads, never an error.
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
-use ts_rs::TS;
 
-use sapling_domain::types::{ConversationAction, ItemKind, KnowledgeItem};
+use sapling_challenges::vocabulary::{count_words, NewWord, WordsAdded};
+use sapling_domain::types::{ConversationAction, KnowledgeItem};
 
-use crate::client::{ChatRequest, Completion, Llm, LlmError, Message, Tool, ToolCall, Transport};
+use crate::client::{ChatRequest, Completion, Llm, Message, Tool, ToolCall, Transport};
 use crate::json::inline_schema;
 use crate::text::{reading_key, same_card, term_key};
-
-/// The store failing under a tool: the call ends, the model never sees it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct StoreError(pub String);
-
-pub type StoreResult<T> = std::result::Result<T, StoreError>;
-
-/// Why a tool-calling turn failed.
-#[derive(Debug)]
-pub enum LoopError {
-    Model(LlmError),
-    Store(StoreError),
-}
-
-impl From<LlmError> for LoopError {
-    fn from(error: LlmError) -> Self {
-        LoopError::Model(error)
-    }
-}
-
-impl From<StoreError> for LoopError {
-    fn from(error: StoreError) -> Self {
-        LoopError::Store(error)
-    }
-}
-
-/// Everything a tool may touch beyond its arguments.
-pub trait ToolContext {
-    fn all_items(&self) -> impl Future<Output = StoreResult<Vec<KnowledgeItem>>>;
-    fn upsert_items(&self, items: Vec<KnowledgeItem>) -> impl Future<Output = StoreResult<()>>;
-    fn delete_item(&self, id: &str) -> impl Future<Output = StoreResult<()>>;
-    fn new_id(&self) -> String;
-    /// Epoch milliseconds.
-    fn now(&self) -> f64;
-}
-
-/// A word list in memory, for tests and hosts without a store.
-#[derive(Default)]
-pub struct MemoryTools {
-    pub items: RefCell<Vec<KnowledgeItem>>,
-    minted: Cell<u32>,
-}
-
-impl MemoryTools {
-    pub fn new(items: Vec<KnowledgeItem>) -> Self {
-        MemoryTools {
-            items: RefCell::new(items),
-            minted: Cell::new(0),
-        }
-    }
-}
-
-impl ToolContext for MemoryTools {
-    fn all_items(&self) -> impl Future<Output = StoreResult<Vec<KnowledgeItem>>> {
-        ready(Ok(self.items.borrow().clone()))
-    }
-
-    fn upsert_items(&self, items: Vec<KnowledgeItem>) -> impl Future<Output = StoreResult<()>> {
-        let mut held = self.items.borrow_mut();
-        for item in items {
-            match held.iter_mut().find(|other| other.id == item.id) {
-                Some(other) => *other = item,
-                None => held.push(item),
-            }
-        }
-        ready(Ok(()))
-    }
-
-    fn delete_item(&self, id: &str) -> impl Future<Output = StoreResult<()>> {
-        self.items.borrow_mut().retain(|item| item.id != id);
-        ready(Ok(()))
-    }
-
-    fn new_id(&self) -> String {
-        self.minted.set(self.minted.get() + 1);
-        format!("id-{}", self.minted.get())
-    }
-
-    fn now(&self) -> f64 {
-        1_700_000_000_000.0
-    }
-}
+use crate::{trimmed, Outcome, Store, StoreResult};
 
 /// What one call did: `result` goes back to the model, `summary` to the learner.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ToolOutcome {
-    #[ts(type = "unknown")]
     pub result: Value,
     pub summary: String,
     pub ok: bool,
@@ -132,33 +43,10 @@ pub const ALREADY_PRESENT: &str = "already in the word list";
 const DEFAULT_LIMIT: usize = 50;
 const MAX_LIMIT: usize = 200;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
-#[serde(rename_all = "lowercase")]
-pub enum WordKind {
-    Vocab,
-    Grammar,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, TS)]
-pub struct NewWord {
-    pub term: String,
-    pub meaning: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub romanization: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub notes: Option<String>,
-    /// Vocabulary unless said.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub kind: Option<WordKind>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, TS)]
-pub struct AddWordsParams {
+#[derive(Debug, Deserialize, JsonSchema)]
+struct AddWordsParams {
     #[schemars(length(min = 1, max = 50))]
-    pub words: Vec<NewWord>,
+    words: Vec<NewWord>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -252,9 +140,9 @@ impl ToolName {
 }
 
 /// Runs one call the model asked for, if `offered` holds it.
-pub async fn execute<C: ToolContext>(
+pub async fn execute<S: Store>(
     call: &ToolCall,
-    ctx: &C,
+    store: &S,
     offered: &[ToolName],
 ) -> StoreResult<ToolOutcome> {
     let Some(name) = offered.iter().find(|tool| tool.as_str() == call.name) else {
@@ -273,22 +161,11 @@ pub async fn execute<C: ToolContext>(
         };
     }
     match name {
-        ToolName::AddWords => add_words(&parsed!(), ctx).await,
-        ToolName::ListWords => list_words(&parsed!(), ctx).await,
-        ToolName::UpdateWord => update_word(&parsed!(), ctx).await,
-        ToolName::RemoveWord => remove_word(&parsed!(), ctx).await,
+        ToolName::AddWords => add_words(&parsed!(), store).await,
+        ToolName::ListWords => list_words(&parsed!(), store).await,
+        ToolName::UpdateWord => update_word(&parsed!(), store).await,
+        ToolName::RemoveWord => remove_word(&parsed!(), store).await,
     }
-}
-
-fn trimmed(value: Option<&str>) -> Option<String> {
-    value
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-        .map(str::to_owned)
-}
-
-pub fn count_words(n: usize) -> String {
-    format!("{n} word{}", if n == 1 { "" } else { "s" })
 }
 
 fn word_view(item: &KnowledgeItem) -> Value {
@@ -302,19 +179,32 @@ fn word_view(item: &KnowledgeItem) -> Value {
     view
 }
 
-/// No cards: the core derives them. Dedupes against the list
-/// and within the batch, by card rather than by spelling.
-pub async fn add_words<C: ToolContext>(
-    params: &AddWordsParams,
-    ctx: &C,
-) -> StoreResult<ToolOutcome> {
-    if params.words.is_empty() || params.words.len() > MAX_WORDS_PER_CALL {
+/// The word a call names, among `items`, or the miss the model reads.
+macro_rules! named {
+    ($items:expr, $params:expr) => {
+        match find_by_term(
+            $items,
+            &$params.term,
+            trimmed($params.romanization.as_deref()).as_deref(),
+        ) {
+            Ok(item) => item,
+            Err(miss) => return Ok(failure(miss)),
+        }
+    };
+}
+
+async fn all_items<S: Store>(store: &S) -> StoreResult<Vec<KnowledgeItem>> {
+    store.ask("getAllItems", json!([])).await
+}
+
+async fn add_words<S: Store>(params: &AddWordsParams, store: &S) -> StoreResult<ToolOutcome> {
+    let words = &params.words;
+    if words.is_empty() || words.len() > MAX_WORDS_PER_CALL {
         return Ok(failure(format!(
             "invalid arguments: words: send 1 to {MAX_WORDS_PER_CALL} words"
         )));
     }
-    if params
-        .words
+    if words
         .iter()
         .any(|word| word.term.trim().is_empty() || word.meaning.trim().is_empty())
     {
@@ -322,64 +212,20 @@ pub async fn add_words<C: ToolContext>(
             "invalid arguments: words: every word needs a term and a meaning",
         ));
     }
-
-    let mut taken: Vec<(String, Option<String>)> = ctx
-        .all_items()
-        .await?
-        .into_iter()
-        .map(|item| (item.term, item.romanization))
+    let filed: WordsAdded = store.ask("addWords", json!([words])).await?;
+    let skipped: Vec<Value> = filed
+        .skipped
+        .iter()
+        .map(|term| json!({ "term": term, "reason": ALREADY_PRESENT }))
         .collect();
-    let mut added: Vec<KnowledgeItem> = Vec::new();
-    let mut skipped = Vec::new();
-
-    for word in &params.words {
-        let term = word.term.trim().to_owned();
-        let romanization = trimmed(word.romanization.as_deref());
-        let card = (term.as_str(), romanization.as_deref());
-        if taken
-            .iter()
-            .any(|(t, r)| same_card((t.as_str(), r.as_deref()), card))
-        {
-            skipped.push(json!({ "term": term, "reason": ALREADY_PRESENT }));
-            continue;
-        }
-        taken.push((term.clone(), romanization.clone()));
-        added.push(KnowledgeItem {
-            id: ctx.new_id(),
-            kind: match word.kind {
-                Some(WordKind::Grammar) => ItemKind::Grammar,
-                _ => ItemKind::Vocab,
-            },
-            term,
-            meaning: word.meaning.trim().to_owned(),
-            romanization,
-            notes: trimmed(word.notes.as_deref()),
-            introduced_at: ctx.now(),
-            cards: None,
-        });
-    }
-
-    let terms: Vec<String> = added.iter().map(|item| item.term.clone()).collect();
-    let summary = if terms.is_empty() {
-        format!(
-            "Nothing added: {} already in the list",
-            count_words(skipped.len())
-        )
-    } else {
-        let mut summary = format!("Added {}: {}", count_words(terms.len()), terms.join(", "));
-        if !skipped.is_empty() {
-            summary.push_str(&format!("; skipped {} already in the list", skipped.len()));
-        }
-        summary
-    };
-    if !added.is_empty() {
-        ctx.upsert_items(added).await?;
-    }
-    Ok(done(json!({ "added": terms, "skipped": skipped }), summary))
+    Ok(done(
+        json!({ "added": filed.added, "skipped": skipped }),
+        filed.summary,
+    ))
 }
 
-async fn list_words<C: ToolContext>(params: &ListWordsParams, ctx: &C) -> StoreResult<ToolOutcome> {
-    let items = ctx.all_items().await?;
+async fn list_words<S: Store>(params: &ListWordsParams, store: &S) -> StoreResult<ToolOutcome> {
+    let items = all_items(store).await?;
     let query = trimmed(params.query.as_deref());
     let needle = query.as_deref().map(str::to_lowercase);
     let found: Vec<&KnowledgeItem> = items
@@ -463,16 +309,9 @@ fn find_by_term<'a>(
 
 /// A content edit: the card and its history are never touched. `null` leaves
 /// a field alone; an empty string clears `romanization` or `notes`.
-async fn update_word<C: ToolContext>(
-    params: &UpdateWordParams,
-    ctx: &C,
-) -> StoreResult<ToolOutcome> {
-    let items = ctx.all_items().await?;
-    let selector = trimmed(params.romanization.as_deref());
-    let item = match find_by_term(&items, &params.term, selector.as_deref()) {
-        Ok(item) => item,
-        Err(miss) => return Ok(failure(miss)),
-    };
+async fn update_word<S: Store>(params: &UpdateWordParams, store: &S) -> StoreResult<ToolOutcome> {
+    let items = all_items(store).await?;
+    let item = named!(&items, params);
 
     let mut merged = item.clone();
     let mut changed: Vec<&str> = Vec::new();
@@ -527,22 +366,15 @@ async fn update_word<C: ToolContext>(
 
     let summary = format!("Updated {} ({})", item.term, changed.join(", "));
     let result = json!({ "updated": word_view(&merged), "changed": changed });
-    ctx.upsert_items(vec![merged]).await?;
+    store.ask::<()>("upsertItems", json!([[merged]])).await?;
     Ok(done(result, summary))
 }
 
 /// Single-word on purpose: a model has to name every deletion.
-async fn remove_word<C: ToolContext>(
-    params: &RemoveWordParams,
-    ctx: &C,
-) -> StoreResult<ToolOutcome> {
-    let items = ctx.all_items().await?;
-    let selector = trimmed(params.romanization.as_deref());
-    let item = match find_by_term(&items, &params.term, selector.as_deref()) {
-        Ok(item) => item,
-        Err(miss) => return Ok(failure(miss)),
-    };
-    ctx.delete_item(&item.id).await?;
+async fn remove_word<S: Store>(params: &RemoveWordParams, store: &S) -> StoreResult<ToolOutcome> {
+    let items = all_items(store).await?;
+    let item = named!(&items, params);
+    store.ask::<()>("deleteItem", json!([item.id])).await?;
     Ok(done(
         json!({ "removed": item.term }),
         format!("Removed {}", item.term),
@@ -555,18 +387,17 @@ pub(crate) struct Ran {
     pub actions: Vec<ConversationAction>,
 }
 
-/// Ask, run what the model called, ask again, for at most `rounds` rounds.
-/// With `bare_last` the last round offers no tools, so it must answer. In mock
-/// mode `mock` plays the model, from the messages so far.
-pub(crate) async fn run<T: Transport, C: ToolContext>(
+/// Ask, run what the model called, ask again, for at most `rounds` rounds. With
+/// `bare_last` the last round offers no tools, so it must answer.
+pub(crate) async fn run<T: Transport, S: Store>(
     llm: &Llm<T>,
-    ctx: &C,
+    store: &S,
     mut request: ChatRequest,
     offered: &[ToolName],
     rounds: usize,
     bare_last: bool,
     mock: impl Fn(&[Message]) -> Completion,
-) -> Result<Ran, LoopError> {
+) -> Outcome<Ran> {
     let tools: Vec<Tool> = offered.iter().map(|name| name.tool()).collect();
     let mut ran = Ran {
         said: None,
@@ -579,7 +410,7 @@ pub(crate) async fn run<T: Transport, C: ToolContext>(
             tools.clone()
         };
         let completion = llm
-            .complete_or(&request, || mock(&request.messages))
+            .complete_or_mock(&request, || mock(&request.messages))
             .await?;
         if !completion.content.trim().is_empty() {
             ran.said = Some(completion.content.clone());
@@ -592,7 +423,7 @@ pub(crate) async fn run<T: Transport, C: ToolContext>(
             tool_calls: completion.tool_calls.clone(),
         });
         for call in completion.tool_calls {
-            let outcome = execute(&call, ctx, offered).await?;
+            let outcome = execute(&call, store, offered).await?;
             ran.actions.push(ConversationAction {
                 tool: call.name,
                 summary: outcome.summary,
@@ -648,109 +479,63 @@ pub(crate) fn mock_call(name: ToolName, arguments: Value) -> Completion {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
+    use crate::testing::TestStore;
     use pollster::block_on;
-    use sapling_domain::cards::{CardMemory, CardState, CardStatus, WordCards};
 
-    pub fn item(id: &str, term: &str, romanization: Option<&str>) -> KnowledgeItem {
-        KnowledgeItem {
-            id: id.into(),
-            kind: ItemKind::Vocab,
-            term: term.into(),
-            meaning: format!("meaning of {term}"),
-            romanization: romanization.map(str::to_owned),
-            notes: None,
-            introduced_at: 1.0,
-            cards: Some(WordCards {
-                read: Some(CardMemory {
-                    state: CardState::Review,
-                    due: Some(2.0),
-                    retrievability: 0.9,
-                    stability: 3.0,
-                    strength: 0.3,
-                    reviews: 3.0,
-                    lapses: 0.0,
-                    status: CardStatus::Auto,
-                    entered: true,
-                    leech: false,
-                    last_review: Some(1.0),
-                }),
-                ..WordCards::default()
-            }),
+    fn library(words: &[(&str, Option<&str>)]) -> TestStore {
+        let store = TestStore::new("Spanish");
+        for (term, reading) in words {
+            store.word(term, *reading);
         }
+        store
     }
 
-    fn call(ctx: &MemoryTools, name: &str, arguments: Value) -> ToolOutcome {
+    fn call_offered(
+        store: &TestStore,
+        name: &str,
+        arguments: Value,
+        offered: &[ToolName],
+    ) -> ToolOutcome {
         let call = ToolCall {
             id: "c".into(),
             name: name.into(),
             arguments: arguments.to_string(),
         };
-        block_on(execute(&call, ctx, &ToolName::ALL)).unwrap()
+        block_on(execute(&call, store, offered)).unwrap()
     }
 
-    fn terms(ctx: &MemoryTools) -> Vec<String> {
-        ctx.items.borrow().iter().map(|i| i.term.clone()).collect()
+    fn call(store: &TestStore, name: &str, arguments: Value) -> ToolOutcome {
+        call_offered(store, name, arguments, &ToolName::ALL)
     }
 
     #[test]
-    fn add_words_mints_items_without_a_card_and_skips_what_is_there() {
-        let ctx = MemoryTools::new(vec![item("a", "hola", None)]);
+    fn add_words_tells_the_model_what_was_there_already() {
+        let store = library(&[("hola", None)]);
         let outcome = call(
-            &ctx,
+            &store,
             "add_words",
             json!({ "words": [
                 { "term": " Hola ", "meaning": "hi" },
                 { "term": "gato", "meaning": " cat ", "notes": null, "kind": "vocab" },
-                { "term": "GATO", "meaning": "cat again" },
             ] }),
         );
         assert!(outcome.ok);
         assert_eq!(
             outcome.result,
-            json!({ "added": ["gato"], "skipped": [
-                { "term": "Hola", "reason": ALREADY_PRESENT },
-                { "term": "GATO", "reason": ALREADY_PRESENT },
-            ] })
+            json!({ "added": ["gato"], "skipped": [{ "term": "Hola", "reason": ALREADY_PRESENT }] })
         );
         assert_eq!(
             outcome.summary,
-            "Added 1 word: gato; skipped 2 already in the list"
+            "Added 1 word: gato; skipped 1 already in the list"
         );
-        let items = ctx.items.borrow();
-        let gato = &items[1];
-        assert_eq!((gato.id.as_str(), gato.meaning.as_str()), ("id-1", "cat"));
-        assert_eq!(gato.cards, None);
-        assert_eq!(gato.introduced_at, 1_700_000_000_000.0);
-    }
-
-    #[test]
-    fn homographs_are_two_cards_only_when_both_carry_a_reading() {
-        let ctx = MemoryTools::new(vec![item("a", "长", Some("cháng"))]);
-        call(
-            &ctx,
-            "add_words",
-            json!({ "words": [
-                { "term": "长", "meaning": "to grow", "romanization": "zhǎng" },
-                { "term": "长", "meaning": "long", "romanization": "cha\u{0301}ng" },
-                { "term": "长", "meaning": "bare" },
-            ] }),
-        );
-        assert_eq!(terms(&ctx), ["长", "长"]);
-
-        let ctx = MemoryTools::new(vec![item("a", "长", None)]);
-        let outcome = call(
-            &ctx,
-            "add_words",
-            json!({ "words": [{ "term": "长", "meaning": "to grow", "romanization": "zhǎng" }] }),
-        );
-        assert_eq!(outcome.summary, "Nothing added: 1 word already in the list");
+        assert_eq!(store.terms(), ["hola", "gato"]);
     }
 
     #[test]
     fn bad_calls_are_results_the_model_reads() {
-        let ctx = MemoryTools::default();
+        let store = library(&[]);
         for (name, arguments) in [
             ("nope", json!({})),
             ("add_words", json!({ "words": [] })),
@@ -761,7 +546,7 @@ pub(crate) mod tests {
             ("add_words", json!({ "words": "hola" })),
             ("remove_word", json!({})),
         ] {
-            let outcome = call(&ctx, name, arguments);
+            let outcome = call(&store, name, arguments);
             assert!(!outcome.ok, "{name}");
             assert_eq!(outcome.result["error"], json!(outcome.summary));
         }
@@ -770,32 +555,38 @@ pub(crate) mod tests {
             name: "list_words".into(),
             arguments: "{nope".into(),
         };
-        let outcome = block_on(execute(&broken, &ctx, &ToolName::ALL)).unwrap();
+        let outcome = block_on(execute(&broken, &store, &ToolName::ALL)).unwrap();
         assert!(outcome.summary.starts_with("invalid arguments"));
     }
 
     #[test]
     fn only_the_offered_tools_run() {
-        let ctx = MemoryTools::new(vec![item("a", "hola", None)]);
+        let store = library(&[("hola", None)]);
+        let arguments = json!({ "term": "hola" });
+        assert!(!call_offered(&store, "remove_word", arguments, &[ToolName::AddWords]).ok);
+        assert_eq!(store.terms(), ["hola"]);
+    }
+
+    #[test]
+    fn a_failing_store_ends_the_call() {
+        let store = library(&[]);
+        store.break_method("getAllItems", "store is gone");
         let call = ToolCall {
             id: "c".into(),
-            name: "remove_word".into(),
-            arguments: json!({ "term": "hola" }).to_string(),
+            name: "list_words".into(),
+            arguments: "{}".into(),
         };
-        let outcome = block_on(execute(&call, &ctx, &[ToolName::AddWords])).unwrap();
-        assert!(!outcome.ok);
-        assert_eq!(terms(&ctx), ["hola"]);
+        let error = block_on(execute(&call, &store, &ToolName::ALL)).unwrap_err();
+        assert_eq!(error.0, "store is gone");
     }
 
     #[test]
     fn list_words_filters_clamps_and_counts_reviews() {
-        let ctx = MemoryTools::new(vec![
-            item("a", "gato", None),
-            item("b", "perro", None),
-            item("c", "gatito", None),
-        ]);
+        let store = library(&[("gato", None), ("perro", None), ("gatito", None)]);
+        let id = store.items()[0]["id"].as_str().unwrap().to_owned();
+        store.core("reviewCard", json!([format!("read:{id}"), 3, 0]));
         let outcome = call(
-            &ctx,
+            &store,
             "list_words",
             json!({ "query": " GAT ", "limit": 0.5 }),
         );
@@ -803,28 +594,25 @@ pub(crate) mod tests {
         assert_eq!(outcome.result["showing"], 1);
         assert_eq!(
             outcome.result["entries"][0],
-            json!({ "term": "gato", "meaning": "meaning of gato", "reviews": 3.0 })
+            json!({ "term": "gato", "meaning": "meaning of gato", "reviews": 1.0 })
         );
         assert_eq!(outcome.summary, "Found 2 words matching \"GAT\"");
-        let all = call(&ctx, "list_words", json!({ "query": null }));
+        let all = call(&store, "list_words", json!({ "query": null }));
         assert_eq!(all.summary, "Read the list: 3 words");
     }
 
     #[test]
     fn update_word_edits_content_and_refuses_a_collision() {
-        let ctx = MemoryTools::new(vec![
-            item("a", "长", Some("cháng")),
-            item("b", "长", Some("zhǎng")),
-        ]);
+        let store = library(&[("长", Some("cháng")), ("长", Some("zhǎng"))]);
         let ambiguous = call(
-            &ctx,
+            &store,
             "update_word",
             json!({ "term": "长", "fields": { "notes": "x" } }),
         );
         assert!(ambiguous.summary.contains("2 times (cháng, zhǎng)"));
 
         let collision = call(
-            &ctx,
+            &store,
             "update_word",
             json!({ "term": "长", "romanization": "zha\u{030C}ng", "fields": { "romanization": "cháng" } }),
         );
@@ -835,35 +623,22 @@ pub(crate) mod tests {
         );
 
         let edited = call(
-            &ctx,
+            &store,
             "update_word",
             json!({ "term": "长", "romanization": "zhǎng", "fields": { "meaning": "to grow", "notes": "verb", "term": null } }),
         );
         assert_eq!(edited.summary, "Updated 长 (meaning, notes)");
-        let items = ctx.items.borrow();
-        assert_eq!(items[1].meaning, "to grow");
-        assert_eq!(
-            items[1]
-                .cards
-                .as_ref()
-                .unwrap()
-                .read
-                .as_ref()
-                .unwrap()
-                .reviews,
-            3.0
-        );
-        drop(items);
+        assert_eq!(store.items()[1]["meaning"], "to grow");
 
         let cleared = call(
-            &ctx,
+            &store,
             "update_word",
             json!({ "term": "长", "romanization": "zhǎng", "fields": { "notes": "" } }),
         );
         assert!(cleared.ok);
-        assert_eq!(ctx.items.borrow()[1].notes, None);
+        assert!(store.items()[1].get("notes").is_none());
         let nothing = call(
-            &ctx,
+            &store,
             "update_word",
             json!({ "term": "长", "romanization": "zhǎng", "fields": {} }),
         );
@@ -872,27 +647,25 @@ pub(crate) mod tests {
 
     #[test]
     fn remove_word_deletes_exactly_the_named_card() {
-        let ctx = MemoryTools::new(vec![
-            item("a", "长", Some("cháng")),
-            item("b", "长", Some("zhǎng")),
-        ]);
-        assert!(!call(&ctx, "remove_word", json!({ "term": "长" })).ok);
+        let store = library(&[("长", Some("cháng")), ("长", Some("zhǎng"))]);
+        assert!(!call(&store, "remove_word", json!({ "term": "长" })).ok);
         assert!(
             !call(
-                &ctx,
+                &store,
                 "remove_word",
                 json!({ "term": "长", "romanization": "chang" })
             )
             .ok
         );
         let removed = call(
-            &ctx,
+            &store,
             "remove_word",
             json!({ "term": "长", "romanization": "zhǎng" }),
         );
         assert_eq!(removed.summary, "Removed 长");
-        assert_eq!(ctx.items.borrow().len(), 1);
-        assert_eq!(ctx.items.borrow()[0].id, "a");
+        let left = store.items();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0]["romanization"], "cháng");
     }
 
     #[test]

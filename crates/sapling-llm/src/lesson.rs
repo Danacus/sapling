@@ -1,28 +1,25 @@
 //! A top-up: the session's wants, cut into one request per wire type and run a
-//! few at a time. Each request's prompt, schema and retry are about that one
-//! type; its reply is checked against the words it was asked about, and a
-//! request that still fails after one corrective retry is dropped, not fatal.
-//! Only auth, rate-limit and network failures end the top-up. Challenges come
-//! back in request order, and a lesson never introduces vocabulary.
+//! few at a time. A request that still fails after one corrective retry is
+//! dropped; only auth, rate-limit and network failures end the top-up.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 
 use futures_util::stream::{self, StreamExt};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use ts_rs::TS;
 
-use sapling_challenges::Challenge;
+use sapling_challenges::{Challenge, Rng};
 
 use crate::client::{
-    ChatRequest, ErrorKind, Llm, LlmError, Message, ProgressStepId, Result, TokenUsage, Transport,
+    ChatRequest, ErrorKind, Llm, LlmError, Message, ProgressStepId, Result, Transport,
 };
 use crate::json::{fenced, fill, strip_fences};
-use crate::kinds::{kind_of, llm_kinds, Lesson, WireType};
-use crate::text::{term_key, Rng};
+use crate::kinds::{kind_of, Lesson, WireType};
+use crate::text::term_key;
 use crate::wire::{batch_schema, has_instruction, resolve, Generated, Resolver};
-use crate::{is_mandarin, level_for, non_blank, truncated, LearnerProfile, MAX_ABOUT_CHARS};
+use crate::{is_mandarin, level_for, non_blank, truncated, MAX_ABOUT_CHARS};
 
 /// Wants one request carries: six of one type keep the model on task.
 pub const REQUEST_ITEMS: usize = 6;
@@ -32,44 +29,27 @@ const PREAMBLE: &str = include_str!("../prompts/lesson.txt");
 const INSTRUCTION_RULE: &str = include_str!("../prompts/lesson-instruction.txt");
 const CORRECTIVE: &str = include_str!("../prompts/lesson-corrective.txt");
 
+pub use sapling_challenges::brief::{BatchArgs, KnownItem};
 pub use sapling_challenges::kinds::{ChallengeKind, Want, WantItem};
 
-/// A word the learner has: its id stays here, only the term reaches the prompt.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-pub struct KnownItem {
-    pub id: String,
-    pub term: String,
-    /// Sent only when another known word is spelled the same way.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub romanization: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct BatchArgs {
-    pub profile: LearnerProfile,
-    /// The whole brief, planned by the session against its pool.
-    pub wants: Vec<Want>,
-    /// The learner's whole vocabulary: what sentences are built from, and cited by term.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub known_items: Option<Vec<KnownItem>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub items_per_request: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub reasoning_effort: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BatchResult {
     pub challenges: Vec<Challenge>,
     /// Requests that contributed nothing even after their retry.
     pub failed_requests: u32,
-    pub usage: TokenUsage,
+}
+
+/// The learner's own settings for how a batch is asked for.
+#[derive(Debug, Clone, Default, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TopUpArgs {
+    /// Challenges per request; [`REQUEST_ITEMS`] when absent.
+    #[serde(default)]
+    #[ts(optional)]
+    pub items_per_request: Option<u32>,
+    #[serde(default)]
+    #[ts(optional)]
+    pub reasoning_effort: Option<String>,
 }
 
 /// One request: one wire type and at most a handful of distinct words.
@@ -83,9 +63,8 @@ fn bad(message: impl Into<String>) -> LlmError {
     LlmError::new(ErrorKind::BadResponse, message)
 }
 
-/// Cut by kind, in first-appearance order; a kind over `per_request` spills
-/// into another request. A second want of one kind for one word is dropped: a
-/// reply is matched back by the word it cites.
+/// Cut by kind, in first-appearance order. A second want of one kind for one
+/// word is dropped: a reply is matched back by the word it cites.
 pub fn group_into_requests(wants: &[Want], per_request: usize) -> Vec<TypeRequest<'_>> {
     let per_request = per_request.max(1);
     let mut seen = HashSet::new();
@@ -109,7 +88,8 @@ pub fn group_into_requests(wants: &[Want], per_request: usize) -> Vec<TypeReques
     requests
 }
 
-fn compose(kind: WireType) -> String {
+/// This type's system prompt: the same for every request, so a prefix cache pays.
+pub fn system_prompt(kind: WireType) -> String {
     let spec = kind.spec();
     let mut lines: Vec<String> = Vec::new();
     for line in PREAMBLE.lines() {
@@ -125,15 +105,6 @@ fn compose(kind: WireType) -> String {
         }
     }
     lines.join("\n")
-}
-
-/// This type's system prompt: static, so a prefix cache pays across requests.
-pub fn system_prompt(kind: WireType) -> &'static str {
-    static PROMPTS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    let prompts = PROMPTS.get_or_init(|| llm_kinds().map(compose).collect());
-    &prompts[llm_kinds()
-        .position(|k| k == kind)
-        .expect("a kind the model writes")]
 }
 
 pub fn corrective(kind: WireType) -> String {
@@ -169,7 +140,7 @@ pub fn term_index(args: &BatchArgs) -> HashMap<String, String> {
             .entry(term_key(&want.item.term))
             .or_insert_with(|| want.item.id.clone());
     }
-    let known = args.known_items.as_deref().unwrap_or_default();
+    let known = &args.known_items;
     for (item, label) in known.iter().zip(known_labels(known)) {
         let bare = term_key(&item.term);
         index.entry(bare.clone()).or_insert_with(|| item.id.clone());
@@ -189,13 +160,12 @@ fn payload(args: &BatchArgs, request: &TypeRequest) -> String {
     out.insert("native".into(), json!(profile.native_language));
     out.insert("target".into(), json!(profile.target_language));
     // `knownItems` is the whole collection, so its size is the library's.
-    let library = args.known_items.as_ref().map_or(0, Vec::len);
-    out.insert("level".into(), json!(level_for(library)));
+    out.insert("level".into(), json!(level_for(args.known_items.len())));
     if let Some(about) = non_blank(profile.about.as_deref()) {
         out.insert("about".into(), json!(truncated(about, MAX_ABOUT_CHARS)));
     }
-    if let Some(known) = args.known_items.as_deref().filter(|k| !k.is_empty()) {
-        out.insert("known".into(), json!(known_labels(known)));
+    if !args.known_items.is_empty() {
+        out.insert("known".into(), json!(known_labels(&args.known_items)));
     }
     let items: Vec<Value> = request
         .wants
@@ -217,7 +187,7 @@ fn payload(args: &BatchArgs, request: &TypeRequest) -> String {
 
 pub fn request_messages(args: &BatchArgs, request: &TypeRequest) -> Vec<Message> {
     vec![
-        Message::System(system_prompt(request.kind).to_owned()),
+        Message::System(system_prompt(request.kind)),
         Message::User(payload(args, request)),
     ]
 }
@@ -240,10 +210,8 @@ fn parse_entries(raw: &str, kind: WireType) -> Result<Vec<Generated>> {
         .collect())
 }
 
-/// The challenges that fill this request's brief, in brief order: the right
-/// kind, about an entry's own word, each entry at most once — a row citing two
-/// wanted words fills the first of their open wants, stamped with that want's
-/// length, which is what the row is judged at from here on.
+/// The challenges that fill this request, in its order: the right kind, about a
+/// wanted word, one per want, stamped with that want's length.
 fn fill_request(challenges: Vec<Challenge>, request: &TypeRequest) -> Vec<Challenge> {
     let mut filled: Vec<Option<Challenge>> = vec![None; request.wants.len()];
     for mut challenge in challenges {
@@ -275,7 +243,7 @@ fn mock_reply(args: &BatchArgs, request: &TypeRequest) -> String {
         &fixtures.spanish
     };
     let index = term_index(args);
-    let known = args.known_items.as_deref().unwrap_or_default();
+    let known = &args.known_items;
     let labels = known_labels(known);
     let candidates: Vec<&str> = args
         .wants
@@ -314,6 +282,7 @@ struct Outcome {
 struct Run<'a, T> {
     llm: &'a Llm<T>,
     args: &'a BatchArgs,
+    knobs: &'a TopUpArgs,
     item_ref: &'a dyn Fn(&str) -> Option<String>,
     fatal: RefCell<Option<LlmError>>,
     retry_announced: Cell<bool>,
@@ -342,7 +311,7 @@ impl<T: Transport> Run<'_, T> {
                 messages,
                 schema: Some((name.clone(), schema.clone())),
                 temperature: Some(0.7),
-                reasoning_effort: self.args.reasoning_effort.clone(),
+                reasoning_effort: self.knobs.reasoning_effort.clone(),
                 ..ChatRequest::default()
             };
             let reply = self
@@ -391,16 +360,23 @@ impl<T: Transport> Run<'_, T> {
     }
 }
 
-pub async fn generate_batch<T: Transport>(llm: &Llm<T>, args: &BatchArgs) -> Result<BatchResult> {
-    generate_batch_with(llm, args, Rng::from_entropy()).await
+pub async fn generate_batch<T: Transport>(
+    llm: &Llm<T>,
+    args: &BatchArgs,
+    knobs: &TopUpArgs,
+) -> Result<BatchResult> {
+    generate_batch_with(llm, args, knobs, Rng::from_entropy()).await
 }
 
 pub async fn generate_batch_with<T: Transport>(
     llm: &Llm<T>,
     args: &BatchArgs,
+    knobs: &TopUpArgs,
     mut rng: Rng,
 ) -> Result<BatchResult> {
-    let per_request = args.items_per_request.map_or(REQUEST_ITEMS, |n| n as usize);
+    let per_request = knobs
+        .items_per_request
+        .map_or(REQUEST_ITEMS, |n| n as usize);
     let requests = group_into_requests(&args.wants, per_request);
     if requests.is_empty() {
         return Err(bad(
@@ -428,6 +404,7 @@ pub async fn generate_batch_with<T: Transport>(
     let run = Run {
         llm,
         args,
+        knobs,
         item_ref: &item_ref,
         fatal: RefCell::new(None),
         retry_announced: Cell::new(false),
@@ -479,7 +456,6 @@ pub async fn generate_batch_with<T: Transport>(
     Ok(BatchResult {
         challenges,
         failed_requests,
-        usage: llm.usage(),
     })
 }
 
@@ -487,7 +463,9 @@ pub async fn generate_batch_with<T: Transport>(
 mod tests {
     use super::*;
     use crate::client::fake::{ok, status};
-    use crate::client::{Endpoint, HttpRequest, HttpResponse, ProgressStep};
+    use crate::client::{Endpoint, HttpRequest, HttpResponse, ProgressStep, TokenUsage};
+    use crate::kinds::llm_kinds;
+    use crate::LearnerProfile;
     use pollster::block_on;
     use sapling_challenges::model::length_of;
     use std::future::{ready, Future};
@@ -567,9 +545,7 @@ mod tests {
         BatchArgs {
             profile: profile("Spanish"),
             wants,
-            known_items: None,
-            items_per_request: None,
-            reasoning_effort: None,
+            known_items: Vec::new(),
         }
     }
 
@@ -579,7 +555,12 @@ mod tests {
     }
 
     fn run<T: Transport>(llm: &Llm<T>, args: &BatchArgs) -> Result<BatchResult> {
-        block_on(generate_batch_with(llm, args, Rng::seeded(3)))
+        block_on(generate_batch_with(
+            llm,
+            args,
+            &TopUpArgs::default(),
+            Rng::seeded(3),
+        ))
     }
 
     #[test]
@@ -663,7 +644,7 @@ mod tests {
             want("b", "pedir", WireType::MultiCloze, 1),
         ]);
         batch.profile.about = Some("x".repeat(600));
-        batch.known_items = Some(vec![
+        batch.known_items = vec![
             KnownItem {
                 id: "k1".into(),
                 term: "长".into(),
@@ -679,7 +660,7 @@ mod tests {
                 term: "agua".into(),
                 romanization: Some("agua".into()),
             },
-        ]);
+        ];
         let requests = group_into_requests(&batch.wants, 6);
         let payload: Value = serde_json::from_str(&payload(&batch, &requests[0])).unwrap();
         let keys: Vec<&str> = payload
@@ -728,9 +709,9 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        batch.known_items = Some(library(crate::INTERMEDIATE_WORDS));
+        batch.known_items = library(crate::INTERMEDIATE_WORDS);
         assert_eq!(level(&batch), "intermediate");
-        batch.known_items = Some(library(crate::ADVANCED_WORDS));
+        batch.known_items = library(crate::ADVANCED_WORDS);
         assert_eq!(level(&batch), "advanced");
         assert!(!system_prompt(WireType::Cloze).contains("interest"));
     }
@@ -755,13 +736,16 @@ mod tests {
         let seen = steps.clone();
         let llm =
             llm.with_progress(move |step: &ProgressStep| seen.borrow_mut().push(step.clone()));
-        let mut batch = args(vec![
+        let batch = args(vec![
             want("a", "uno", WireType::TranslateToNative, 1),
             want("b", "dos", WireType::TranslateToNative, 1),
             want("c", "pedir", WireType::SpotError, 2),
         ]);
-        batch.reasoning_effort = Some("low".into());
-        let result = run(&llm, &batch).unwrap();
+        let knobs = TopUpArgs {
+            items_per_request: None,
+            reasoning_effort: Some("low".into()),
+        };
+        let result = block_on(generate_batch_with(&llm, &batch, &knobs, Rng::seeded(3))).unwrap();
 
         let stored: Vec<Value> = result
             .challenges
@@ -776,7 +760,7 @@ mod tests {
         assert_eq!(result.challenges[2].item_ids(), ["c"]);
         assert_eq!(result.failed_requests, 0);
         assert_eq!(
-            result.usage,
+            llm.usage(),
             TokenUsage {
                 prompt_tokens: 20,
                 completion_tokens: 10,
@@ -901,11 +885,11 @@ mod tests {
         for target in ["Spanish", "Chinese"] {
             let mut batch = args(llm_kinds().map(|kind| want("a", "uno", kind, 3)).collect());
             batch.profile = profile(target);
-            batch.known_items = Some(vec![KnownItem {
+            batch.known_items = vec![KnownItem {
                 id: "k".into(),
                 term: "dos".into(),
                 romanization: None,
-            }]);
+            }];
             let result = run(&mock, &batch).unwrap();
             let kinds: Vec<WireType> = result
                 .challenges
@@ -920,7 +904,7 @@ mod tests {
                 assert_eq!(challenge.asked_length(), Some(3.0), "{kind:?}");
             }
             assert_eq!(result.challenges[7].item_ids(), ["a", "k"]);
-            assert_eq!(result.usage, TokenUsage::default());
+            assert_eq!(mock.usage(), TokenUsage::default());
         }
         assert!(transport.bodies.borrow().is_empty());
     }
@@ -941,7 +925,7 @@ mod tests {
     fn a_citation_by_label_lands_on_that_card() {
         let transport = scripted(|_: &str, _| reply(json!([native("长 (zhǎng)", "长")])));
         let mut batch = args(vec![want("a", "高", WireType::TranslateToNative, 1)]);
-        batch.known_items = Some(vec![
+        batch.known_items = vec![
             KnownItem {
                 id: "k1".into(),
                 term: "长".into(),
@@ -952,7 +936,7 @@ mod tests {
                 term: "长".into(),
                 romanization: Some("zhǎng".into()),
             },
-        ]);
+        ];
         // Cites only a known word, not the wanted one: it fills nothing.
         let error = run(&live(&transport), &batch).unwrap_err();
         assert!(

@@ -1,11 +1,6 @@
 <!--
-  "Connect OpenRouter": a key by PKCE sign-in, beside the key field rather than
-  instead of it. A browser opens a popup whose callback page answers over a
-  BroadcastChannel. A Tauri host, whose origin no callback can reach, opens the
-  system browser and the host's loopback listener (`oauth_listen`) catches the
-  callback. A blocked popup, or a host that cannot listen or open, takes the
-  headless flow, where OpenRouter shows a code to paste. The caller stores the
-  key.
+	A key by PKCE sign-in: a popup answered over a BroadcastChannel, or on Tauri the system
+	browser and a loopback listener. Failing both, OpenRouter shows a code to paste.
 -->
 <script lang="ts">
 	import {

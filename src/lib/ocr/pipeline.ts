@@ -1,15 +1,6 @@
 /**
- * PP-OCR's pre- and post-processing, pure: an RGBA raster in, lines of text
- * with the x of every character boundary out. Inference is not here — the
- * engine runs the two models between these steps. This is the browser's;
- * `crates/sapling-ocr`'s `pipeline.rs` is the same code for a Tauri host, with
- * the same constants and output, and a change here is a change there.
- *
- * Two models, PP-OCRv5: a detector (DB) that answers a text-probability map,
- * and a recognizer (SVTR, CTC) that reads one line crop 48px tall. The
- * detector's boxes are axis-aligned — a textbook's lines are horizontal — and
- * every character's position comes from the CTC timestep it was emitted at,
- * which is what lets a word be underlined without a font to measure.
+ * PP-OCR's pre- and post-processing: raster in, lines with the x of every character boundary
+ * out. `crates/sapling-ocr`'s `pipeline.rs` mirrors it, constants included, so change both.
  */
 
 export interface Raster {
@@ -28,14 +19,12 @@ export interface Box {
 
 export interface OcrLine {
 	text: string;
-	/** In the raster's pixels. */
 	box: Box;
 	/**
 	 * `text.length + 1` x coordinates, raster pixels: UTF-16 unit `i` spans
 	 * `[edges[i], edges[i + 1])`. A surrogate pair's two units share a span.
 	 */
 	edges: number[];
-	/** Mean confidence of the emitted characters, 0–1. */
 	score: number;
 }
 
@@ -74,7 +63,7 @@ function sample(raster: Raster, x: number, y: number, c: number): number {
 	return top * (1 - fy) + bottom * fy;
 }
 
-export interface DetInput extends Tensor {
+interface DetInput extends Tensor {
 	/** Detector pixels per raster pixel, per axis. */
 	sx: number;
 	sy: number;
@@ -97,7 +86,6 @@ export function detInput(raster: Raster, limit = 1536): DetInput {
 		for (let x = 0; x < w; x++) {
 			const rx = (x + 0.5) / sx - 0.5;
 			for (let c = 0; c < 3; c++) {
-				// Tensor channel c is BGR: c=0 reads the raster's blue.
 				const v = sample(raster, rx, ry, 2 - c) / 255;
 				data[c * plane + y * w + x] = (v - DET_MEAN[c]) / DET_STD[c];
 			}
@@ -107,9 +95,8 @@ export function detInput(raster: Raster, limit = 1536): DetInput {
 }
 
 /**
- * Text regions in the detector's probability map, back in raster pixels:
- * 4-connected components over the threshold, each region's bounding box grown
- * by DB's unclip distance. Sorted top to bottom, then left to right.
+ * Text regions in raster pixels: connected components over the threshold, grown by DB's unclip
+ * distance, in reading order.
  */
 export function detBoxes(map: Tensor, input: DetInput, raster: Raster): Box[] {
 	const h = map.dims[2];
@@ -169,8 +156,7 @@ export function detBoxes(map: Tensor, input: DetInput, raster: Raster): Box[] {
 	});
 }
 
-export interface RecInput extends Tensor {
-	/** The width the crop itself occupies, before padding. */
+interface RecInput extends Tensor {
 	contentWidth: number;
 }
 
@@ -195,10 +181,8 @@ export function recInput(raster: Raster, box: Box): RecInput {
 }
 
 /**
- * Greedy CTC over `[1, T, C]` logits: class 0 is the blank, `1..=dict.length`
- * the dictionary, the last a space. Each character's x is the centre of the
- * timesteps that emitted it, mapped back through the crop; a boundary is the
- * midpoint between two centres, the line's ends the box's.
+ * Greedy CTC: class 0 is the blank, the last a space. A character sits at the centre of the
+ * timesteps that emitted it.
  */
 export function recDecode(out: Tensor, input: RecInput, box: Box, dict: string[]): OcrLine {
 	const steps = out.dims[1];

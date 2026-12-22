@@ -1,33 +1,23 @@
-/**
- * A text's recordings: at most one YouTube link and one file, the same
- * recording both. The list is the store's (`textMediaSet` replaces it whole);
- * which one plays is this device's choice, remembered per text in
- * `localStorage` as a convenience only. YouTube plays by default, since it
- * needs nothing from the learner on any device.
- */
+import { readKey, writeKey } from '$lib/storage';
 import type { ReadingMedia } from '$lib/types';
 
 export type FileMedia = Extract<ReadingMedia, { kind: 'file' }>;
 export type RecordingKind = ReadingMedia['kind'];
 
-/** The YouTube video id among `media`, if there is one. */
 export function youtubeOf(media: readonly ReadingMedia[] | undefined): string | undefined {
 	const found = media?.find((m) => m.kind === 'youtube');
 	return found?.kind === 'youtube' ? found.videoId : undefined;
 }
 
-/** The file reference among `media`, if there is one. */
 export function fileOf(media: readonly ReadingMedia[] | undefined): FileMedia | undefined {
 	const found = media?.find((m) => m.kind === 'file');
 	return found?.kind === 'file' ? found : undefined;
 }
 
-/** The reference a picked file is stored as: its name and, when offered, its type. */
 export function fileMedia(file: Pick<File, 'name' | 'type'>): FileMedia {
 	return { kind: 'file', name: file.name, ...(file.type ? { type: file.type } : {}) };
 }
 
-/** The list from what there is of each kind, YouTube first. */
 export function recordingsOf(
 	youtube: string | undefined,
 	file: FileMedia | undefined
@@ -51,20 +41,10 @@ export function playing(
 
 const PLAY_FILE_KEY = 'll.playFromFile.';
 
-/** Whether this device plays `textId` from its file. False when storage is unavailable. */
 export function prefersFile(textId: string): boolean {
-	try {
-		return localStorage.getItem(PLAY_FILE_KEY + textId) === '1';
-	} catch {
-		return false;
-	}
+	return readKey(PLAY_FILE_KEY + textId) === '1';
 }
 
 export function setPrefersFile(textId: string, on: boolean): void {
-	try {
-		if (on) localStorage.setItem(PLAY_FILE_KEY + textId, '1');
-		else localStorage.removeItem(PLAY_FILE_KEY + textId);
-	} catch {
-		// A convenience; the default is still a sound choice.
-	}
+	writeKey(PLAY_FILE_KEY + textId, on ? '1' : undefined);
 }

@@ -1,96 +1,12 @@
-//! The neural voice, natively.
+//! The neural voice: Kokoro, built on first use and kept, one phrase at a time.
 //!
-//! In the browser Kokoro runs as sherpa-onnx compiled to WASM inside a Worker
-//! (`static/tts/sherpa-worker.js`). That path cannot be the desktop's: the
-//! whole engine is an Emscripten *file package* whose 427 MB in-memory
-//! filesystem is byte-offset-addressed by vendored glue, and WebKitGTK has no
-//! `SharedArrayBuffer` to spare it any of that. So on this host synthesis moves
-//! to Rust.
-//!
-//! **And on the desktop so does playback**, which was not the plan. `<audio>`
-//! over a blob does work in this webview, but it builds a fresh GStreamer
-//! pipeline per clip and starts about a second late, and Web Audio — the way to
-//! keep one pipeline — is unusable here altogether. `play` is the measurement
-//! and the answer; the short version is that speech no longer touches
-//! *WebKitGTK's* audio stack at all, while everything else in the app still
-//! does.
-//!
-//! **That half is WebKitGTK's problem and nobody else's.** The same crate built
-//! for Android synthesizes exactly like this one and does not play anything:
-//! that WebView is Chromium, where an `<audio>` element over a blob is the
-//! ordinary path. So `play` is compiled only with the `playback` feature, which
-//! `sapling-desktop` turns on for desktop targets alone, and
-//! [`HOST_PLAYS_AUDIO`] — which rides out on [`TtsStatus::playback`] — is how
-//! the window learns which host it got, instead of asking what platform it is
-//! on.
-//!
-//! The seam is still small and boring: five commands at most, three of them on
-//! every host, and none of them knows a word of any language.
-//! `src/lib/tts/native.ts` offers `tts.ts` exactly the shape `sherpa.ts` offers
-//! it, and `speak()` cannot tell which host it is on.
-//!
-//! ## The engine is loaded once and kept
-//!
-//! Loading Kokoro means an ONNX session over a 325 MB graph plus a 54 MB voice
-//! table — seconds, and hundreds of megabytes resident. Doing that per phrase
-//! would be absurd, so the first [`TtsHandle::synthesize`] builds it and every
-//! later one reuses it. The engine is `!Sync`, so it lives behind a `Mutex` and
-//! phrases are synthesized one at a time; that is also what we want from a
-//! single ONNX session on a shared CPU. There is no separate "warm up" command
-//! — the session screen already calls `warmSpeech` when a challenge is shown,
-//! so the load happens while the learner is reading the question.
-//!
-//! Nothing here runs on the main thread. Tauri executes a synchronous command
-//! there, and a second of inference on the main thread is a frozen window — as
-//! is a clip's whole playing time — so every long command is `async` and hands
-//! its work to `spawn_blocking` (`sapling-desktop`'s `lib.rs`).
-//!
-//! ## Status waits for nothing, and that is the point
-//!
-//! Settings opens while a phrase is being spoken, and it asks [`TtsHandle::status`]
-//! how big the download is. If that answer came from *inside* the engine mutex
-//! it would queue behind a model load plus a second of inference, on the thread
-//! that composites the window. So it takes no lock at all: `loaded` is an
-//! [`AtomicBool`] beside the engine rather than a peek into it.
-//!
-//! It also stops re-walking the model tree. "Installed" is nine `stat`s and
-//! "what does it cost" is every file under 400 MB of model, espeak-ng's
-//! thousands included — so both are measured once and latched, because an
-//! installed model does not uninstall itself while the process runs. While it
-//! is *not* installed every call re-probes, since a download finishing is
-//! precisely the change the screen is waiting for.
-//!
-//! ## A model on the live path is a whole model
-//!
-//! Nothing above would be safe if an install could be seen half-done, and none
-//! of it defends against that. [`sapling_models`] does, one layer down — the
-//! crate the recognizer shares with the voice: an install unpacks into a
-//! `.partial` directory and reaches the live path by a single `rename`, so at
-//! every instant that path is either absent or a complete model. That is what
-//! lets [`TtsHandle::status`] latch a size without ever consulting the install
-//! lock, and it is what makes [`TtsHandle::load`] safe to run while a download
-//! is unpacking — the case that used to kill the process, because sherpa-onnx
-//! over a half-written `espeak-ng-data` does not fail, it calls `exit(-1)`.
-//! `load` deliberately does *not* take the install lock: taking it would park
-//! every phrase behind a 365 MB download for the sake of a tree it can no
-//! longer see. Loading with no model installed is an ordinary `Err`, as it
-//! always was.
-//!
-//! ## fp32, natively too
-//!
-//! `models.ts` records why the browser pays 439 MB for fp32 rather than 227 MB
-//! for int8: every published int8 Kokoro WASM build returns all-`NaN` samples
-//! from ONNX inference (sherpa-onnx#2236). That is a *WASM* observation, and it
-//! was worth re-asking natively — the answer is in the `gotchas` skill, and it
-//! does not change what ships. [`is_audible`] is the same guard the worker
-//! carries for the same reason: an all-`NaN` clip encodes to a perfectly silent
-//! WAV, and silence is the one failure the learner cannot diagnose. Failing
-//! loudly here is what makes `tts.ts` fall back to the browser voice.
+//! [`TtsHandle::status`] takes no lock, as Settings asks for it while a phrase
+//! is synthesized. A clip of all NaN samples encodes to a silent WAV, so
+//! [`is_audible`] makes that an error and the window falls back.
 
 pub mod kokoro;
-/// The `playback` feature's, and it is the *only* part of the voice that is:
-/// rodio over an output device exists because WebKitGTK cannot play a clip, and
-/// Android's Chromium WebView can. See [`HOST_PLAYS_AUDIO`].
+/// WebKitGTK cannot play a clip well; every other webview can. See
+/// [`HOST_PLAYS_AUDIO`].
 #[cfg(feature = "playback")]
 pub mod play;
 pub mod vits;
@@ -125,22 +41,9 @@ const LENGTH_SCALE: f32 = 1.0;
 /// `abs(NaN) > threshold` is false, so an all-`NaN` clip fails this test.
 const AUDIBLE_THRESHOLD: f32 = 1e-4;
 
-/// Whether this host *plays* a clip as well as making one.
-///
-/// It is not a preference and not a runtime probe — it is what was compiled:
-/// the `playback` feature, which `sapling-desktop` enables on desktop targets
-/// and nowhere else. `play` is rodio over an output device, and it exists for one measured
-/// reason: WebKitGTK builds a fresh GStreamer pipeline per `<audio>` clip, so a
-/// spoken word starts about a second late, and its Web Audio output is unusable
-/// besides. Android's WebView is Chromium, where an `<audio>` element over a
-/// blob is the ordinary path and works — so there the clip stays in the window,
-/// `rodio` is not even a dependency, and `tts_play`/`tts_stop` do not exist.
-///
-/// The window is told rather than left to guess: this rides out on
-/// [`TtsStatus::playback`], and `src/lib/tts/tts.ts` reads it off the same
-/// memoised probe it already makes. A host that answers `false` never attempts
-/// `tts_play`, so there is no per-clip failure to warn about and no
-/// "no output device" to latch.
+/// Whether this host plays a clip as well as making one: the `playback`
+/// feature, enabled on desktop targets only. The window reads it off
+/// [`TtsStatus::playback`] instead of guessing the platform.
 pub const HOST_PLAYS_AUDIO: bool = cfg!(feature = "playback");
 
 /// What `tts_status` answers. Serialized camelCase because it is read by
@@ -152,17 +55,13 @@ pub struct TtsStatus {
     pub model: &'static str,
     /// Every file the engine config names is present.
     pub installed: bool,
-    /// Bytes the model occupies on disk; 0 while it is not installed. A
-    /// download in progress is not a cost the learner has yet, and it is not
-    /// visible here either: it is assembled under another name entirely.
+    /// Bytes the model occupies on disk; 0 while it is not installed.
     pub bytes: u64,
     /// Bytes a fresh install downloads — the pinned archive size.
     pub download_bytes: u64,
     /// Whether the engine is loaded and warm in this process.
     pub loaded: bool,
-    /// Whether this host also *plays* the clip it makes, or only makes one.
-    /// [`HOST_PLAYS_AUDIO`] is the whole story; the window needs it because it
-    /// owns the choice of player.
+    /// Whether this host also plays the clip it makes: [`HOST_PLAYS_AUDIO`].
     pub playback: bool,
 }
 
@@ -176,15 +75,11 @@ pub struct TtsHandle {
     /// Whether [`engine`](Self::engine) holds a model, readable *without* that
     /// lock — which is the only reason it exists. See the module header.
     loaded: AtomicBool,
-    /// What the installed model occupies on disk, latched the first time every
-    /// file the engine names is present. Absent means "not installed, ask the
-    /// disk again"; see the module header for why the answer keeps once true.
+    /// What the installed model occupies on disk, latched once every file the
+    /// engine names is present.
     installed: OnceLock<u64>,
-    /// Held for the length of an install, so two Settings taps do not download
-    /// the same 365 MB twice over each other. Nothing that *reads* the model
-    /// touches it — not [`status`](Self::status) and not
-    /// [`load`](Self::load) — because the staging rename means a reader can
-    /// never catch the model mid-write.
+    /// Held for the length of an install, so two taps do not download twice. No
+    /// reader takes it.
     installing: Mutex<()>,
     /// The independently installed and loaded Cantonese model.
     cantonese: VitsSlot,
@@ -229,11 +124,7 @@ impl TtsHandle {
         }
     }
 
-    /// What the Settings screen shows without downloading anything.
-    ///
-    /// Waits on nothing — not the engine mutex a synthesis holds for seconds,
-    /// and not the model tree once it has been walked. The screen that asks
-    /// this is one a learner opens mid-phrase.
+    /// What Settings shows. Waits on nothing.
     pub fn status(&self) -> TtsStatus {
         let installed = self.installed_bytes();
         TtsStatus {
@@ -241,19 +132,14 @@ impl TtsHandle {
             installed: installed.is_some(),
             bytes: installed.unwrap_or(0),
             download_bytes: self.spec.bytes,
-            // Relaxed because nothing is published through this flag: it is one
-            // boolean on a settings row, and the engine it describes is reached
-            // through the mutex either way.
+            // Relaxed: nothing is published through this flag.
             loaded: self.loaded.load(Ordering::Relaxed),
             playback: HOST_PLAYS_AUDIO,
         }
     }
 
-    /// What the model costs on disk, or `None` while it is not (yet) all here.
-    ///
-    /// Latched once it answers, and it takes no lock of any kind to answer:
-    /// an install in flight is assembling its tree somewhere else entirely, so
-    /// there is no half-written model here to be caught measuring.
+    /// What the model costs on disk, or `None` while it is not all here.
+    /// Latched once known.
     fn installed_bytes(&self) -> Option<u64> {
         if let Some(bytes) = self.installed.get() {
             return Some(*bytes);
@@ -264,10 +150,8 @@ impl TtsHandle {
         Some(*self.installed.get_or_init(|| self.spec.bytes_in(&self.dir)))
     }
 
-    /// Downloads and unpacks the model if it is not already here.
-    ///
-    /// Idempotent and safe to call from two places at once — the second caller
-    /// waits on the first and then finds the model installed.
+    /// Downloads and unpacks the model if it is not here; a second caller waits
+    /// for the first.
     pub fn install(&self, on_progress: models::OnProgress<'_>) -> Result<(), String> {
         let _guard = self
             .installing
@@ -288,14 +172,9 @@ impl TtsHandle {
         }
     }
 
-    /// Synthesizes one phrase and returns a complete WAV file.
-    ///
-    /// `sid` indexes the model's 103 voices and `speed` is a multiplier
-    /// (1 = as trained) — the same two numbers the browser worker takes, from
-    /// the same `languages.ts` table, because it is the same model.
-    ///
-    /// Blocking, and expected to be: seconds of ONNX inference. The caller runs
-    /// it off the main thread.
+    /// Synthesizes one phrase into a complete WAV file. `sid` indexes the
+    /// model's voices and `speed` is a multiplier, both as the browser worker
+    /// takes them. Blocking.
     pub fn synthesize(&self, text: &str, sid: i32, speed: f32) -> Result<Vec<u8>, String> {
         let mut engine = self
             .engine
@@ -334,18 +213,9 @@ impl TtsHandle {
         }
     }
 
-    /// Builds the engine over the installed files.
-    ///
-    /// Runs happily while a download is unpacking, and takes no install lock to
-    /// do it: what that install is writing is a `.partial` tree under another
-    /// name, and the model directory this reads is either the whole previous
-    /// model or nothing at all. Nothing at all is an `Err` and always has been
-    /// — a phrase spoken before the download finishes falls back to the
-    /// browser voice, which is what `tts.ts` does with every other refusal.
-    ///
-    /// The config mirrors `sherpa-worker.js`'s `TTS_CONFIG` field for field —
-    /// two lexicons plus espeak-ng data, and the date/number FSTs that turn
-    /// "2026" into 二零二六 — because a phrase must sound the same on both
+    /// Builds the engine over the installed files. No install lock: the live
+    /// path is a whole model or nothing (`sapling_models`). The config mirrors
+    /// `sherpa-worker.js`'s `TTS_CONFIG`, so a phrase sounds the same on both
     /// hosts.
     fn load(&self) -> Result<Kokoro, String> {
         if !self.spec.installed_in(&self.dir) {
@@ -359,23 +229,11 @@ impl TtsHandle {
             voices: path("voices.bin"),
             tokens: path("tokens.txt"),
             data_dir: path("espeak-ng-data"),
-            // The browser worker leaves this empty, and the comment there
-            // explains why: from sherpa-onnx v1.12.15 the Chinese frontend
-            // segments with a phrase matcher over the lexicon, and a dict dir
-            // only logs "not used". This host started on the v1.12.9 C API,
-            // which is *before* that change and refuses to start a
-            // multi-lingual Kokoro without one, so it passes the archive's own
-            // jieba dictionaries. It is on a newer library now and could stop —
-            // but the directory ships in the model archive either way, it is
-            // one of the files [`ModelSpec::installed_in`] already checks for,
-            // and an ignored argument is not worth a change to what "installed"
-            // means.
+            // Newer sherpa-onnx ignores this; the archive ships it either way.
             dict_dir: path("dict"),
             lexicon: format!("{},{}", path("lexicon-us-en.txt"), path("lexicon-zh.txt")),
             rule_fsts: format!("{},{}", path("date-zh.fst"), path("number-zh.fst")),
-            // The whole machine on a desktop: this is one interactive request
-            // at a time, not a batch job sharing the box with anything else.
-            // Capped on a phone, where the cores are not all the same core.
+            // All cores on a desktop, capped on a phone.
             num_threads: available_threads(),
             length_scale: LENGTH_SCALE,
             max_num_sentences: MAX_NUM_SENTENCES,
@@ -525,9 +383,8 @@ mod tests {
     #[test]
     fn status_answers_while_a_synthesis_holds_the_engine() {
         let handle = TtsHandle::new(Path::new("/nonexistent/sapling"));
-        // The lock `synthesize` holds across a model load and a second of
-        // inference. If `status` took it too this test would hang here — which
-        // is what Settings did to the main thread.
+        // The lock `synthesize` holds; if `status` took it too, this test would
+        // hang.
         let engine = handle.engine.lock().expect("the engine lock is free");
 
         let status = handle.status();
@@ -546,9 +403,7 @@ mod tests {
         assert!(first.installed);
         assert_eq!(first.bytes, KOKORO.files.len() as u64, "one byte per file");
 
-        // The tree is gone and the answer does not change: an installed model
-        // does not uninstall itself while the process runs, and re-walking it
-        // per call is exactly what this avoids.
+        // Latched: the tree is not walked again.
         fs::remove_dir_all(&root).unwrap();
         let second = handle.status();
         assert!(second.installed);
@@ -562,11 +417,7 @@ mod tests {
     fn status_does_not_wait_for_an_install_to_finish() {
         let root = fake_model("installing");
         let handle = TtsHandle::new(&root);
-        // What `install` holds while it downloads and unpacks. `status` used to
-        // read this lock and answer "not installed" whenever it was held,
-        // because `unpack` extracted into the live directory. It extracts into
-        // a `.partial` sibling now, so what is here is the whole previous model
-        // and there is nothing to protect a reader from.
+        // What `install` holds while it unpacks. `status` must not wait for it.
         let installing = handle.installing.lock().expect("the install lock is free");
 
         let status = handle.status();
@@ -585,10 +436,8 @@ mod tests {
     fn a_tree_that_is_still_unpacking_is_neither_installed_nor_loadable() {
         let root = temp_root("unpacking");
         let models = root.join(TTS_DIR);
-        // What `unpack` is writing while it runs: nearly a whole model, under
-        // the staging name. Handing this one to sherpa-onnx is what used to end
-        // the process — its espeak init calls `exit(-1)` over a partial
-        // `espeak-ng-data` rather than returning an error anyone could catch.
+        // What `unpack` is writing while it runs. Loading a partial
+        // `espeak-ng-data` would end the process.
         write_model(&KOKORO.staging_in(&models), &KOKORO.files[1..]);
         let handle = TtsHandle::new(&root);
 
@@ -646,10 +495,8 @@ mod tests {
         let root = fake_model("leftover");
         let models = root.join(TTS_DIR);
         let staging = KOKORO.staging_in(&models);
-        // A crash or a cancel mid-unpack leaves this, and it is 400 MB of
-        // nothing: the install that follows clears it before it does anything
-        // else — including before answering "already installed", which is the
-        // answer this call gets and the only reason it needs no network.
+        // What a crash mid-unpack leaves; the next install sweeps it even when
+        // the model is already here.
         write_model(&staging, &KOKORO.files[1..]);
         let handle = TtsHandle::new(&root);
 
@@ -680,10 +527,7 @@ mod tests {
         root
     }
 
-    /// Writes a model tree under `models_dir`, one byte per file. `models_dir`
-    /// is wherever the model directory goes — the live `tts/` directory, or the
-    /// staging tree an unpack is filling. `KOKORO.files` makes a whole model;
-    /// anything less is what an interrupted unpack looks like.
+    /// Writes a model tree under `models_dir`, one byte per file.
     fn write_model(models_dir: &Path, files: &[&str]) {
         let dir = KOKORO.dir_in(models_dir);
         for file in files {

@@ -1,11 +1,6 @@
 //! The invariants that make the stream unable to strand a word: serving and
 //! refill read one list through one predicate, and fit never makes a row
 //! unavailable, so a refill always unblocks the head.
-//!
-//! They hold under every readings setting a learner can pick, for a language
-//! written with readings and one without, and for rows about several words —
-//! a multi-cloze names a second word beside the one it was asked for, as a
-//! passage does.
 
 use crate::fits::Serving;
 use crate::help::HelpLevel;
@@ -55,12 +50,10 @@ fn settings() -> Vec<(&'static str, Serving)> {
     ]
 }
 
-/// Every want written as a model might: `drift` words off the length asked
-/// for, stamped with the length asked (as the resolver stamps it), with a
-/// reading where the language has one, and a multi-cloze naming a second word
-/// (`partner`) beside its own.
+/// Every want written as a model might: `drift` words off the length asked for,
+/// and a multi-cloze naming a second word (`partner`) beside its own.
 fn fulfil(
-    pool: &mut Vec<Option<PoolRow>>,
+    pool: &mut Vec<PoolRow>,
     wants: &[Want],
     serving: &Serving,
     at: f64,
@@ -81,21 +74,19 @@ fn fulfil(
         }
         let mut challenge = Challenge::from_value(value).expect("a synthetic row parses");
         challenge.set_asked_length(f64::from(want.length));
-        pool.push(Some(PoolRow {
+        pool.push(PoolRow {
             challenge,
             generated_at: at,
             times_served: 0.0,
             last_served_at: None,
             reported: false,
             topic: None,
-        }));
+        });
     }
 }
 
-/// Rows written as the planner asked are available to the words they were
-/// asked for, and the planner then wants nothing more for them — at every
-/// aim, under every readings setting, however far the writing drifted from
-/// the length asked for, and whatever word a passage paired its own with.
+/// Rows written as asked are available to their words, and the planner then
+/// wants nothing more for them, at every aim and readings setting.
 #[test]
 fn rows_written_as_requested_are_served_and_want_nothing_more() {
     let ratings = Ratings::default();
@@ -150,12 +141,9 @@ fn rows_written_as_requested_are_served_and_want_nothing_more() {
     }
 }
 
-/// A learner practising daily, every answer folded into the ratings as the
-/// app folds it, refill fulfilled as asked (the writing drifting in length,
-/// passages pairing words) but only now and then, and never twice for a word
-/// with nothing served since: whenever the head has nothing it has not been
-/// asked for yet, and one refill gives it something; the pick is always the
-/// head of the list.
+/// A learner practising daily, with refills only now and then: whenever the
+/// head has nothing it has not been asked for yet, and one refill gives it
+/// something.
 fn no_word_waits_for_more_than_one_refill_under(name: &str, serving: &Serving, days: usize) {
     let mut rng = Rng::seeded(11);
     let mut words: Vec<Word> = (0..40).map(word).collect();
@@ -164,7 +152,7 @@ fn no_word_waits_for_more_than_one_refill_under(name: &str, serving: &Serving, d
         .collect();
     // A plain exponential schedule stands in for FSRS.
     let mut schedule: Vec<Option<(f64, f64)>> = vec![None; words.len()];
-    let mut pool: Vec<Option<PoolRow>> = Vec::new();
+    let mut pool: Vec<PoolRow> = Vec::new();
     let mut ratings = Ratings::default();
     let mut blocked = 0;
 
@@ -188,7 +176,7 @@ fn no_word_waits_for_more_than_one_refill_under(name: &str, serving: &Serving, d
                 serving,
                 ratings: &ratings,
             };
-            let refill = |pool: &mut Vec<Option<PoolRow>>, asked: &mut Vec<String>| {
+            let refill = |pool: &mut Vec<PoolRow>, asked: &mut Vec<String>| {
                 let scope = Scope {
                     served: &served,
                     asked,
@@ -209,7 +197,7 @@ fn no_word_waits_for_more_than_one_refill_under(name: &str, serving: &Serving, d
             if answer % 7 == 0 {
                 refill(&mut pool, &mut asked);
             }
-            let pick = |pool: &[Option<PoolRow>], pass: bool| {
+            let pick = |pool: &[PoolRow], pass: bool| {
                 head(
                     pool,
                     &words,
@@ -247,7 +235,7 @@ fn no_word_waits_for_more_than_one_refill_under(name: &str, serving: &Serving, d
             );
 
             // The answer: a draw from the truth, folded in as the app folds it.
-            let row = pool[next.at].as_mut().unwrap();
+            let row = &mut pool[next.at];
             let id = row.challenge.id().to_owned();
             let items = row.challenge.item_ids().to_vec();
             let at: Vec<usize> = items
@@ -335,7 +323,7 @@ fn a_head_no_batch_can_help_is_passed_for_the_next_word_with_something() {
     let passed = at(true);
     assert_eq!(passed.word, "w0");
     let instead = passed.instead.clone().unwrap();
-    let row = pool[passed.next.unwrap().at].as_ref().unwrap();
+    let row = &pool[passed.next.unwrap().at];
     assert!(row.challenge.item_ids().contains(&instead));
     // Nothing anywhere: nothing to pass to.
     let empty = head(&[], &words, START, judge, &[], true, &mut Rng::seeded(2)).unwrap();

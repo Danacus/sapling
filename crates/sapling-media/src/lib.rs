@@ -1,21 +1,10 @@
-//! A local recording, read natively: how long and how big it is, its audio as
-//! 16 kHz mono PCM, and a grey crop of the frame at any moment.
+//! A local recording on the system GStreamer: its length, its audio as 16 kHz
+//! mono PCM, and a grey crop of any frame. Native because the webview could not
+//! decode either.
 //!
-//! A host capability with no opinion, like `sapling-ocr`: a file in, samples
-//! and rasters out. What they are for — a transcript, and the burnt-in
-//! subtitles that may correct it — is the window's (`src/lib/tasks/kinds/
-//! transcribe.ts`) and `sapling-import`'s.
-//!
-//! It is native because the webview could not do it (measured on WebKitGTK
-//! 2.52 / GStreamer 1.28, a 26-minute 1080p60 AV1/Opus file): `decodeAudioData`
-//! took 285 s and ~800 MB for the whole file, and a seeked `<video>` drawn to a
-//! canvas read back blank or noise. Here the audio decodes in ~5 s, and frames
-//! come from one decoder kept open per file and walked forward.
-//!
-//! The window cannot hand over a path (a picked `File` has none), so the bytes
-//! are staged into a file under the cache directory in chunks
-//! ([`MediaHandle::stage`]) and removed by [`MediaHandle::release`]; a crash's
-//! leftovers are swept when the handle is made. Nothing is kept.
+//! The window has no path to give, so a file is staged in chunks under the
+//! cache directory and released after; a crash's leftovers are swept when the
+//! handle is made.
 
 #![forbid(unsafe_code)]
 
@@ -164,8 +153,8 @@ impl MediaHandle {
     }
 
     /// The audio from `from_ms` to `to_ms` as 16-bit LE mono PCM at
-    /// [`SAMPLE_RATE`], starting exactly at `from_ms` (cut by timestamp, not by
-    /// trusting the seek). Shorter where the file ends first.
+    /// [`SAMPLE_RATE`], cut by timestamp rather than by trusting the seek.
+    /// Shorter where the file ends.
     pub fn audio(&self, id: &str, from_ms: f64, to_ms: f64) -> Result<Vec<u8>, String> {
         let path = self.staged(id)?;
         let caps = gst::Caps::builder("audio/x-raw")
@@ -207,11 +196,9 @@ impl MediaHandle {
         result
     }
 
-    /// The frame on screen at `at_ms`, cropped to `rect` (clamped to the
-    /// frame), as RGBA with R = G = B = luma — `rect.width × rect.height × 4`
-    /// bytes after clamping, whose size the answer's first eight bytes give
-    /// (two LE `u32`s). Ask in ascending time where possible: forward is a
-    /// decode, backward or far ahead is a seek.
+    /// The frame at `at_ms`, cropped to `rect` clamped to the frame, as grey
+    /// RGBA behind its size (two LE `u32`s). Ask in ascending time: forward is
+    /// a decode, anything else a seek.
     pub fn frame(&self, id: &str, at_ms: f64, rect: Rect) -> Result<Vec<u8>, String> {
         let path = self.staged(id)?;
         let cursor = {
@@ -235,9 +222,8 @@ fn ns(ms: f64) -> u64 {
 }
 
 /// `filesrc ! decodebin` with the first stream whose raw caps start with
-/// `wanted` linked through `chain` into an appsink limited to `caps`. Every
-/// other stream is left encoded and dropped, so the video is never decoded for
-/// the audio nor the audio for a frame.
+/// `wanted` linked through `chain`. Every other stream stays encoded and is
+/// dropped.
 fn open(
     path: &Path,
     wanted: &'static str,

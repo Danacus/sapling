@@ -1,9 +1,6 @@
 /**
- * The wasm build on the window thread, where the model calls and the challenge
- * decisions run (the database Worker loads the same bytes for itself). The
- * root layout awaits {@link loadWindowCore} before the first page renders, so
- * the synchronous challenge calls can assume it; node tests `initSync` the
- * same file instead (`vitest.setup.ts`).
+ * The wasm core on the window thread, for the model calls and challenge decisions. The root
+ * layout awaits it, so the synchronous challenge calls can assume it.
  */
 
 import init from './wasm/sapling_core';

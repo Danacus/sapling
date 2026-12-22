@@ -1,25 +1,18 @@
 /**
- * The line the voice install draws, on both hosts.
- *
- * The desktop host reports the same archive twice — once coming down, once
- * being unpacked, both against the archive's own size — and a bar that summed
- * those two keys ran to 100%, dropped to half of a suddenly doubled total, and
- * climbed again. What is worth pinning is the *shape* of the line rather than
- * any one number: it never goes backwards, it is full exactly once, and the
- * megabytes it names are the model's own on either host.
+ * The desktop host reports the same archive twice, down and unpacked; the bar must never go
+ * backwards.
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import type { TtsProgress } from '$lib/tts';
+import type { DownloadProgress } from '$lib/host-progress';
 import type { TaskProgress } from '../types';
 
-/** One progress event as a host emits it: file, bytes so far, bytes expected. */
 type Tick = [file: string, loaded: number, total: number];
 
 const tts = {
 	voiceInstallPasses: vi.fn(() => 1),
 	preloadVoice: vi.fn(
-		async (_language: string, _onProgress?: (progress: TtsProgress) => void) => {}
+		async (_language: string, _onProgress?: (progress: DownloadProgress) => void) => {}
 	)
 };
 
@@ -31,12 +24,11 @@ const ARCHIVE = 364_816_464;
 const WASM = 11_903_250;
 const DATA = 426_654_376;
 
-/** Runs the task against a scripted progress stream; returns every bar it drew. */
 async function bars(passes: number, ticks: Tick[]): Promise<TaskProgress[]> {
 	tts.voiceInstallPasses.mockReturnValue(passes);
 	tts.preloadVoice.mockImplementation(async (_language, onProgress) => {
 		for (const [file, loaded, total] of ticks) {
-			onProgress?.({ file, loaded, total, progress: total > 0 ? (loaded / total) * 100 : 0 });
+			onProgress?.({ file, loaded, total });
 		}
 	});
 
@@ -64,9 +56,6 @@ describe('tts-model progress', () => {
 			['kokoro-multi-lang-v1_1 (unpacking)', ARCHIVE, ARCHIVE]
 		]);
 
-		// Downloading fills the first half, unpacking the second: the unpack's
-		// opening tick holds the bar where the download left it instead of
-		// halving it.
 		expect(drawn.map((bar) => bar.done)).toEqual([0, 91.2, 182.4, 182.4, 273.6, 364.8]);
 		expect(new Set(drawn.map((bar) => bar.total))).toEqual(new Set([364.8]));
 		expect(new Set(drawn.map((bar) => bar.unit))).toEqual(new Set(['MB']));
@@ -109,9 +98,6 @@ describe('tts-model progress', () => {
 	});
 
 	it('fills the bar for an install the host had already done', async () => {
-		// Both halves arrive complete on their first event, which is how the
-		// desktop host answers "it is already here" without leaving a bar that
-		// never moves.
 		const drawn = await bars(2, [
 			['kokoro-multi-lang-v1_1.tar.bz2', ARCHIVE, ARCHIVE],
 			['kokoro-multi-lang-v1_1 (unpacking)', ARCHIVE, ARCHIVE]

@@ -1,6 +1,4 @@
-// pdf.js 6 does `for await (… of readableStream)` (text content on the page,
-// FlateDecode in its worker). The older WebKitGTK the AppImage bundles
-// has no async iteration on ReadableStream and throws "undefined is not a function".
+// pdf.js 6 iterates ReadableStreams, which the AppImage's older WebKitGTK cannot do.
 const proto = ReadableStream.prototype as unknown as Record<symbol, unknown>;
 if (!proto[Symbol.asyncIterator]) {
 	proto[Symbol.asyncIterator] = async function* (this: ReadableStream) {

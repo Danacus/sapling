@@ -1,10 +1,6 @@
 /**
- * The browser's transport to YouTube: one hidden sandboxed srcdoc frame,
- * created on first use, that fetches what it is posted and posts the answer
- * back (`youtube-relay-protocol.ts` has why, and the frame's rules). DOM-only.
- *
- * Speaks the wasm build's `request` shape — `{method, url, body?}` as JSON in,
- * `{status, body}` as JSON out — so `captions.ts` hands it to the core as is.
+ * The browser's transport to YouTube: one hidden sandboxed frame that fetches what it is posted
+ * (`youtube-relay-protocol.ts` has why).
  */
 
 import {
@@ -48,7 +44,6 @@ function relayFrame(): Promise<Window> {
 	return frame;
 }
 
-/** One request through the frame. Rejects when YouTube could not be asked. */
 export async function relayRequest(json: string): Promise<string> {
 	const { method, url, body } = JSON.parse(json) as Omit<RelayRequest, 'channel' | 'id'>;
 	const target = await relayFrame();

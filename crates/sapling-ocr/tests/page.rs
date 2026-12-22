@@ -1,6 +1,5 @@
-//! The real runtime and, where installed, the real models in the app's own
-//! directory. With no model installed the model test prints why and passes;
-//! `installs_the_models` (ignored) is how a machine gets them.
+//! The real runtime and, where installed, the real models.
+//! `installs_the_models` (ignored) puts them there.
 
 use std::path::PathBuf;
 

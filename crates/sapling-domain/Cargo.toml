@@ -7,12 +7,9 @@ publish = false
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-# `preserve_order` so an object round-trips with its keys where its writer put them.
+# `preserve_order` keeps an object's keys where its writer put them.
 serde_json = { version = "1", features = ["preserve_order"] }
-# `types.rs`'s `KnowledgeItem.srs` is the SRS's read-side numbers.
 sapling-srs = { path = "../sapling-srs" }
-# The TypeScript side of the wire is generated from these types (`pnpm core:types`,
-# see `sapling-protocol`'s `typescript` tests). The derive is inert outside that.
+# Inert outside `pnpm core:types`.
 ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
-# A content object's name is the SHA-256 of its bytes (`objects.rs`).
 sha2 = "0.10"

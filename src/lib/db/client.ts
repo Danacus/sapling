@@ -1,22 +1,6 @@
 /**
- * The window's {@link Backend}, over whatever carries a call to the core.
- *
- * The protocol is domain-level and the transport is the only thing that varies
- * by host, so it is one function here: {@link Transport} takes a method name
- * and its arguments and answers. In the browser that is one `postMessage` to
- * the database Worker; in the Tauri shell it is one `invoke` to the native core
- * (`./tauri`). Both build their `Backend` with {@link backendOver}, so there is
- * one place where arguments are made plain and one shape of proxy.
- *
- * Arguments pass through `toPlain` on the way out. Svelte `$state` values are
- * `Proxy` objects and structured clone throws `DataCloneError` on one, so the
- * transport is where they are stripped: no caller and no backend method has to
- * remember to.
- *
- * Browser-only — `backend.ts` reaches this module through a dynamic import so
- * node never loads the Worker at all. The desktop shell imports `backendOver`
- * from here too; the Worker is constructed in `openWorkerBackend` and nowhere
- * else, so importing this module does not start one.
+ * The window's `Backend` over whatever carries a call to the core. Arguments are made plain
+ * here, because structured clone throws on a `$state` proxy.
  */
 import SqliteWorker from './sqlite.worker?worker';
 import { BUSY_MESSAGE, isSahPoolBusy } from './backend';
@@ -29,14 +13,11 @@ import {
 	type WorkerOutbound
 } from './protocol';
 
-/** One `Backend` call, carried to wherever the core runs. */
 export type Transport = (method: BackendMethod, args: unknown[]) => Promise<unknown>;
 
 /**
- * A {@link Backend} whose every method is one {@link Transport} call.
- *
- * Each argument is made plain on its own, so a trailing `undefined` stays
- * `undefined` (a default parameter still applies) rather than becoming `null`.
+ * Each argument is made plain on its own, so a trailing `undefined` stays one and a default
+ * still applies.
  */
 export function backendOver(transport: Transport): Backend {
 	const backend: Partial<Record<BackendMethod, unknown>> = {};
@@ -66,12 +47,8 @@ export async function openWorkerBackend(deviceId: string): Promise<Backend> {
 				resolve();
 			} else if ('bootError' in message) {
 				worker.removeEventListener('message', onBoot);
-				// The SAH pool refusing to install while another tab holds its files
-				// is the only boot failure a learner can act on (close the other
-				// tab), so it gets its own wording; anything else — a wasm
-				// fetch/instantiate failure after a deploy, a missing OPFS API — is
-				// worded with the Worker's own reason instead of being folded into
-				// "another tab", which would send the learner to fix the wrong thing.
+				// Only a held pool is the learner's to fix; any other boot failure keeps the Worker's
+				// own reason.
 				reject(
 					new Error(
 						isSahPoolBusy(message.bootError)

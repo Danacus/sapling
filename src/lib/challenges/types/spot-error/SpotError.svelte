@@ -1,21 +1,6 @@
 <!--
-  Spot the error: one word in the sentence does not belong.
-
-  The sentence is laid out as tappable word tiles. `challenge.meaning` is the
-  native-language bridge, always written by generation and shown at spot-error's
-  one help level (`presentation.showHint`, from `$lib/challenges/serve`); some
-  rows written by an earlier build lack it altogether, and then the wrong word
-  has to be judged from the target-language sentence alone.
-
-  Grading is a plain index comparison, like multiple choice: the learner picked
-  a token rather than producing a string, so there is no fuzzy matching and this
-  type can never return 'almost'. Selecting does not submit.
-
-  Deliberately silent before answering. The sentence on screen is wrong on
-  purpose, and reading it aloud would teach the mistake; the feedback banner
-  speaks the *corrected* sentence instead (`spokenAnswerFor`).
-
-  Keyboard: 1-9 select the first nine words, Enter checks.
+	One word in the sentence does not belong. Silent before answering: reading it aloud would
+	teach the mistake.
 -->
 <script lang="ts">
 	import { choiceKeyAction } from '$lib/challenges/keyboard';
@@ -27,9 +12,6 @@
 	import TapOption from '$lib/challenges/blocks/TapOption.svelte';
 	import TapRow from '$lib/challenges/blocks/TapRow.svelte';
 
-	// Both languages are offered to every challenge component; this one needs
-	// neither — it is deliberately silent, and the meaning line is already
-	// native-language text carried on the challenge.
 	let { challenge, screen, onanswer, tokenize = null }: ChallengeProps<'spot-error'> = $props();
 
 	const readings = $derived({ sentence: screen.readings, byTerm: new Map<string, boolean>() });
@@ -44,14 +26,7 @@
 		}
 	);
 
-	/**
-	 * The sentence tiles are the target-language text here (the meaning line
-	 * below them is native). Each token is romanized on its own — which is as it
-	 * should be: the romanizer is handed one tile, so a wrong word gets the
-	 * reading it actually has rather than one smoothed over by the sentence it
-	 * does not belong in. A tile that reproduces a tracked term fades on that
-	 * word's own roll, like every other slot.
-	 */
+	/** Each token on its own, so a wrong word gets the reading it really has. */
 	function slotFor(index: number) {
 		return readingSlot(
 			tokenize,
@@ -68,14 +43,10 @@
 
 	function submit(): void {
 		if (lock.locked || selected === null) return;
-		onanswer({ index: selected }, lock.commit());
+		lock.commit();
+		onanswer({ index: selected });
 	}
 
-	/**
-	 * Digits 1-9 pick, Enter checks; the rule itself is in `$lib/challenges`.
-	 * The ceiling is 9 rather than the token count because there is no `10` key —
-	 * a longer sentence simply has tiles the keyboard cannot reach.
-	 */
 	function onkeydown(event: KeyboardEvent): void {
 		const action = choiceKeyAction(event, {
 			count: Math.min(9, challenge.tokens.length),
@@ -129,12 +100,6 @@
 		margin-bottom: 1.1rem;
 	}
 
-	/*
-	  Not decoration — without it a wrong word is indistinguishable from an
-	  unfamiliar one. Set as a margin gloss on the sentence above: hairline rule,
-	  italic, quiet. The same treatment cloze gives its translation hint, because
-	  the two lines do the same job.
-	*/
 	.meaning {
 		margin: 0 0 1.5rem;
 		padding-left: 0.7rem;

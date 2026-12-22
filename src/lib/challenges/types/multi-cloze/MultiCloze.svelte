@@ -1,9 +1,4 @@
-<!--
-  Multi-cloze: a short target-language passage with several blanks and one
-  shared bank. A bank word is placed once, so the learner has to decide both
-  which word fits and which gap it belongs in; the component returns an
-  item-level verdict for every gap while keeping one intuitive overall result.
--->
+<!-- A short passage with several blanks and one shared bank; each word is placed once. -->
 <script lang="ts">
 	import type { ChallengeProps } from '$lib/challenges/props';
 	import { readingSlot, rubyFor, storedReading } from '$lib/challenges/readings';
@@ -29,11 +24,6 @@
 
 	const readings = $derived({ sentence: screen.readings, byTerm: new Map<string, boolean>() });
 	const ruby = $derived(rubyFor(tokenize, readings));
-	/**
-	 * The stored bank positions this served challenge shows — the resolved
-	 * presentation's size, which is every position when `presentation` was not
-	 * supplied, so a bare render (tests) keeps showing everything stored.
-	 */
 	const visibleIndices = $derived(screen.bank);
 	const bank = $derived(visibleIndices.map((index) => challenge.wordBank[index]));
 	let assignments = $state<(number | null)[]>([]);
@@ -71,7 +61,6 @@
 		lock.locked ? completedPassage : challenge.passage.replace(/___\d+___/g, '…')
 	);
 
-	/** The stored passage reading, gated by the plan; `''` when none shows. */
 	const storedPassageReading = $derived(storedReading(readings, challenge.passageRomanization));
 
 	function usedBy(index: number): number | undefined {
@@ -103,10 +92,8 @@
 
 	function submit(): void {
 		if (!ready) return;
-		onanswer(
-			{ positions: assignments.map((position) => visibleIndices[position ?? -1] ?? -1) },
-			lock.commit()
-		);
+		lock.commit();
+		onanswer({ positions: assignments.map((position) => visibleIndices[position ?? -1] ?? -1) });
 	}
 
 	function onFormSubmit(event: SubmitEvent): void {
@@ -189,7 +176,7 @@
 		gap: 0.2rem 0;
 		margin: 0 0 0.6rem;
 		font-family: var(--font-display);
-		font-size: 1.38rem;
+		font-size: 1.2rem;
 		font-weight: 700;
 		font-variation-settings: 'SOFT' 26;
 		line-height: 1.65;
@@ -241,9 +228,9 @@
 		opacity: 0.8;
 	}
 
-	@media (max-width: 480px) {
+	@media (min-width: 48rem) {
 		.passage {
-			font-size: 1.2rem;
+			font-size: 1.38rem;
 		}
 	}
 

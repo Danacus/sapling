@@ -1,171 +1,48 @@
-/**
- * Small, dependency-free `localStorage` preferences: how this device shows
- * things (readings, listening, theme, the OCR model size).
- *
- * Deliberately separate from `$lib/db/settings` (device secrets and the
- * chosen model) — these are display preferences with no bearing on what gets
- * sent anywhere. A leaf at the top of `$lib` rather than inside `$lib/ui`,
- * because what reads them is not only components: the session's serving
- * bounds (`session/serving.ts`) and the reader's annotation (`reading/`) do
- * too, and a domain module importing `$lib/ui` tied every folder into one
- * cycle. Every accessor is guarded so the module is safe to import from a
- * non-browser context (SSR-less here, but tests still run in node).
- */
-
 import { inTauri } from './platform';
+import { readKey, storedChoice, writeKey } from './storage';
 
-const ROMANIZATION_MODE_KEY = 'll.romanizationMode';
-/** Superseded by {@link ROMANIZATION_MODE_KEY}; still read once, to migrate. */
-const SHOW_ROMANIZATION_KEY = 'll.showRomanization';
-const LISTENING_MODE_KEY = 'll.listeningMode';
-const THEME_MODE_KEY = 'll.themeMode';
-const OCR_MODEL_SIZE_KEY = 'll.ocrModelSize';
+type ThemeMode = 'system' | 'light' | 'dark';
 
-export type ThemeMode = 'system' | 'light' | 'dark';
-const THEME_MODES: readonly ThemeMode[] = ['system', 'light', 'dark'];
+export const { get: getThemeMode, set: setThemeMode } = storedChoice<ThemeMode>(
+	'll.themeMode',
+	['system', 'light', 'dark'],
+	() => 'system'
+);
 
-function hasStorage(): boolean {
-	return typeof localStorage !== 'undefined';
-}
-
-/** The chosen appearance. System preserves the app's original behaviour. */
-export function getThemeMode(): ThemeMode {
-	if (!hasStorage()) return 'system';
-	try {
-		const raw = localStorage.getItem(THEME_MODE_KEY);
-		return raw !== null && (THEME_MODES as readonly string[]).includes(raw)
-			? (raw as ThemeMode)
-			: 'system';
-	} catch {
-		return 'system';
-	}
-}
-
-/** Persists a device-local appearance choice. */
-export function setThemeMode(mode: ThemeMode): void {
-	if (!(THEME_MODES as readonly string[]).includes(mode) || !hasStorage()) return;
-	try {
-		localStorage.setItem(THEME_MODE_KEY, mode);
-	} catch {
-		/* ignore: storage unavailable */
-	}
-}
-
-/** Resolve System and apply a concrete palette to the document immediately. */
 export function applyTheme(mode: ThemeMode): void {
-	if (typeof document === 'undefined') return;
 	const dark =
-		mode === 'dark' ||
-		(mode === 'system' &&
-			typeof matchMedia !== 'undefined' &&
-			matchMedia('(prefers-color-scheme: dark)').matches);
+		mode === 'dark' || (mode === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
 	document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 	const themeColor = document.querySelector<HTMLMetaElement>('#sapling-theme-color');
 	if (themeColor) themeColor.content = dark ? '#14180f' : '#f4efe4';
 }
 
-/**
- * How romanization (pinyin, romaji, ...) renders under target-script text.
- *
- * `'adaptive'` is the interesting one: the reading is a crutch, and a crutch
- * that never goes away is a crutch the learner keeps leaning on. Under it the
- * decision is made per served challenge from how well its words are known —
- * see `$lib/challenges/serve`.
- */
+/** `adaptive` hides a word's reading as its card strengthens. */
 export type RomanizationMode = 'off' | 'on' | 'adaptive';
 
-const ROMANIZATION_MODES: readonly RomanizationMode[] = ['off', 'on', 'adaptive'];
+export const { get: getRomanizationMode, set: setRomanizationMode } =
+	storedChoice<RomanizationMode>(
+		'll.romanizationMode',
+		['off', 'on', 'adaptive'],
+		// The on/off switch this setting replaced.
+		() => (readKey('ll.showRomanization') === '0' ? 'off' : 'on')
+	);
 
-/**
- * The learner's romanization mode. Defaults to `'on'` when the setting has
- * never been touched.
- *
- * Falls back to the legacy boolean key when the mode key is absent or holds
- * something unrecognized, so a learner who had turned readings off stays off
- * across the upgrade rather than having them silently reappear.
- */
-export function getRomanizationMode(): RomanizationMode {
-	if (!hasStorage()) return 'on';
-	try {
-		const raw = localStorage.getItem(ROMANIZATION_MODE_KEY);
-		if (raw !== null && (ROMANIZATION_MODES as readonly string[]).includes(raw)) {
-			return raw as RomanizationMode;
-		}
-		return localStorage.getItem(SHOW_ROMANIZATION_KEY) === '0' ? 'off' : 'on';
-	} catch {
-		return 'on';
-	}
-}
+const LISTENING_MODE_KEY = 'll.listeningMode';
 
-/** Persists the romanization mode. Writes the new key only. */
-export function setRomanizationMode(mode: RomanizationMode): void {
-	if (!hasStorage()) return;
-	try {
-		localStorage.setItem(ROMANIZATION_MODE_KEY, mode);
-	} catch {
-		/* ignore: storage unavailable */
-	}
-}
-
-/**
- * Whether some recognize-style challenges may be presented audio-first, with
- * the prompt spoken and its text hidden until the learner asks for it (see
- * `$lib/challenges/serve`).
- *
- * On by default — it is the cheapest listening practice the app has, and it is
- * always one tap away from turning back into an ordinary reading challenge.
- * Off is for learners who cannot use audio at all, or do not want to.
- */
 export function getListeningMode(): boolean {
-	if (!hasStorage()) return true;
-	try {
-		const raw = localStorage.getItem(LISTENING_MODE_KEY);
-		return raw === null ? true : raw === '1';
-	} catch {
-		return true;
-	}
+	return (readKey(LISTENING_MODE_KEY) ?? '1') === '1';
 }
 
-/** Persists the listening-mode toggle. */
 export function setListeningMode(on: boolean): void {
-	if (!hasStorage()) return;
-	try {
-		localStorage.setItem(LISTENING_MODE_KEY, on ? '1' : '0');
-	} catch {
-		/* ignore: storage unavailable */
-	}
+	writeKey(LISTENING_MODE_KEY, on ? '1' : '0');
 }
 
-/**
- * Which on-device text reader the page viewer runs (`$lib/ocr`): `'mobile'`
- * ("Fast", ~21 MB, the browser's default — it reads a printed textbook page
- * nearly as well in a fraction of the time) or `'server'` ("Accurate",
- * ~170 MB, slow in a browser and the default on a Tauri host, which runs it
- * natively on every core). A device choice, like the others here: what this
- * machine can afford to download and run.
- */
-export type OcrModelSize = 'mobile' | 'server';
+type OcrModelSize = 'mobile' | 'server';
 
-const OCR_MODEL_SIZES: readonly OcrModelSize[] = ['mobile', 'server'];
-
-export function getOcrModelSize(): OcrModelSize {
-	const fallback: OcrModelSize = inTauri() ? 'server' : 'mobile';
-	if (!hasStorage()) return fallback;
-	try {
-		const raw = localStorage.getItem(OCR_MODEL_SIZE_KEY);
-		return raw !== null && (OCR_MODEL_SIZES as readonly string[]).includes(raw)
-			? (raw as OcrModelSize)
-			: fallback;
-	} catch {
-		return fallback;
-	}
-}
-
-export function setOcrModelSize(size: OcrModelSize): void {
-	if (!(OCR_MODEL_SIZES as readonly string[]).includes(size) || !hasStorage()) return;
-	try {
-		localStorage.setItem(OCR_MODEL_SIZE_KEY, size);
-	} catch {
-		/* ignore: storage unavailable */
-	}
-}
+/** The accurate models by default only where they run natively. */
+export const { get: getOcrModelSize, set: setOcrModelSize } = storedChoice<OcrModelSize>(
+	'll.ocrModelSize',
+	['mobile', 'server'],
+	() => (inTauri() ? 'server' : 'mobile')
+);

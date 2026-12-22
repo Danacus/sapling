@@ -1,10 +1,6 @@
 /**
- * The tags the language picker offers. Codes only: names, endonyms and flags
- * come from the runtime's CLDR (`Intl.DisplayNames`), so nothing here can
- * drift from what the browser calls a language.
- *
- * ISO 639-1 minus the deprecated and duplicate codes (`bh`, `no`, `tw`), plus
- * Cantonese, plus the regional and script variants a learner commonly means.
+ * The tags the language picker offers: ISO 639-1 without its deprecated codes, plus Cantonese
+ * and common variants. Names come from the runtime's CLDR.
  */
 export const LANGUAGE_CODES: readonly string[] = [
 	'aa',

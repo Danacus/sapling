@@ -1,26 +1,10 @@
-//! Native dictation, against the real model.
-//!
-//! `voice.rs`'s opposite number, and the same contract: nothing here can be
-//! mocked usefully, because what is worth checking is that sherpa-onnx, the
-//! pinned SenseVoice archive and this host's config turn real speech into the
-//! right words. So the test **skips itself** unless the model is installed, and
-//! says so — a checkout with no model is a normal state, and `pnpm
-//! desktop:check` must stay green in it.
-//!
-//! To make it run, install the model once:
+//! Native dictation against the real model and the sentences its archive ships.
+//! Skips itself unless the model is installed:
 //!
 //! ```sh
-//! nix develop .#desktop -c cargo test -p sapling-speech --test dictation -- --ignored --nocapture
+//! nix develop .#desktop -c cargo test -p sapling-speech --test dictation --
+//! --ignored --nocapture
 //! ```
-//!
-//! which downloads it into the same place the app does, so the app has it too.
-//! Then run the suite with `--nocapture` to see the load and decode timings.
-//!
-//! **The audio comes from the archive itself.** SenseVoice ships `test_wavs/`,
-//! one sentence per language it claims, already 16 kHz 16-bit mono — which is
-//! exactly what the window sends over `asr_transcribe`, so the bytes handed to
-//! [`AsrHandle::transcribe`] here are the bytes an utterance arrives as, with
-//! nothing in between.
 
 mod common;
 
@@ -48,12 +32,8 @@ fn installed_handle() -> Option<(AsrHandle, PathBuf)> {
     Some((handle, model))
 }
 
-/// The 16-bit mono PCM inside a canonical 44-byte WAV, which is precisely the
-/// raw IPC body `asr_transcribe` takes.
-///
-/// The header is asserted rather than skipped: a test wav at some other rate
-/// would transcribe into plausible nonsense, and a wrong sample rate is the one
-/// mistake in this whole path that produces no error anywhere.
+/// The PCM inside a canonical 44-byte WAV. The rate is asserted, as a wrong one
+/// would produce no error anywhere.
 fn utterance(model_dir: &Path, language: &str) -> Vec<u8> {
     let path = model_dir.join("test_wavs").join(format!("{language}.wav"));
     let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
@@ -109,9 +89,8 @@ fn transcribes_the_languages_the_model_claims() {
         return;
     };
 
-    // The first call loads the model, so it times the load plus one utterance;
-    // the ones after it are decoding alone. Both numbers matter — the load is
-    // what a learner waits for on their first dictated sentence.
+    // The first call times the load plus one utterance; the later ones decoding
+    // alone.
     let mandarin = heard(
         &handle,
         &utterance(&model, "zh"),
@@ -119,11 +98,7 @@ fn transcribes_the_languages_the_model_claims() {
     );
     assert_eq!(mandarin, "开饭时间早上9点至下午5点。");
 
-    // Capitalized, punctuated, and "fifty" written as `50` — inverse text
-    // normalization doing its job on the language it is least often shown off
-    // in. Asserted by substring rather than in full: the tail of this clip is
-    // an unusual word the model mishears consistently, and pinning a wrong
-    // transcription would only look like a promise to keep it.
+    // By substring: the model mishears the end of this clip.
     let english = heard(&handle, &utterance(&model, "en"), "en (warm)");
     assert!(
         english.starts_with("The tribal chieftain called for the boy"),
@@ -131,12 +106,8 @@ fn transcribes_the_languages_the_model_claims() {
     );
     assert!(english.contains("50 pieces"), "en: {english}");
 
-    // Cantonese is its own language here, not a `zh` region — the same line
-    // `languages.ts` draws for the voice, drawn again for the recognizer. The
-    // three characters asserted are why the distinction is worth making: 唔,
-    // 嘅 and 呢 are Cantonese particles a Mandarin decoder would never produce,
-    // so this is the assertion that the model really did switch and did not
-    // simply transcribe the clip as bad Mandarin.
+    // 唔, 嘅 and 呢 are Cantonese particles a Mandarin decoder would never
+    // produce.
     let cantonese = heard(&handle, &utterance(&model, "yue"), "yue (warm)");
     for particle in ['唔', '嘅', '呢'] {
         assert!(cantonese.contains(particle), "yue: {cantonese}");
@@ -145,9 +116,8 @@ fn transcribes_the_languages_the_model_claims() {
     assert!(handle.status().loaded, "the recognizer stays warm");
 }
 
-/// Inverse text normalization is on, and this is what it buys: digits and
-/// punctuation, so a transcript reads like something the learner would have
-/// typed rather than something they have to repair before pressing Send.
+/// Inverse text normalization is on, so a transcript has digits and
+/// punctuation.
 #[test]
 fn the_transcript_is_punctuated_and_normalized() {
     let Some((handle, model)) = installed_handle() else {
@@ -160,19 +130,8 @@ fn the_transcript_is_punctuated_and_normalized() {
     assert!(text.contains('9') && text.contains('5'), "digits: {text}");
 }
 
-/// **Silence is not empty, and that is the model's answer, not a bug here.**
-///
-/// Half a second of digital silence comes back as `嗯。` — SenseVoice fills a
-/// hole rather than declining to. Measured, and pinned here because it is the
-/// reason `src/lib/asr/pcm.ts` gates on the utterance's own peak before the
-/// samples ever cross the IPC: a muted microphone produces exact zeros, and a
-/// learner who opened the mic and thought better of it must get the silent end
-/// Web Speech's `no-speech` gives them, not a filler word in the composer.
-///
-/// The host stays honest — it reports what the recognizer said — and the window
-/// owns the contract, which is the same division `desktop.md` draws everywhere
-/// else. What this test pins is only that silence *decodes*, without an error
-/// and without taking the process with it.
+/// Silence is not empty: the model answers half a second of it with `嗯。`, which
+/// is why `src/lib/asr/pcm.ts` gates on the utterance's peak before sending it.
 #[test]
 fn silence_decodes_to_whatever_the_model_makes_of_it_and_never_fails() {
     let Some((handle, _)) = installed_handle() else {
@@ -190,9 +149,7 @@ fn silence_decodes_to_whatever_the_model_makes_of_it_and_never_fails() {
     );
 }
 
-/// Not part of the suite: the one-off that puts the model on this machine, for
-/// the tests above and for the app itself. Minutes, and a hundred and sixty
-/// megabytes.
+/// Not part of the suite: puts the model on this machine.
 #[test]
 #[ignore = "downloads ~163 MB"]
 fn installs_the_model() {
@@ -233,9 +190,8 @@ fn cuts_a_recording_into_timed_spans() {
         eprintln!("skipping: no voice-activity model installed");
         return;
     }
-    // Two utterances with two seconds of silence between them: the Mandarin one
-    // is one span, and everything after it starts past the gap (the English
-    // clip has a pause of its own, so it may be two).
+    // The Mandarin utterance is one span, and everything after it starts past
+    // the gap.
     let first = utterance(&model, "zh");
     let gap = vec![0u8; SAMPLE_RATE as usize * 2 * 2];
     let pcm = [first.as_slice(), &gap, &utterance(&model, "en")].concat();

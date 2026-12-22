@@ -1,6 +1,5 @@
-//! The real GStreamer over a small Matroska file it writes itself (raw video
-//! and raw audio, so no encoder plugin is needed). Skips with a reason where
-//! GStreamer or its base plugins are missing.
+//! The real GStreamer over a small raw Matroska file it writes itself. Skips
+//! where GStreamer or its base plugins are missing.
 
 use std::fs;
 use std::path::Path;

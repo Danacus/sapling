@@ -7,7 +7,6 @@ import { describe, expect, it } from 'vitest';
 
 import { segmentWords } from './segment';
 
-/** `text` back out of the segments — the invariant every case is checked against. */
 function rebuild(segments: readonly { text: string }[]): string {
 	return segments.map((segment) => segment.text).join('');
 }
@@ -64,7 +63,6 @@ describe('segmentWords', () => {
 	});
 
 	describe('without Intl.Segmenter', () => {
-		/** Runs `body` on a host that has no segmenter, and puts it back after. */
 		function withoutSegmenter<T>(body: () => T): T {
 			// `Intl.Segmenter` is declared read-only, so removing it takes a cast.
 			const intl = Intl as unknown as { Segmenter?: typeof Intl.Segmenter };

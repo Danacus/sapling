@@ -7,17 +7,11 @@ publish = false
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-# The FSRS-6 memory model. `default-features = false`
-# is not worth spelling: the only default feature is the experimental cost model,
-# and turning it off still leaves `rand`/`rayon` in the tree (neither is reachable
-# from `next_states`).
 fsrs = "6.6.2"
-# Never called: `fsrs` pulls `rand` in for its optimizer, `rand` pulls `getrandom`,
-# and `getrandom` refuses to compile for wasm32 until something turns this feature
-# on. A direct dependency is how a leaf crate's feature gets unified in.
+# Never called: `fsrs` pulls it in through `rand`, and it refuses to compile for
+# wasm32 until something turns this feature on.
 getrandom = { version = "0.4", features = ["wasm_js"] }
-# The TypeScript side of the wire is generated from these types (`pnpm core:types`,
-# see `sapling-protocol`'s `typescript` tests). The derive is inert outside that.
+# Inert outside `pnpm core:types`.
 ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
 
 [dev-dependencies]

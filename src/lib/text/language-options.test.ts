@@ -1,4 +1,3 @@
-/** The picker's options from CLDR, and its fuzzy search over them. */
 import { describe, expect, it } from 'vitest';
 
 import { LANGUAGE_CODES } from './language-codes';

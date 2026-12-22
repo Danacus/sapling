@@ -1,19 +1,6 @@
 /**
- * The native dictation session, and the one promise it has to keep on every
- * path: **`onEnd` exactly once.**
- *
- * `listen`'s contract is small and unforgiving — `undefined` means no handler
- * will ever fire, and a returned session ends once, silently unless the learner
- * can do something about it. The Web Speech backend gets that almost for free
- * from one `onend` event; this one has to assemble it out of an asynchronous
- * permission prompt, a worklet that may not load, a stop button, an abort, and
- * a host call that can be rejected — five ways in and one way out. So the
- * assertion in nearly every test below is a call count.
- *
- * The browser side is faked rather than mocked away: `getUserMedia`, an
- * `AudioContext` and an `AudioWorkletNode` that can be told to post quanta, so
- * the module's own capture code runs and the fakes are also the assertion that
- * the device was released.
+ * The browser side is faked, not mocked away, so the module's own capture code runs. The
+ * promise pinned throughout is `onEnd` exactly once.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -63,9 +50,7 @@ class FakeWorkletNode {
 
 class FakeAudioContext {
 	static built: FakeAudioContext[] = [];
-	/** A browser that will not open a context at a rate you name. */
 	static refuseRate = false;
-	/** A worklet file that will not load — a 404, or a host with no `static/`. */
 	static refuseWorklet = false;
 
 	readonly sampleRate: number;
@@ -73,7 +58,6 @@ class FakeAudioContext {
 	disconnected = 0;
 	/** Chromium's autoplay policy: born suspended, running only once resumed. */
 	state: 'suspended' | 'running' | 'closed' = 'suspended';
-	/** Whether `resume()` was called while `getUserMedia` was still pending. */
 	resumedBeforePrompt = false;
 	readonly audioWorklet = {
 		addModule: vi.fn(async (_url: string) => {
@@ -129,25 +113,18 @@ function pretendMicrophone(): void {
 	});
 }
 
-/** A fresh copy of the module, since the Tauri import is memoised. */
 async function loadNative(): Promise<typeof import('./native')> {
 	vi.resetModules();
 	return import('./native');
 }
 
-/** A run of samples loud enough and long enough to be an utterance. */
 function speech(seconds = 1, rate = TARGET_SAMPLE_RATE): Float32Array {
 	const samples = new Float32Array(Math.round(seconds * rate));
 	for (let i = 0; i < samples.length; i++) samples[i] = 0.4 * Math.sin(i / 8);
 	return samples;
 }
 
-/**
- * Lets the module's own asynchrony finish — the permission prompt, the dynamic
- * `@tauri-apps/api` import, the transcription. Macrotask turns rather than
- * microtasks, because a dynamic import is not resolved by draining the
- * microtask queue.
- */
+/** Macrotask turns: a dynamic import is not resolved by draining the microtask queue. */
 async function settle(): Promise<void> {
 	for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -192,24 +169,18 @@ describe('starting at all', () => {
 		dictateNatively({ onTranscript: vi.fn(), onEnd: vi.fn() });
 		await settle();
 
-		// The whole reason the worklet has no output: on the desktop host, Web
-		// Audio *output* plays noise or silence, and a recorder that had to
-		// reach the speakers could make a sound while the learner is talking.
+		// On the desktop host Web Audio output plays noise, so the worklet has none.
 		expect(FakeWorkletNode.last?.options.numberOfOutputs).toBe(0);
 		expect(FakeWorkletNode.last?.name).toBe('pcm-collector');
 	});
 
 	it('opens and resumes the context inside the tap, before the permission prompt', async () => {
-		// Chromium (Android's WebView included) starts a context only during a
-		// user gesture, and the gesture is spent by the time `getUserMedia`
-		// resolves. A context made after the prompt is born suspended, the
-		// worklet never runs, and every utterance is zero samples — which is
-		// exactly what the first phone did.
+		// Chromium starts a context only during a user gesture, which is spent once `getUserMedia`
+		// resolves. One made later is born suspended and records nothing.
 		const { dictateNatively } = await loadNative();
 
 		dictateNatively({ onTranscript: vi.fn(), onEnd: vi.fn() });
 
-		// Synchronously — nothing has been awaited yet.
 		expect(FakeAudioContext.built).toHaveLength(1);
 		expect(FakeAudioContext.built[0].resumedBeforePrompt).toBe(true);
 		expect(FakeAudioContext.built[0].state).toBe('running');
@@ -442,7 +413,6 @@ describe('a microphone that will not open', () => {
 });
 
 describe('the learner is faster than the permission prompt', () => {
-	/** A `getUserMedia` that does not resolve until it is told to. */
 	function slowPrompt(): () => void {
 		let allow = (): void => {};
 		getUserMedia.mockImplementation(
@@ -466,9 +436,6 @@ describe('the learner is faster than the permission prompt', () => {
 		grant();
 		await settle();
 
-		// Nothing was captured — the microphone opened after the stop — so this
-		// is the silent path, and the one thing that must not happen is a
-		// session left open with a device held and no `onEnd`.
 		expect(onEnd).toHaveBeenCalledExactlyOnceWith(undefined);
 		expect(onTranscript).not.toHaveBeenCalled();
 		expect(stream.tracks[0].stopped).toBe(true);
@@ -520,7 +487,7 @@ describe('the three commands', () => {
 		});
 		const { installAsrModel } = await loadNative();
 
-		await installAsrModel();
+		await installAsrModel(() => {});
 
 		// The other way round loses the first ticks, and the bar jumps in from
 		// the middle of a download it never saw start.

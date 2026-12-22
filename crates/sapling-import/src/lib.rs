@@ -1,12 +1,4 @@
-//! The reading import: what a pasted or uploaded text *is*, and the segments
-//! it is stored as.
-//!
-//! A plain library: no SQL, no clock, no I/O. Everything here is a function of
-//! the text's own bytes. [`import_source`] is the one entry point the protocol
-//! exposes (`importSource`); [`subtitles`] and [`paragraphs`] are its halves.
-//! What comes out is the stored shape itself — `sapling-domain`'s [`Segment`] —
-//! so the caller hands it to `addText` untouched: there is no model call and no
-//! re-cutting between the import and the store.
+//! What a pasted or uploaded text is, and the segments it is stored as. Pure.
 
 #![forbid(unsafe_code)]
 
@@ -38,11 +30,8 @@ pub struct ImportedSource {
     pub segments: Vec<Segment>,
 }
 
-/// Recognises `text` and cuts it into segments.
-///
-/// Subtitles are cleaned into cues and each cue becomes a segment with its own
-/// span; anything else is prose and becomes one untimed segment per paragraph.
-/// The content decides, never a file name.
+/// Cuts `text` into segments: one per subtitle cue, else one per paragraph. The
+/// content decides, never a file name.
 pub fn import_source(text: &str) -> ImportedSource {
     let Some((format, cues)) = parse_subtitles(text) else {
         return ImportedSource {

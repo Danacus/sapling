@@ -1,6 +1,5 @@
-// The event page: the only writer of `storage.local`. It caches the app's term
-// list whenever a Sapling tab answers, keeps the inbox, and injects the page
-// script when the toolbar button is pressed.
+// The event page, and the only writer of `storage.local`: the term list, the inbox, and the
+// page script behind the toolbar button.
 
 import {
 	addToInbox,
@@ -11,7 +10,15 @@ import {
 	type InboxEntry
 } from '$lib/extension/protocol';
 
-import { api, INBOX_KEY, send, TERMS_KEY, type CachedTerms, type RuntimeMessage } from './runtime';
+import {
+	answerRuntime,
+	api,
+	INBOX_KEY,
+	send,
+	TERMS_KEY,
+	type CachedTerms,
+	type RuntimeMessage
+} from './runtime';
 
 const ORIGINS = __SAPLING_ORIGINS__;
 
@@ -99,11 +106,7 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
 	if (sender.id !== api.runtime.id) return;
 	const type = (message as RuntimeMessage | undefined)?.type;
 	if (type !== 'app-ready' && type !== 'app-request' && type !== 'collect') return;
-	handle(message as RuntimeMessage, sender).then(
-		(reply) => sendResponse({ reply }),
-		(cause: unknown) => sendResponse({ error: cause instanceof Error ? cause.message : 'failed' })
-	);
-	return true;
+	return answerRuntime(handle(message as RuntimeMessage, sender), sendResponse);
 });
 
 api.action.onClicked.addListener((tab) => {

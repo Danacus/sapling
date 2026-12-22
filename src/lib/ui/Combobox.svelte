@@ -1,7 +1,6 @@
 <!--
-  The searchable list behind every picker: the caller supplies the search and
-  how an option looks; this owns the ARIA combobox pattern — focus stays in the
-  input, the active option is `aria-activedescendant` — and the keyboard.
+	The searchable list behind every picker: focus stays in the input and the active option is
+	`aria-activedescendant`.
 -->
 <script lang="ts" generics="T">
 	import type { Snippet } from 'svelte';
@@ -23,19 +22,14 @@
 		onleave
 	}: {
 		label: string;
-		/** The options for a query, best first; a blank query is the whole list. */
 		search: (query: string) => T[];
 		key: (option: T) => string;
-		/** The chosen option's key, for `aria-selected` and where the list opens. */
 		selectedKey?: string;
-		/** What the closed input shows. */
 		display: string;
 		placeholder?: string;
 		openPlaceholder?: string;
 		disabled?: boolean;
-		/** The line shown when a query matches nothing. */
 		empty?: (query: string) => string;
-		/** Drawn inside the closed input, before and after its text. */
 		leading?: Snippet;
 		trailing?: Snippet;
 		option: Snippet<[T]>;

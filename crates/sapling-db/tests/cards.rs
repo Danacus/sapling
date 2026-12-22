@@ -1,15 +1,11 @@
-//! Cards (`docs/cards.md`): each card folds its own reviews whatever the
-//! arrival order, an undo takes its review out before or after it lands,
-//! statuses and settings are last-writer-wins, legacy reviews fold as `read`,
-//! entry is derived at read time, and the Words deck's queue buries siblings,
-//! keeps to its daily new limit, serves reviews in its order and holds them —
-//! and new cards with them — to its daily review cap.
+//! Cards (`docs/cards.md`): folds, undos, statuses and settings in any arrival
+//! order, and the Words deck's queue with its limits.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use sapling_db::cards::QueueKind;
-use sapling_db::Core;
+use sapling_db::{Core, Param};
 use sapling_domain::cards::{
     CardStatus, DeckSettings, EntrySetting, ReviewOrder, ReviewSettings, Template, TemplateSettings,
 };
@@ -260,7 +256,10 @@ fn a_deleted_word_takes_its_cards_and_a_write_card_survives_it() {
         .map(|r| r.text("card").unwrap().to_owned())
         .collect();
     assert_eq!(left, ["write:学"]);
-    assert_eq!(core.get_characters().unwrap().len(), 1);
+    let folded = core
+        .query("SELECT id FROM cards WHERE id = 'write:学'", &[])
+        .unwrap();
+    assert_eq!(folded.len(), 1);
 }
 
 #[test]
@@ -295,7 +294,7 @@ fn the_words_deck_buries_siblings_and_keeps_its_new_limit() {
     let duration: f64 = core
         .query(
             "SELECT durationMs FROM cardReviews WHERE id = ?",
-            &[filed.review_id.as_str().into()],
+            &[Param::text(&filed.review_id)],
         )
         .unwrap()[0]
         .f64("durationMs")
@@ -492,7 +491,7 @@ fn practice_and_a_word_card_review_count_as_study_time() {
         .map(|s| (s.minutes, s.reviews))
         .collect();
     assert_eq!(review, [(1.0, 2.0)], "two reviews, a minute between them");
-    let day = core.get_daily_activity().unwrap();
+    let day = core.daily_activity().unwrap();
     assert_eq!(day.last().unwrap().reviewed, 2.0);
 }
 

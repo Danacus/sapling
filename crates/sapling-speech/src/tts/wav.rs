@@ -1,56 +1,25 @@
-//! Float32 PCM → RIFF/WAVE, the container a clip travels and is cached in.
-//!
-//! Playback is this host's too now (`play.rs`), so the file is no longer for a
-//! `<audio>` element — but the caches between the two commands are the window's
-//! (`tts.ts`), so a clip still crosses the IPC twice and needs a shape both
-//! sides can hold. A complete WAV file rather than samples: the TypeScript side
-//! never sees a float, never allocates a 24 kHz array, and the byte layout is
-//! decided in exactly one place per host. Mono, 16-bit signed: 16 bits is
-//! indistinguishable at speech bandwidth and halves what the in-memory clip
-//! cache holds — and it is what `play.rs` accepts, which is the one place the
-//! two ends of the round trip have to agree.
-//!
-//! ## The container is `hound`'s, and the samples are ours
-//!
-//! Writing RIFF by hand is thirty lines of offsets to get subtly wrong, so
-//! `hound` writes the header and patches its sizes; all this module still owns
-//! is the f32 → i16 conversion, which is a decision about audio rather than
-//! about a file format.
-//!
-//! ## This is *not* kept byte-identical to `src/lib/tts/wav.ts`
-//!
-//! It used to be, and the parity cost a `f64` widening and a hand-rolled
-//! `Math.round` tie-break. Nothing enforced it — there is no fixture and no
-//! cross-host test comparing the two encoders — and nothing depends on it: a
-//! synthesized clip is never synced, never replayed and never diffed, only
-//! played once and cached in memory on the host that made it. A one-LSB
-//! difference between the two encoders is inaudible and reaches nothing.
+//! Float32 PCM to a mono 16-bit WAV file, the container a clip crosses the IPC
+//! and is cached in. `hound` writes the header; the sample conversion is ours,
+//! and need not match `src/lib/tts/wav.ts` byte for byte.
 
 use std::io::Cursor;
 
-/// Bytes of RIFF + fmt + data headers before the samples start.
-///
-/// `hound` writes the plain 16-byte PCM `fmt ` chunk for this spec, so the
-/// figure is the classic 44; `writes_a_riff_header_that_describes_the_samples`
-/// is what holds it to that rather than an assumption.
+/// Bytes before the samples start: `hound` writes the plain 16-byte `fmt `
+/// chunk.
 pub const HEADER_BYTES: usize = 44;
 
 /// Encodes mono `samples` as a 16-bit PCM WAV file.
 pub fn encode_wav(samples: &[f32], sample_rate: u32) -> Vec<u8> {
     let spec = hound::WavSpec {
         channels: 1,
-        // A rate of 0 makes the file undecodable, and a decoder that refuses it
-        // (`play.rs` does, the browser's `<audio>` fails silently) is speech
-        // that never happens.
+        // A rate of 0 makes the file undecodable.
         sample_rate: sample_rate.max(1),
         bits_per_sample: 16,
         sample_format: hound::SampleFormat::Int,
     };
 
     let mut out = Vec::with_capacity(HEADER_BYTES + samples.len() * 2);
-    // Every one of these can only fail on I/O or on a spec `hound` rejects, and
-    // the destination is a `Vec` and the spec is the constant above — so an
-    // error here is this file being wrong, not the audio.
+    // Writing to a `Vec` under a constant spec cannot fail.
     let mut writer = hound::WavWriter::new(Cursor::new(&mut out), spec)
         .expect("a mono 16-bit PCM spec is one hound accepts");
     for &sample in samples {
@@ -63,17 +32,8 @@ pub fn encode_wav(samples: &[f32], sample_rate: u32) -> Vec<u8> {
     out
 }
 
-/// Scales one float sample into the 16-bit range.
-///
-/// Values outside [-1, 1] are clamped rather than wrapped: a clipped peak is
-/// ugly, an integer overflow is a burst of noise. A non-finite sample (the
-/// shape the int8 Kokoro bug takes — see `mod.rs`) becomes silence rather than
-/// a random integer, but it is `synthesize` that refuses to return such a clip
-/// at all.
-///
-/// The scaling is symmetric — ±1 maps to ±32767 — which is one multiply and no
-/// branch on the sign. Reaching -32768 as well would buy a thirty-thousandth of
-/// a dB of headroom and cost a conditional on every sample.
+/// Clamped rather than wrapped, since an overflow is a burst of noise; a
+/// non-finite sample becomes silence. ±1 maps to ±32767.
 fn to_i16(sample: f32) -> i16 {
     if sample.is_nan() {
         return 0;
@@ -127,9 +87,7 @@ mod tests {
         assert_eq!(i16_at(&wav, 0), 0);
         assert_eq!(i16_at(&wav, 1), 32767);
         assert_eq!(i16_at(&wav, 2), -32767);
-        // 0.5 * 32767 = 16383.5, and Rust's `round` takes a half away from
-        // zero — so this pair is symmetric where JavaScript's `Math.round`
-        // would have sent both towards +∞.
+        // Rust's `round` takes a half away from zero, unlike JavaScript's.
         assert_eq!(i16_at(&wav, 3), 16384);
         assert_eq!(i16_at(&wav, 4), -16384);
     }

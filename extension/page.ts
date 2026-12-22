@@ -1,7 +1,5 @@
-// Injected into the current tab by the toolbar button (and toggled off by the
-// next press). It underlines the learner's words with the CSS Custom Highlight
-// API — the page's DOM is never rewritten — and turns a click on any word into
-// a small card, in a shadow root, that can collect the word into the inbox.
+// Injected into the current tab by the toolbar button, and toggled off by the next press.
+// Underlines are CSS Custom Highlights: the page's DOM is never rewritten.
 
 import { parseInboxEntry, type InboxEntry, type ListedTerm } from '$lib/extension/protocol';
 import { tokenizeByTerms } from '$lib/reading/tokenize';
@@ -27,7 +25,6 @@ type Tokenize = (text: string, terms?: readonly string[]) => RomanizedToken[];
 /** Text under these is not prose: code, form fields, editors, scripts. */
 const SKIP =
 	'script,style,noscript,template,textarea,input,select,option,svg,math,[contenteditable=""],[contenteditable="true"]';
-/** A click here belongs to the page. */
 const INTERACTIVE =
 	'a,button,input,textarea,select,label,summary,[contenteditable],[role="button"]';
 
@@ -130,8 +127,6 @@ function start(): Running {
 		if (area === 'local' && (TERMS_KEY in changes || INBOX_KEY in changes)) void load();
 	}
 
-	// --- The card ---------------------------------------------------------
-
 	function closeCard(): void {
 		host.remove();
 	}
@@ -227,8 +222,6 @@ function start(): Running {
 			below + 180 > window.innerHeight ? `${window.innerHeight - at.top + 8}px` : '';
 		document.documentElement.append(host);
 	}
-
-	// --- Clicks -----------------------------------------------------------
 
 	function caretAt(x: number, y: number): { node: Node; offset: number } | undefined {
 		if (document.caretPositionFromPoint) {

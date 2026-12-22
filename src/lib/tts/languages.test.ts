@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
 	DEFAULT_MANDARIN_SPEAKER,
 	kokoroSpeakerFor,
-	kokoroSupports,
 	MANDARIN_SPEAKERS,
 	sherpaSupports,
 	sherpaVoiceFor
@@ -27,9 +26,6 @@ describe('sherpaVoiceFor', () => {
 });
 
 describe('kokoroSpeakerFor', () => {
-	// Kokoro v1.1-zh under sherpa-onnx genuinely speaks Mandarin and English
-	// (3 English voices + 100 Mandarin ones). Everything else must route to the
-	// Web Speech API instead of being read aloud with the wrong frontend.
 	it('picks an English voice for English', () => {
 		expect(kokoroSpeakerFor('en', 'auto')?.name).toBe('af_maple');
 		expect(kokoroSpeakerFor('en-US', 'auto')?.name).toBe('af_maple');
@@ -39,7 +35,6 @@ describe('kokoroSpeakerFor', () => {
 	it('picks a Mandarin voice for every way of writing Mandarin', () => {
 		for (const language of ['zh', 'zh-CN', 'zh-Hans', 'zh-SG', 'zh-Hans-CN']) {
 			expect(kokoroSpeakerFor(language, 'auto'), language).toEqual(DEFAULT_MANDARIN_SPEAKER);
-			expect(kokoroSupports(language), language).toBe(true);
 		}
 		expect(DEFAULT_MANDARIN_SPEAKER.name).toBe('zf_001');
 	});
@@ -65,19 +60,16 @@ describe('kokoroSpeakerFor', () => {
 			'zh-Hant'
 		]) {
 			expect(kokoroSpeakerFor(language, 'auto'), language).toBeUndefined();
-			expect(kokoroSupports(language), language).toBe(false);
 		}
 	});
 
 	it('claims nothing for an unresolved language', () => {
-		expect(kokoroSupports(undefined)).toBe(false);
 		expect(sherpaSupports(undefined)).toBe(false);
 	});
 
 	it('offers speaker ids that match the upstream voices.bin ordering', () => {
-		// voices.bin is 103 x 510 x 256 x float32; ids are positions in the list
-		// k2-fsa's generate_voices_bin.py builds, so a typo here would silently
-		// synthesize a different person.
+		// Ids are positions in upstream's voice list, so a typo would silently speak as someone
+		// else.
 		expect(MANDARIN_SPEAKERS.map((speaker) => [speaker.name, speaker.id])).toEqual([
 			['zf_001', 3],
 			['zf_018', 12],

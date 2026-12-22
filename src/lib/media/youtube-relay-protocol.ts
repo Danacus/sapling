@@ -1,20 +1,10 @@
 /**
- * The relay's wire, pure so node can test it: the script the frame runs, and
- * the parent's check of what comes back.
- *
- * YouTube's `player` endpoint answers 403 to any `Origin` but none, its own or
- * `null`. A `sandbox="allow-scripts"` srcdoc frame has an opaque origin, so its
- * requests carry `Origin: null`; a `text/plain` POST with no other header is a
- * simple request, so there is no preflight to fail either. The frame fetches
- * with no credentials and **refuses every URL that is not https on one of
- * YouTube's three hosts** — the parent is the only one who can talk to it, but
- * the frame is what reaches the network, so the rule lives where the fetch is.
+ * YouTube's `player` endpoint refuses any `Origin` but none, its own or `null`, which is what a
+ * sandboxed srcdoc frame sends. The frame itself refuses every URL not on YouTube's hosts.
  */
 
-/** Tags every message both ways; `message` is shared with every frame. */
 export const RELAY_CHANNEL = 'sapling-youtube-relay';
 
-/** What the parent posts to the frame. */
 export interface RelayRequest {
 	channel: typeof RELAY_CHANNEL;
 	id: number;
@@ -23,15 +13,12 @@ export interface RelayRequest {
 	body?: string;
 }
 
-/** What the frame posts back: an HTTP answer, or why there was none. */
-export type RelayReply =
+type RelayReply =
 	| { channel: typeof RELAY_CHANNEL; id: number; status: number; body: string }
 	| { channel: typeof RELAY_CHANNEL; id: number; error: string };
 
 /**
- * The frame's whole program. A string, not a function's `toString()`, so no
- * bundler can rename or hoist anything out of it; the colocated test
- * runs it against fakes.
+ * The frame's whole program. A string, so no bundler can rename or hoist anything out of it.
  */
 export const RELAY_SCRIPT = `
 const CHANNEL = ${JSON.stringify(RELAY_CHANNEL)};
@@ -69,12 +56,10 @@ addEventListener('message', async (event) => {
 });
 `;
 
-/** The frame's document. */
 export function relayDocument(): string {
 	return `<!doctype html><meta charset="utf-8"><script>${RELAY_SCRIPT}</script>`;
 }
 
-/** `data` as a reply to one of ours, or `undefined` for anything else. */
 export function parseRelayReply(data: unknown): RelayReply | undefined {
 	if (typeof data !== 'object' || data === null) return undefined;
 	const reply = data as Record<string, unknown>;

@@ -1,10 +1,3 @@
-/**
- * Following the clock. Every case here is one the shape of a real subtitle file
- * produces: silence between cues, a title card before the first one, credits
- * after the last, overlapping cues, and a transcript that was never timed at
- * all.
- */
-
 import { describe, expect, it } from 'vitest';
 
 import {

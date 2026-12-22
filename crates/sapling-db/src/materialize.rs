@@ -1,72 +1,62 @@
-//! The merge rules: one event in, read-model rows out.
-//!
-//! Dedupe happens at the log ([`Materializer::ingest`]): an event whose id is
-//! already in `events` is never materialised twice. Everything here is total —
-//! a rule that cannot apply returns instead of failing — because the
-//! alternative is an import or a sync page that stops halfway. The one thing
-//! that does fail is a card the scheduler cannot fold (`cards.rs`).
+//! The merge rules: one event in, read-model rows out. Every rule is total and
+//! gives the same rows whatever order the events arrive in; dedupe by event id
+//! happens at the log.
 
 use serde_json::{json, Value};
 
 use crate::cards;
 use crate::learned;
-use crate::schema::{ACTIVE_PROFILE_KEY, DDL, DERIVED_SCHEMA_VERSION, DERIVED_TABLES};
+use crate::meta::{self, active_profile_id};
+use crate::schema::{DDL, DERIVED_SCHEMA_VERSION, DERIVED_TABLES};
 use crate::sql::{Param, Result, Row, Sql};
-use sapling_domain::day::LocalDay;
+use sapling_challenges::STORED_TYPES;
 use sapling_domain::events::{
     typed_event, ChallengeAdded, ChallengeReported, ChallengeServed, ConversationDeleted,
-    ItemAdded, ItemDeleted, ItemUpdated, Payload, RawEvent, ResultOverturned, Studied, SyncEvent,
-    TextAdded, TextDeleted, TextMediaSet, TextRevised, WordLookedUp, WordMarked, PATCHABLE_COLUMNS,
-    PROFILE_ID, SCOPED_EVENT_TYPE,
+    EventType, ItemAdded, ItemDeleted, ItemUpdated, Payload, RawEvent, ResultOverturned, Studied,
+    SyncEvent, TextAdded, TextDeleted, WordLookedUp, WordMarked, PATCHABLE_COLUMNS, PROFILE_ID,
+    SCOPED_EVENT_TYPE,
 };
 use sapling_domain::types::{ChallengeResult, Conversation, ConversationExchange, Profile};
 
-// The challenge types this build knows how to play are the stored union's own
-// members; an unknown type costs one skipped row and the event stays in the log
-// for a later build.
-use sapling_challenges::STORED_TYPES as CHALLENGE_TYPES;
-
-/// Replay order: the backend's `seq`, then local insertion order for whatever
-/// this device has not pushed yet. Not `at`: that is one device's clock, and
-/// `seq` is the order every device agrees on.
+/// Replay order: the server's `seq`, which every device agrees on, then local
+/// insertion order for what is not pushed yet.
 pub const LOG_ORDER: &str = "seq IS NULL, seq, rowid";
 
-/// The rules, bound to a database and a calendar.
+/// Whether `event` beats the row held, by `(at, device, event id)`.
+pub(crate) fn newer(event: &SyncEvent, held: Option<&Row>) -> Result<bool> {
+    let Some(held) = held else {
+        return Ok(true);
+    };
+    Ok(event
+        .at
+        .total_cmp(&held.f64("at")?)
+        .then_with(|| event.device.as_str().cmp(held.text("device").unwrap_or("")))
+        .then_with(|| event.id.as_str().cmp(held.text("eventId").unwrap_or("")))
+        .is_gt())
+}
+
+/// The rules, bound to a database.
 #[derive(Clone, Copy)]
 pub struct Materializer<'a> {
     pub sql: &'a dyn Sql,
-    pub day: &'a dyn LocalDay,
 }
 
 impl<'a> Materializer<'a> {
-    pub fn new(sql: &'a dyn Sql, day: &'a dyn LocalDay) -> Materializer<'a> {
-        Materializer { sql, day }
-    }
-
-    fn active_profile_id(&self) -> Result<String> {
-        Ok(self
-            .sql
-            .query(
-                "SELECT value FROM meta WHERE key = ?",
-                &[Param::text(ACTIVE_PROFILE_KEY)],
-            )?
-            .first()
-            .and_then(|row| row.opt_text("value").ok().flatten().map(str::to_owned))
-            .unwrap_or_else(|| PROFILE_ID.to_owned()))
-    }
-
-    fn exists(&self, sql: &str, params: &[Param]) -> Result<bool> {
-        Ok(!self.sql.query(sql, params)?.is_empty())
+    pub fn new(sql: &'a dyn Sql) -> Materializer<'a> {
+        Materializer { sql }
     }
 
     fn item_added(&self, p: &ItemAdded) -> Result<()> {
-        if self.exists(
+        if self.sql.exists(
             "SELECT 1 FROM tombstones WHERE itemId = ?",
             &[Param::text(&p.id)],
         )? {
             return Ok(());
         }
-        if self.exists("SELECT 1 FROM items WHERE id = ?", &[Param::text(&p.id)])? {
+        if self
+            .sql
+            .exists("SELECT 1 FROM items WHERE id = ?", &[Param::text(&p.id)])?
+        {
             return Ok(());
         }
         self.sql.exec(
@@ -82,44 +72,41 @@ impl<'a> Materializer<'a> {
                 Param::number(p.introduced_at),
             ],
         )?;
-        // A word's cards fold whether or not it has arrived; reads show them
-        // once it has.
         learned::on_item_changed(self.sql, &p.id)?;
 
-        // Patches that arrived before their item wait in the log; this is where
-        // they apply. The row was just written from the add, so no reset is needed.
-        for (at, patch) in self.patches_of(&p.id)? {
-            self.apply_patch(at, &patch)?;
-        }
-        Ok(())
+        // Patches that arrived before their item waited in the log.
+        self.apply_patches(&p.id)
     }
 
-    /// The `itemUpdated` rows the log holds for one item, in fold order `(at, device)`.
-    ///
-    /// A row whose payload this build cannot read is passed over rather than
-    /// failing the fold: the log keeps rows a newer build wrote, and a rule
-    /// that cannot apply must return, never throw.
-    fn patches_of(&self, item_id: &str) -> Result<Vec<(f64, ItemUpdated)>> {
-        let active = self.active_profile_id()?;
+    /// The log's rows of `kind` or scoped that this build can read and that
+    /// belong to the active library, in `order`.
+    fn logged(&self, kind: EventType, order: &str) -> Result<Vec<SyncEvent>> {
+        let active = active_profile_id(self.sql)?;
         let rows = self.sql.query(
-            "SELECT id, type, at, device, payload FROM events
-		 WHERE type IN ('itemUpdated', 'profileEvent') ORDER BY at, device",
-            &[],
+            &format!(
+                "SELECT id, type, at, device, payload FROM events
+                 WHERE type IN (?, ?) ORDER BY {order}"
+            ),
+            &[Param::text(kind.as_str()), Param::text(SCOPED_EVENT_TYPE)],
         )?;
         Ok(rows
             .iter()
-            .filter_map(|row| {
-                let at = row.f64("at").ok()?;
-                let event = typed_event(&raw_from_row(row).ok()?)?;
-                if event.profile_id != active {
-                    return None;
-                }
-                match event.payload {
-                    Payload::ItemUpdated(p) if p.item_id == item_id => Some((at, p)),
-                    _ => None,
-                }
-            })
+            .filter_map(|row| typed_event(&raw_from_row(row).ok()?))
+            .filter(|event| event.kind == kind && event.profile_id == active)
             .collect())
+    }
+
+    /// Applies one item's patches from the log, in fold order.
+    fn apply_patches(&self, item_id: &str) -> Result<()> {
+        for event in self.logged(EventType::ItemUpdated, "at, device")? {
+            match &event.payload {
+                Payload::ItemUpdated(patch) if patch.item_id == item_id => {
+                    self.apply_patch(event.at, patch)?
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     /// Writes the fields one patch names; the others keep whatever they hold.
@@ -144,47 +131,26 @@ impl<'a> Materializer<'a> {
         )
     }
 
-    /// Replays an item's patches over the fields its `itemAdded` carried, per field.
-    ///
-    /// The base is the first `itemAdded` for the item *this build can read* —
-    /// the log may also hold one a newer build wrote, and a fold that cannot
-    /// start returns rather than failing the transaction.
+    /// Replays an item's patches over the fields its `itemAdded` carried.
     fn refold_patches(&self, item_id: &str) -> Result<()> {
-        let active = self.active_profile_id()?;
-        let base = self.sql.query(
-            &format!(
-                "SELECT id, type, at, device, payload FROM events
-		 WHERE type IN ('itemAdded', 'profileEvent') ORDER BY {LOG_ORDER}"
-            ),
-            &[],
-        )?;
-        let added: Option<ItemAdded> = base
-            .iter()
-            .filter_map(|row| typed_event(&raw_from_row(row).ok()?))
-            .find_map(|event| {
-                if event.profile_id != active {
-                    return None;
-                }
-                match event.payload {
-                    Payload::ItemAdded(p) if p.id == item_id => Some(p),
-                    _ => None,
-                }
+        let added = self
+            .logged(EventType::ItemAdded, LOG_ORDER)?
+            .into_iter()
+            .find_map(|event| match event.payload {
+                Payload::ItemAdded(added) if added.id == item_id => Some(added),
+                _ => None,
             });
         let Some(added) = added else {
             return Ok(());
         };
-        // Same columns `ItemFields::set` patches, in the same order — see `PATCHABLE_COLUMNS`.
-        let values: [Option<&str>; 4] = [
+        let values = [
             Some(added.term.as_str()),
             Some(added.meaning.as_str()),
             added.romanization.as_deref(),
             added.notes.as_deref(),
         ];
-        let assignments: Vec<String> = PATCHABLE_COLUMNS
-            .iter()
-            .map(|column| format!("{column} = ?"))
-            .collect();
-        let mut params: Vec<Param> = values.into_iter().map(Param::opt_text).collect();
+        let assignments = PATCHABLE_COLUMNS.map(|column| format!("{column} = ?"));
+        let mut params = Vec::from(values.map(Param::opt_text));
         params.push(Param::text(item_id));
         self.sql.exec(
             &format!(
@@ -193,24 +159,20 @@ impl<'a> Materializer<'a> {
             ),
             &params,
         )?;
-        for (at, patch) in self.patches_of(item_id)? {
-            self.apply_patch(at, &patch)?;
-        }
-        Ok(())
+        self.apply_patches(item_id)
     }
 
     fn item_updated(&self, at: f64, p: &ItemUpdated) -> Result<()> {
-        let row = self.sql.query(
+        // No row yet: the patch waits in the log until `itemAdded` folds it in.
+        let Some(row) = self.sql.row(
             "SELECT updatedAt FROM items WHERE id = ?",
             &[Param::text(&p.item_id)],
-        )?;
-        // No row yet: the patch waits in the log, and `itemAdded` folds it in.
-        let Some(row) = row.first() else {
+        )?
+        else {
             return Ok(());
         };
-        // Strictly newest patches apply straight onto the row; a tie refolds,
-        // because two devices patching in the same millisecond order by
-        // device, not arrival — matching `patches_of`'s `(at, device)` order.
+        // A tie refolds too: two devices patching in one millisecond order by
+        // device, not by arrival.
         if at > row.f64("updatedAt")? {
             self.apply_patch(at, p)
         } else {
@@ -220,35 +182,32 @@ impl<'a> Materializer<'a> {
 
     fn item_deleted(&self, p: &ItemDeleted) -> Result<()> {
         learned::on_item_changed(self.sql, &p.item_id)?;
-        let id = Param::text(&p.item_id);
-        self.sql.exec(
-            "INSERT OR IGNORE INTO tombstones (itemId) VALUES (?)",
-            std::slice::from_ref(&id),
-        )?;
-        cards::on_word_deleted(self.sql, &p.item_id)?;
+        let id = [Param::text(&p.item_id)];
         self.sql
-            .exec("DELETE FROM items WHERE id = ?", std::slice::from_ref(&id))
+            .exec("INSERT OR IGNORE INTO tombstones (itemId) VALUES (?)", &id)?;
+        cards::on_word_deleted(self.sql, &p.item_id)?;
+        self.sql.exec("DELETE FROM items WHERE id = ?", &id)
     }
 
+    /// A type this build cannot play is not pooled; its event stays in the log.
     fn challenge_added(&self, p: &ChallengeAdded) -> Result<()> {
-        let Some(challenge) = p.challenge.as_ref().and_then(Value::as_object) else {
+        let Some(challenge) = &p.challenge else {
             return Ok(());
         };
-        let (Some(id), Some(kind)) = (
-            challenge.get("id").and_then(Value::as_str),
-            challenge.get("type").and_then(Value::as_str),
-        ) else {
+        let named = |key: &str| challenge.get(key).and_then(Value::as_str);
+        let (Some(id), Some(kind)) = (named("id"), named("type")) else {
             return Ok(());
         };
-        if !CHALLENGE_TYPES.contains(&kind) {
+        if !STORED_TYPES.contains(&kind) {
             return Ok(());
         }
         self.sql.exec(
-            "INSERT OR IGNORE INTO challenges (id, content, generatedAt, topic, reported, timesServed, lastServedAt)
-		 VALUES (?, ?, ?, ?, 0, 0, NULL)",
+            "INSERT OR IGNORE INTO challenges
+               (id, content, generatedAt, topic, reported, timesServed, lastServedAt)
+             VALUES (?, ?, ?, ?, 0, 0, NULL)",
             &[
                 Param::text(id),
-                Param::text(p.challenge.as_ref().unwrap_or(&Value::Null).to_string()),
+                Param::text(challenge.to_string()),
                 Param::number(p.generated_at),
                 Param::opt_text(p.topic.as_deref()),
             ],
@@ -277,7 +236,10 @@ impl<'a> Materializer<'a> {
     }
 
     fn result_logged(&self, id: &str, p: &ChallengeResult) -> Result<()> {
-        if self.exists("SELECT 1 FROM results WHERE id = ?", &[Param::text(id)])? {
+        if self
+            .sql
+            .exists("SELECT 1 FROM results WHERE id = ?", &[Param::text(id)])?
+        {
             return Ok(());
         }
         self.sql.exec(
@@ -294,8 +256,7 @@ impl<'a> Materializer<'a> {
         learned::on_result(self.sql, id, p)
     }
 
-    /// One overturn per answer; should two name it, `correct` outranks
-    /// `almost`, so the arrival order never decides.
+    /// Should two name one answer, `correct` outranks `almost`.
     fn result_overturned(&self, p: &ResultOverturned) -> Result<()> {
         self.sql.exec(
             "INSERT INTO overturns (challengeId, answeredAt, verdict) VALUES (?, ?, ?)
@@ -311,12 +272,12 @@ impl<'a> Materializer<'a> {
     }
 
     fn profile_updated(&self, profile_id: &str, at: f64, p: &Profile) -> Result<()> {
-        let row = self.sql.query(
+        let held = self.sql.row(
             "SELECT updatedAt FROM profile WHERE id = ?",
             &[Param::text(profile_id)],
         )?;
-        if let Some(row) = row.first() {
-            if at < row.f64("updatedAt")? {
+        if let Some(held) = held {
+            if at < held.f64("updatedAt")? {
                 return Ok(());
             }
         }
@@ -332,7 +293,7 @@ impl<'a> Materializer<'a> {
                 Param::opt_text(p.native_language_tag.as_deref()),
                 Param::opt_text(p.target_language_tag.as_deref()),
                 Param::text(p.level.as_str()),
-                Param::text(serde_json::to_string(&p.interests)?),
+                Param::json(&p.interests)?,
                 Param::opt_text(p.about.as_deref()),
                 Param::text(&p.model),
                 Param::number(p.created_at),
@@ -342,24 +303,15 @@ impl<'a> Materializer<'a> {
         )
     }
 
-    /// The row records the body as it came — inline segments or a hash — and
-    /// resolves nothing: whether the object is here is a read's question
-    /// (`READABLE_TEXTS`), so its arrival needs no rule at all.
+    /// The body as it came, inline or a hash: whether the object is here is a
+    /// read's question (`READABLE_TEXTS`), so its arrival needs no rule.
     fn text_added(&self, p: &TextAdded) -> Result<()> {
-        if self.exists(
+        if self.sql.exists(
             "SELECT 1 FROM textTombstones WHERE textId = ?",
             &[Param::text(&p.id)],
         )? {
             return Ok(());
         }
-        let media = match &p.media {
-            Some(media) => Param::text(serde_json::to_string(std::slice::from_ref(media))?),
-            None => Param::Null,
-        };
-        let segments = match &p.segments {
-            Some(segments) => Param::text(serde_json::to_string(segments)?),
-            None => Param::Null,
-        };
         self.sql.exec(
             "INSERT OR IGNORE INTO texts (id, title, source, topic, segments, content, media, createdAt)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -368,36 +320,16 @@ impl<'a> Materializer<'a> {
                 Param::text(&p.title),
                 Param::text(p.source.as_str()),
                 Param::opt_text(p.topic.as_deref()),
-                segments,
+                Param::opt_json(p.segments.as_ref())?,
                 Param::opt_text(p.content.as_deref()),
-                media,
+                Param::opt_json(p.media.as_ref().map(std::slice::from_ref))?,
                 Param::number(p.created_at),
             ],
         )
     }
 
-    /// Last write wins by `(at, device, event id)`, whichever order the
-    /// revisions arrive in; a revision of a tombstoned text is inert. One that
-    /// lands before its text waits in `textRevisions` and counts once it does.
-    fn text_revised(&self, event: &SyncEvent, p: &TextRevised) -> Result<()> {
-        self.last_write(
-            event,
-            &p.text_id,
-            "textRevisions",
-            "content",
-            Param::text(&p.content),
-        )
-    }
-
-    /// `text_revised`'s rule over `textMedia`: the newest set's list replaces
-    /// the text's recordings, a set that lands first waits for its text.
-    fn text_media_set(&self, event: &SyncEvent, p: &TextMediaSet) -> Result<()> {
-        let media = Param::text(serde_json::to_string(&p.media)?);
-        self.last_write(event, &p.text_id, "textMedia", "media", media)
-    }
-
-    /// Keeps `value` in `table`'s row for `text_id` if `event` is newer by
-    /// `(at, device, event id)` than the one held there; inert on a tombstone.
+    /// The newest `value` of a text, kept in `table`; inert on a tombstone. One
+    /// that lands before its text waits there and counts once the text does.
     fn last_write(
         &self,
         event: &SyncEvent,
@@ -406,26 +338,18 @@ impl<'a> Materializer<'a> {
         column: &str,
         value: Param,
     ) -> Result<()> {
-        if self.exists(
+        if self.sql.exists(
             "SELECT 1 FROM textTombstones WHERE textId = ?",
             &[Param::text(text_id)],
         )? {
             return Ok(());
         }
-        let held = self.sql.query(
+        let held = self.sql.row(
             &format!("SELECT at, device, eventId FROM {table} WHERE textId = ?"),
             &[Param::text(text_id)],
         )?;
-        if let Some(held) = held.first() {
-            let newer = event
-                .at
-                .total_cmp(&held.f64("at")?)
-                .then_with(|| event.device.as_str().cmp(held.text("device").unwrap_or("")))
-                .then_with(|| event.id.as_str().cmp(held.text("eventId").unwrap_or("")))
-                .is_gt();
-            if !newer {
-                return Ok(());
-            }
+        if !newer(event, held.as_ref())? {
+            return Ok(());
         }
         self.sql.exec(
             &format!(
@@ -443,21 +367,22 @@ impl<'a> Materializer<'a> {
     }
 
     fn text_deleted(&self, p: &TextDeleted) -> Result<()> {
-        let id = Param::text(&p.text_id);
-        self.sql.exec(
-            "INSERT OR IGNORE INTO textTombstones (textId) VALUES (?)",
-            std::slice::from_ref(&id),
-        )?;
-        self.sql.exec(
-            "DELETE FROM textRevisions WHERE textId = ?",
-            std::slice::from_ref(&id),
-        )?;
-        self.sql.exec(
-            "DELETE FROM textMedia WHERE textId = ?",
-            std::slice::from_ref(&id),
-        )?;
-        self.sql
-            .exec("DELETE FROM texts WHERE id = ?", std::slice::from_ref(&id))
+        self.buried(
+            &p.text_id,
+            &[
+                "INSERT OR IGNORE INTO textTombstones (textId) VALUES (?)",
+                "DELETE FROM textRevisions WHERE textId = ?",
+                "DELETE FROM textMedia WHERE textId = ?",
+                "DELETE FROM texts WHERE id = ?",
+            ],
+        )
+    }
+
+    fn buried(&self, id: &str, statements: &[&str]) -> Result<()> {
+        for statement in statements {
+            self.sql.exec(statement, &[Param::text(id)])?;
+        }
+        Ok(())
     }
 
     fn word_marked(&self, at: f64, p: &WordMarked) -> Result<()> {
@@ -465,12 +390,12 @@ impl<'a> Materializer<'a> {
         if term.is_empty() {
             return Ok(());
         }
-        let row = self.sql.query(
+        let held = self.sql.row(
             "SELECT updatedAt FROM wordMarks WHERE term = ?",
             &[Param::text(term)],
         )?;
-        if let Some(row) = row.first() {
-            if at < row.f64("updatedAt")? {
+        if let Some(held) = held {
+            if at < held.f64("updatedAt")? {
                 return Ok(());
             }
         }
@@ -497,8 +422,6 @@ impl<'a> Materializer<'a> {
         )
     }
 
-    /// One span per event. A span with no positive, finite length says
-    /// nothing and is skipped, so the sessions read never divides by it.
     fn studied(&self, id: &str, at: f64, p: &Studied) -> Result<()> {
         if !(p.ms.is_finite() && p.ms > 0.0) {
             return Ok(());
@@ -516,7 +439,7 @@ impl<'a> Materializer<'a> {
     }
 
     fn conversation_started(&self, p: &Conversation) -> Result<()> {
-        if self.exists(
+        if self.sql.exists(
             "SELECT 1 FROM conversationTombstones WHERE conversationId = ?",
             &[Param::text(&p.id)],
         )? {
@@ -526,7 +449,7 @@ impl<'a> Materializer<'a> {
             "INSERT OR IGNORE INTO conversations (id, scenario, topic, createdAt) VALUES (?, ?, ?, ?)",
             &[
                 Param::text(&p.id),
-                Param::text(serde_json::to_string(&p.scenario)?),
+                Param::json(&p.scenario)?,
                 Param::opt_text(p.topic.as_deref()),
                 Param::number(p.created_at),
             ],
@@ -534,54 +457,44 @@ impl<'a> Materializer<'a> {
     }
 
     fn turn_added(&self, at: f64, p: &ConversationExchange) -> Result<()> {
-        if self.exists(
+        if self.sql.exists(
             "SELECT 1 FROM conversationTombstones WHERE conversationId = ?",
             &[Param::text(&p.conversation_id)],
         )? {
             return Ok(());
         }
-        let learner = match &p.learner {
-            Some(learner) => Param::text(serde_json::to_string(learner)?),
-            None => Param::Null,
-        };
         self.sql.exec(
             "INSERT OR IGNORE INTO conversationTurns (conversationId, idx, learner, teacher, at)
 		 VALUES (?, ?, ?, ?, ?)",
             &[
                 Param::text(&p.conversation_id),
                 Param::number(p.index),
-                learner,
-                Param::text(serde_json::to_string(&p.teacher)?),
+                Param::opt_json(p.learner.as_ref())?,
+                Param::json(&p.teacher)?,
                 Param::number(at),
             ],
         )
     }
 
     fn conversation_deleted(&self, p: &ConversationDeleted) -> Result<()> {
-        let id = Param::text(&p.conversation_id);
-        self.sql.exec(
-            "INSERT OR IGNORE INTO conversationTombstones (conversationId) VALUES (?)",
-            std::slice::from_ref(&id),
-        )?;
-        self.sql.exec(
-            "DELETE FROM conversationTurns WHERE conversationId = ?",
-            std::slice::from_ref(&id),
-        )?;
-        self.sql.exec(
-            "DELETE FROM conversations WHERE id = ?",
-            std::slice::from_ref(&id),
+        self.buried(
+            &p.conversation_id,
+            &[
+                "INSERT OR IGNORE INTO conversationTombstones (conversationId) VALUES (?)",
+                "DELETE FROM conversationTurns WHERE conversationId = ?",
+                "DELETE FROM conversations WHERE id = ?",
+            ],
         )
     }
 
     /// Applies one event's merge rule. Assumes the caller has already deduped by id.
     pub fn apply_event(&self, event: &SyncEvent) -> Result<()> {
-        // Profiles form the switcher's small global index. Everything else is
-        // the read model for just this device's active language.
+        // Every library's profile is kept, for the switcher; of the rest, only
+        // the active library's.
         if let Payload::ProfileUpdated(p) = &event.payload {
             return self.profile_updated(&event.profile_id, event.at, p);
         }
-        let active = self.active_profile_id()?;
-        if event.profile_id != active {
+        if event.profile_id != active_profile_id(self.sql)? {
             return Ok(());
         }
         match &event.payload {
@@ -604,8 +517,14 @@ impl<'a> Materializer<'a> {
             Payload::ConversationDeleted(p) => self.conversation_deleted(p),
             Payload::ResultOverturned(p) => self.result_overturned(p),
             Payload::Studied(p) => self.studied(&event.id, event.at, p),
-            Payload::TextRevised(p) => self.text_revised(event, p),
-            Payload::TextMediaSet(p) => self.text_media_set(event, p),
+            Payload::TextRevised(p) => {
+                let content = Param::text(&p.content);
+                self.last_write(event, &p.text_id, "textRevisions", "content", content)
+            }
+            Payload::TextMediaSet(p) => {
+                let media = Param::json(&p.media)?;
+                self.last_write(event, &p.text_id, "textMedia", "media", media)
+            }
             Payload::CharacterPracticed(p) => {
                 cards::on_character_practiced(self.sql, &event.id, event.at, p)
             }
@@ -613,33 +532,23 @@ impl<'a> Materializer<'a> {
             Payload::CardReviewUndone(p) => cards::on_undone(self.sql, p),
             Payload::CardStatusSet(p) => cards::on_status(self.sql, event, p),
             Payload::ReviewSettingsSet(p) => cards::on_settings(self.sql, event, p),
-            // Logged and synced for the relay's object bookkeeping; nothing
-            // reads a textbook.
             Payload::TextbookAdded(_) | Payload::TextbookDeleted(_) => Ok(()),
         }
     }
 
-    /// Appends one row to the log, once. Answers whether it was new.
-    ///
-    /// An id already present is not written again; a remote copy of an event
-    /// this device produced only stamps the `seq` the backend gave it.
-    fn append(
-        &self,
-        id: &str,
-        kind: &str,
-        at: f64,
-        device: &str,
-        payload: &str,
-        seq: Option<f64>,
-    ) -> Result<bool> {
-        let existing = self
-            .sql
-            .query("SELECT seq FROM events WHERE id = ?", &[Param::text(id)])?;
-        if let Some(existing) = existing.first() {
-            if let (Some(seq), None) = (seq, existing.opt_f64("seq")?) {
+    /// Appends one row to the log and answers whether it was new. A known id is
+    /// not written again: an echo of this device's own event only stamps `seq`.
+    pub(crate) fn append(&self, event: &RawEvent, seq: Option<f64>) -> Result<bool> {
+        let id = Param::text(&event.id);
+        let held = self.sql.row(
+            "SELECT seq FROM events WHERE id = ?",
+            std::slice::from_ref(&id),
+        )?;
+        if let Some(held) = held {
+            if let (Some(seq), None) = (seq, held.opt_f64("seq")?) {
                 self.sql.exec(
                     "UPDATE events SET seq = ? WHERE id = ?",
-                    &[Param::number(seq), Param::text(id)],
+                    &[Param::number(seq), id],
                 )?;
             }
             return Ok(false);
@@ -648,51 +557,45 @@ impl<'a> Materializer<'a> {
             "INSERT INTO events (seq, id, type, at, device, payload) VALUES (?, ?, ?, ?, ?, ?)",
             &[
                 Param::opt_number(seq),
-                Param::text(id),
-                Param::text(kind),
-                Param::number(at),
-                Param::text(device),
-                Param::text(payload),
+                id,
+                Param::text(&event.kind),
+                Param::number(event.at),
+                Param::text(&event.device),
+                Param::text(event.payload.to_string()),
             ],
         )?;
         Ok(true)
     }
 
     /// Writes one event to the log and materialises it, once.
-    pub fn ingest(&self, event: &SyncEvent, seq: Option<f64>) -> Result<()> {
+    pub fn ingest(&self, event: &SyncEvent) -> Result<()> {
+        let payload = serde_json::to_value(&event.payload)?;
         let (kind, payload) = if event.profile_id == PROFILE_ID {
-            (event.kind.as_str(), event.payload.to_json())
+            (event.kind.as_str(), payload)
         } else {
-            let wrapped = json!({
+            let scope = json!({
                 "profileId": event.profile_id,
                 "type": event.kind.as_str(),
-                "payload": serde_json::to_value(&event.payload)?,
+                "payload": payload,
             });
-            (SCOPED_EVENT_TYPE, wrapped.to_string())
+            (SCOPED_EVENT_TYPE, scope)
         };
-        let new = self.append(&event.id, kind, event.at, &event.device, &payload, seq)?;
-        if new {
+        let row = RawEvent {
+            id: event.id.clone(),
+            kind: kind.to_owned(),
+            at: event.at,
+            device: event.device.clone(),
+            payload,
+        };
+        if self.append(&row, None)? {
             self.apply_event(event)?;
         }
         Ok(())
     }
 
-    /// Writes one row that arrived from outside, whatever this build makes of it.
-    ///
-    /// The row reaches the log either way — that is what keeps a newer build's
-    /// event from being lost on the older device it passes through. Only the
-    /// merge rule needs a type, so a payload that will not parse is stored as
-    /// it came and applied to nothing.
+    /// Writes one row from outside; one that will not type is only logged.
     pub fn ingest_raw(&self, event: &RawEvent, seq: Option<f64>) -> Result<()> {
-        let new = self.append(
-            &event.id,
-            &event.kind,
-            event.at,
-            &event.device,
-            &event.payload.to_string(),
-            seq,
-        )?;
-        if new {
+        if self.append(event, seq)? {
             if let Some(typed) = typed_event(event) {
                 self.apply_event(&typed)?;
             }
@@ -700,32 +603,12 @@ impl<'a> Materializer<'a> {
         Ok(())
     }
 
-    /// Inserts a row without materialising it — [`Materializer::rebuild`] is what applies it.
-    pub fn insert_only(&self, event: &RawEvent) -> Result<()> {
-        // Import is a log union, so keep the wire payload byte-for-structure.
-        // In particular, a `profileEvent` must retain its scope wrapper.
-        let payload = event.payload.to_string();
-        self.sql.exec(
-            "INSERT OR IGNORE INTO events (seq, id, type, at, device, payload) VALUES (NULL, ?, ?, ?, ?, ?)",
-            &[
-                Param::text(&event.id),
-                Param::text(&event.kind),
-                Param::number(event.at),
-                Param::text(&event.device),
-                Param::text(payload),
-            ],
-        )
-    }
-
-    /// Drops every read table's rows and replays the whole log, in [`LOG_ORDER`].
-    ///
-    /// A stored row whose type or payload this build cannot parse is skipped:
-    /// it stays in the log for a build that can.
+    /// Drops every read table's rows and replays the whole log.
     pub fn rebuild(&self) -> Result<()> {
         for table in DERIVED_TABLES {
             self.sql.exec(&format!("DELETE FROM {table}"), &[])?;
         }
-        // The difficulty model replays once, at the end, rather than answer by answer.
+        // The difficulty model replays once, at the end, not answer by answer.
         learned::mark_dirty(self.sql)?;
         let rows = self.sql.query(
             &format!("SELECT id, type, at, device, payload FROM events ORDER BY {LOG_ORDER}"),
@@ -739,62 +622,39 @@ impl<'a> Materializer<'a> {
         self.settle()
     }
 
-    /// Pays whatever replay of the difficulty model this run of events made
-    /// owed (`learned.rs`). Every caller that materializes calls it before it
-    /// commits.
+    /// Pays the difficulty replay this run of events made owed; called before
+    /// every commit that materialised something.
     pub fn settle(&self) -> Result<()> {
         learned::settle(self.sql)
     }
 }
 
-/// A log row back into the envelope the log stores, payload and all.
-///
-/// Nothing here interprets the payload — [`typed_event`] is what a caller that
-/// needs a merge rule asks next, and push and export never ask at all.
+/// A log row as its envelope, payload uninterpreted.
 pub fn raw_from_row(row: &Row) -> Result<RawEvent> {
     Ok(RawEvent {
         id: row.text("id")?.to_owned(),
         kind: row.text("type")?.to_owned(),
         at: row.f64("at")?,
         device: row.text("device")?.to_owned(),
-        payload: serde_json::from_str(row.text("payload")?)?,
+        payload: row.json("payload")?,
     })
 }
 
-/// Applies the DDL and brings the read tables up to `DERIVED_SCHEMA_VERSION`.
-///
-/// `CREATE TABLE IF NOT EXISTS` leaves an existing table exactly as it was, so
-/// when a derived table changes shape the version in `meta` is what notices:
-/// on a mismatch every read table is dropped, recreated and replayed from the
-/// log, in one transaction. A fresh database takes the same path over an empty
-/// log, which is how the version row first gets written.
-pub fn open_schema(sql: &dyn Sql, day: &dyn LocalDay) -> Result<()> {
+/// Applies the DDL. A `DERIVED_SCHEMA_VERSION` other than the stored one drops,
+/// recreates and replays every read table, since `CREATE TABLE IF NOT EXISTS`
+/// leaves an old shape as it was.
+pub fn open_schema(sql: &dyn Sql) -> Result<()> {
     sql.exec(DDL, &[])?;
     let version = DERIVED_SCHEMA_VERSION.to_string();
-    let stored = sql.query("SELECT value FROM meta WHERE key = 'derivedSchema'", &[])?;
-    if let Some(row) = stored.first() {
-        if row.opt_text("value")? == Some(version.as_str()) {
-            return Ok(());
-        }
+    if meta::read(sql, meta::DERIVED_SCHEMA)?.as_deref() == Some(&version) {
+        return Ok(());
     }
-
-    sql.exec("BEGIN", &[])?;
-    let outcome = (|| {
+    sql.transaction(|| {
         for table in DERIVED_TABLES {
             sql.exec(&format!("DROP TABLE IF EXISTS {table}"), &[])?;
         }
         sql.exec(DDL, &[])?;
-        Materializer::new(sql, day).rebuild()?;
-        sql.exec(
-            "INSERT OR REPLACE INTO meta (key, value) VALUES ('derivedSchema', ?)",
-            &[Param::text(&version)],
-        )
-    })();
-    match outcome {
-        Ok(()) => sql.exec("COMMIT", &[]),
-        Err(error) => {
-            sql.exec("ROLLBACK", &[])?;
-            Err(error)
-        }
-    }
+        Materializer::new(sql).rebuild()?;
+        meta::write(sql, meta::DERIVED_SCHEMA, &version)
+    })
 }

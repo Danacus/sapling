@@ -1,28 +1,6 @@
 /**
- * Golden fixtures: a recorded event log in, the blessed answer of every read
- * method out.
- *
- * Each directory under `fixtures/` is one scenario — `events.json` as the rows
- * would arrive off sync, `objects.json` (when present) the content objects the
- * device holds, stored after the log as a sync fetch would, and
- * `expected.json` what {@link probe} reads back after applying them. The test replays the log through `applyRemote`, the same gate
- * a pulled page passes, and diffs the reads against the file — exactly, but
- * for the FSRS model's floats, which match within a tolerance. `expected.json`
- * is data, not code: the Rust core reproduces it natively in `tests/golden.rs`,
- * and this file runs the same fixtures through the wasm build the browser
- * loads, so the two paths to the same rules are checked against one answer.
- *
- * Four more checks ride on every fixture, because they are what the merge
- * rules promise: applying the log twice reads the same; exporting it and
- * importing the file into a fresh backend reads the same; the exported log
- * *is* the input log, field for field (`parse_event(raw)` equals `raw` for a
- * row this build understands — the schema-strips-unknown-fields trap — and one
- * it does not is carried through untouched); and, where the fixture says its
- * rules are order-free, applying the rows in reverse arrival order reads the
- * same.
- *
- * Rebless after a deliberate change with `pnpm golden:update` — the diff in
- * `expected.json` is then the review.
+ * Each `fixtures/` directory is an event log in and every read out, run here through the wasm
+ * build and natively by `tests/golden.rs`. Rebless with `pnpm golden:update`.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -31,18 +9,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { makeTestBackend, type TestBackend } from './backend.testing';
 import type { ContentObject } from './generated/index';
-import type { Backend } from './protocol';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const UPDATE = process.env.UPDATE_GOLDEN === '1';
 
-/** {@link Backend.recentResults}'s limit, as probed. Fixtures store more than this. */
-const RECENT_LIMIT = 5;
-/** {@link Backend.pendingEvents}'s limit, as probed. */
 const PENDING_LIMIT = 100;
 
 /**
- * `getDailyActivity` buckets by local calendar day, so the reads are only
+ * `activity` buckets by local calendar day, so the reads are only
  * reproducible under one time zone. Pinned for this file and put back afterwards.
  */
 const originalTz = process.env.TZ;
@@ -69,12 +43,10 @@ interface Fixture {
 	meta: {
 		deviceId: string;
 		now: number;
-		/** Whether every rule the log exercises is arrival-order independent. */
 		orderFree: boolean;
 		note?: string;
 	};
 	events: RawEvent[];
-	/** `objects.json`, hash → bytes. */
 	objects: ContentObject[];
 }
 
@@ -126,15 +98,6 @@ function idsIn(events: RawEvent[]) {
 			...of(['itemReviewed', 'reviewAmended', 'itemUpdated', 'itemDeleted'], 'itemId')
 		]),
 		terms: unique(of(['itemAdded'], 'term')),
-		challenges: unique([
-			...events
-				.filter((e) => e.type === 'challengeAdded')
-				.map((e) => field((e.payload as { challenge?: unknown }).challenge, 'id')),
-			...of(
-				['challengeServed', 'challengeReported', 'resultLogged', 'resultOverturned'],
-				'challengeId'
-			)
-		]),
 		texts: unique([
 			...of(['textAdded'], 'id'),
 			...of(['textDeleted', 'textRevised', 'textMediaSet', 'wordLookedUp', 'studied'], 'textId')
@@ -146,7 +109,6 @@ function idsIn(events: RawEvent[]) {
 	};
 }
 
-/** JSON round-trip: what the file can hold. `undefined` results become `null`. */
 function canonical<T>(value: T): T {
 	return JSON.parse(JSON.stringify(value === undefined ? null : value)) as T;
 }
@@ -156,32 +118,36 @@ async function byKey<T>(ids: string[], read: (id: string) => Promise<T>) {
 	return Object.fromEntries(entries);
 }
 
-/**
- * Every read on the {@link Backend}, in a fixed shape.
- *
- * Reads the protocol leaves unordered — `getAllItems`, `getPool`,
- * `getChallengesByIds`, `getKnownTerms` — are sorted here, so two arrival
- * orders that differ only in row order compare equal. Ordered reads are
- * recorded as returned; the fixtures avoid ties in their sort keys.
- */
-async function probe(backend: Backend, events: RawEvent[]): Promise<Record<string, unknown>> {
+/** Every row of a table no method reads out whole; `content` and `fsrsCard` are JSON. */
+async function table(backend: TestBackend, from: string): Promise<Record<string, unknown>[]> {
+	const rows = await backend.query<Record<string, unknown>>(`SELECT * FROM ${from}`);
+	const JSON_COLUMNS = new Set(['content', 'fsrsCard']);
+	const cell = (name: string, value: unknown) =>
+		typeof value === 'string' && JSON_COLUMNS.has(name) ? JSON.parse(value) : value;
+	return rows.map((row) =>
+		Object.fromEntries(Object.entries(row).map(([name, value]) => [name, cell(name, value)]))
+	);
+}
+
+/** Every read, in a fixed shape; what the protocol leaves unordered is sorted. */
+async function probe(backend: TestBackend, events: RawEvent[]): Promise<Record<string, unknown>> {
 	const ids = idsIn(events);
 	return canonical({
 		getProfile: await backend.getProfile(),
 		getAllItems: byId(await backend.getAllItems()),
 		getItem: await byKey(ids.items, (id) => backend.getItem(id)),
-		getPool: byId(await backend.getPool()),
-		poolSize: await backend.poolSize(),
-		getChallengesByIds: byId(await backend.getChallengesByIds(ids.challenges)),
-		recentResults: await backend.recentResults(RECENT_LIMIT),
-		getRatings: await backend.getRatings(),
-		getDailyActivity: await backend.getDailyActivity(),
-		deckHistory: await backend.deckHistory(),
+		tables: {
+			challenges: await table(backend, 'challenges ORDER BY id'),
+			results: await table(backend, 'results ORDER BY id'),
+			ratings: await table(backend, 'difficultyParts ORDER BY key'),
+			writeCards: await table(backend, "cards WHERE template = 'write' ORDER BY id")
+		},
+		home: await backend.home(true),
+		activity: await backend.activity(),
 		studySessions: await backend.studySessions(0),
 		getTexts: await backend.getTexts(),
 		getText: await byKey(ids.texts, (id) => backend.getText(id)),
 		missingObjects: await backend.missingObjects(),
-		getCharacters: await backend.getCharacters(),
 		writingSession: await backend.writingSession(),
 		getReviewSettings: await backend.getReviewSettings(),
 		reviewQueue: await backend.reviewQueue(),
@@ -202,20 +168,12 @@ function dataOnly(reads: Record<string, unknown>): Record<string, unknown> {
 	return data;
 }
 
-/**
- * The keys whose numbers come out of the FSRS model, and how far apart they
- * may be. Every number under `getRatings` is learned from the stabilities it
- * computed, so it compares loosely too.
- */
+/** The keys the FSRS model computes, compared within a tolerance. */
 const MODEL_FLOATS = new Set(['stability', 'difficulty', 'retrievability', 'strength']);
-const LEARNED_PARTS = 'getRatings';
+const LEARNED_PARTS = 'ratings';
 const MODEL_TOLERANCE = 1e-4;
 
-/**
- * `actual` with every model float that is within {@link MODEL_TOLERANCE} of
- * `expected`'s replaced by `expected`'s, so a `toEqual` after it compares
- * those loosely and everything else exactly.
- */
+/** `actual` with every model float close enough to `expected`'s replaced by it. */
 function nearModel(actual: unknown, expected: unknown, key = '', learned = false): unknown {
 	if (typeof actual === 'number' && typeof expected === 'number') {
 		const close =
@@ -247,7 +205,7 @@ async function fresh(fixture: Fixture): Promise<TestBackend> {
  * The fixture's objects, stored the way a sync fetch stores them — after the
  * log, so a text that names one becomes readable with no rebuild.
  */
-async function holdObjects(backend: Backend, fixture: Fixture): Promise<void> {
+async function holdObjects(backend: TestBackend, fixture: Fixture): Promise<void> {
 	const accepted = await backend.putObjects(fixture.objects);
 	expect(accepted, `${fixture.name}: an object in objects.json does not verify`).toBe(
 		fixture.objects.length
@@ -277,9 +235,6 @@ describe('golden fixtures', () => {
 
 	for (const fixture of fixtures) {
 		describe(fixture.name, () => {
-			// Every row reaches the log, including one this build cannot type —
-			// `applyRemote` turns away only something that is not an envelope at
-			// all, or carries no `seq`, and either is a fixture bug.
 			it('logs every row — a row the gate rejects is a fixture bug, not a case', async () => {
 				const { count } = await applied(fixture);
 				expect(count).toBe(fixture.events.length);

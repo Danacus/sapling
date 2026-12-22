@@ -3905,12 +3905,14 @@ dependencies = [
  "futures-util",
  "pollster",
  "sapling-challenges",
+ "sapling-db",
  "sapling-domain",
+ "sapling-protocol",
+ "sapling-store",
  "schemars 1.2.2",
  "serde",
  "serde_json",
  "ts-rs",
- "unicode-normalization",
 ]
 
 [[package]]

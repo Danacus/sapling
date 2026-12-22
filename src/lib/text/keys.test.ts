@@ -1,22 +1,12 @@
-/**
- * The lookup keys, and the one rule that decides whether two cards may coexist.
- *
- * Pure string functions, so the tests are the contract written out: what folds
- * together (case, spacing, Unicode form) and — the part that matters for
- * homographs — what deliberately does not (tone marks).
- */
-
 import { describe, expect, it } from 'vitest';
 
-import { cardKey, readingKey, sameCard, termKey } from './keys';
+import { cardKey, readingKey, termKey } from './keys';
 
 describe('termKey', () => {
 	it('trims, lower-cases and normalizes to NFC', () => {
 		expect(termKey('  Café  ')).toBe('café');
 		expect(termKey('CAFÉ')).toBe('café');
-		// Combining accent vs precomposed: the same word, and the learner cannot
-		// tell which they typed. The two are indistinguishable in a source file, so
-		// note that the left-hand side here is the decomposed spelling.
+		// The left-hand spelling is the decomposed one.
 		expect(termKey('café')).toBe('café');
 		expect(termKey('café')).toBe(termKey('café'));
 	});
@@ -66,29 +56,5 @@ describe('cardKey', () => {
 
 	it('does not collide a reading-less card with a read one', () => {
 		expect(cardKey('长')).not.toBe(cardKey('长', 'cháng'));
-	});
-});
-
-describe('sameCard', () => {
-	const chang = { term: '长', romanization: 'cháng' };
-	const zhang = { term: '长', romanization: 'zhǎng' };
-	const bare = { term: '长' };
-
-	it('separates two readings of one spelling', () => {
-		expect(sameCard(chang, zhang)).toBe(false);
-	});
-
-	it('matches a reading against itself however it was spaced or cased', () => {
-		expect(sameCard(chang, { term: ' 长 ', romanization: 'CHÁNG' })).toBe(true);
-	});
-
-	it('collides a reading-less card with every spelling of itself, both ways', () => {
-		expect(sameCard(bare, chang)).toBe(true);
-		expect(sameCard(chang, bare)).toBe(true);
-		expect(sameCard(bare, bare)).toBe(true);
-	});
-
-	it('says nothing about two different spellings', () => {
-		expect(sameCard(chang, { term: '常', romanization: 'cháng' })).toBe(false);
 	});
 });

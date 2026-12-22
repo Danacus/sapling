@@ -1,7 +1,6 @@
-//! Reads one page natively and prints the timings and lines, by hand:
+//! Reads one page and prints the timings and lines:
 //! `cargo run --release -p sapling-ocr --example page -- page.ppm zh-server`.
-//! The page is a binary PPM (`pdftoppm -r 150 -f 32 -l 32 book.pdf page`);
-//! models install into `$SAPLING_APP_DATA/ocr`, else `./ocr-models/ocr`.
+//! Models install into `$SAPLING_APP_DATA/ocr`, else `./ocr-models/ocr`.
 
 use std::path::PathBuf;
 

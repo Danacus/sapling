@@ -1,7 +1,5 @@
-//! What the difficulty model reads off an answer and a challenge, shared by
-//! the ratings (`ratings.rs`), replay and the calibration command: the
-//! numbers in `data/model.json`, a challenge's length, the key a challenge
-//! type's rating is stored under, and one answer as the model sees it.
+//! What the difficulty model reads off an answer and a challenge, and the
+//! numbers in `data/model.json`.
 
 use std::sync::OnceLock;
 
@@ -71,11 +69,9 @@ pub fn logit(p: f64) -> f64 {
 
 /* ---- Length -------------------------------------------------------------- */
 
-/// A text's length in words, the same on every host: a spaced word counts
-/// one, a character of a script without spaces counts half (a Chinese or
-/// Japanese word runs about two). Not the host's segmenter, because the
-/// numbers learned from a length are derived data that every device — and
-/// the Worker, which has no segmenter — must reproduce exactly.
+/// A text's length in words: a spaced word counts one, a character of a script
+/// without spaces half. Never the host's segmenter: every device must derive
+/// the same numbers, and the Worker has none.
 pub fn words_in(text: &str) -> f64 {
     let mut words = 0.0;
     let mut in_word = false;
@@ -97,9 +93,8 @@ pub fn words_in(text: &str) -> f64 {
     words
 }
 
-/// How long a challenge reads, on the one scale every kind's length slope is per:
-/// the length it was asked to be written at, or for a row from before that
-/// was recorded, its measured shape.
+/// The length a challenge was asked to be written at, or its measured shape
+/// where that was not recorded.
 pub fn length_of(challenge: &Challenge) -> f64 {
     if let Some(length) = challenge.asked_length().filter(|l| l.is_finite()) {
         return length;

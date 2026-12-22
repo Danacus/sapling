@@ -1,20 +1,8 @@
-//! The golden fixtures, run against the Rust core.
+//! The golden fixtures (`src/lib/db/fixtures/README.md`), run natively as
+//! `golden.test.ts` runs them through wasm.
 //!
-//! `src/lib/db/fixtures/<name>/events.json` in (and `objects.json`, the
-//! content objects the device holds, when the fixture has one), `expected.json`
-//! out — the same
-//! files `golden.test.ts` runs, probed the same way (see the README beside
-//! them), and the same four extra checks: idempotence, an export imported into
-//! a fresh core, the exported log equalling the input log, and reverse arrival
-//! order where the fixture says its rules are order-free. Every read is
-//! canonicalised before comparing: a whole-valued number becomes an integer,
-//! because `expected.json` is written by JavaScript (where `1` and `1.0` are
-//! one number) and serde_json keeps the two apart. The fixtures compare values;
-//! how the core prints a number is not part of the contract.
-//!
-//! The model's own floats (`MODEL_FLOATS`) compare within a tolerance, since
-//! they differ slightly between this native build and the wasm build that
-//! blessed `expected.json`; everything else matches exactly.
+//! Whole-valued numbers compare as integers, as `expected.json` was written by
+//! JavaScript, and the model's floats with a tolerance.
 
 use std::cell::Cell;
 use std::collections::BTreeSet;
@@ -25,12 +13,11 @@ use std::rc::Rc;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
-use sapling_db::Core;
+use sapling_db::{Core, SqlValue};
 use sapling_domain::objects::ContentObject;
 use sapling_domain::Utc;
 use sapling_store::rusqlite_sql::RusqliteSql;
 
-const RECENT_LIMIT: i64 = 5;
 const PENDING_LIMIT: i64 = 100;
 
 #[derive(Deserialize)]
@@ -150,7 +137,6 @@ fn unique<'a>(values: impl Iterator<Item = Option<&'a str>>) -> Vec<String> {
 struct Ids {
     items: Vec<String>,
     terms: Vec<String>,
-    challenges: Vec<String>,
     texts: Vec<String>,
     conversations: Vec<String>,
 }
@@ -173,21 +159,6 @@ fn ids_in(events: &[Value]) -> Ids {
             "itemId",
         ))),
         terms: unique(of(&["itemAdded"], "term")),
-        challenges: unique(
-            events
-                .iter()
-                .filter(|e| e["type"] == "challengeAdded")
-                .map(|e| field(&e["payload"]["challenge"], "id"))
-                .chain(of(
-                    &[
-                        "challengeServed",
-                        "challengeReported",
-                        "resultLogged",
-                        "resultOverturned",
-                    ],
-                    "challengeId",
-                )),
-        ),
         texts: unique(of(&["textAdded"], "id").chain(of(
             &[
                 "textDeleted",
@@ -217,6 +188,28 @@ fn by_id(mut rows: Vec<Value>) -> Value {
             .cmp(b["id"].as_str().unwrap_or(""))
     });
     Value::Array(rows)
+}
+
+/// Every row of a table no method reads out whole; `content` and `fsrsCard` are JSON.
+fn table(core: &Core, from: &str) -> Value {
+    let rows = core
+        .query(&format!("SELECT * FROM {from}"), &[])
+        .expect("a table");
+    let cell = |name: &str, value: &SqlValue| match value {
+        SqlValue::Null => Value::Null,
+        SqlValue::Integer(i) => json!(i),
+        SqlValue::Real(f) => json!(f),
+        SqlValue::Text(s) if matches!(name, "content" | "fsrsCard") => {
+            serde_json::from_str(s).expect("JSON")
+        }
+        SqlValue::Text(s) => json!(s),
+    };
+    rows.iter()
+        .map(|row| {
+            let columns = row.columns().map(|(k, v)| (k.to_owned(), cell(k, v)));
+            Value::Object(columns.collect())
+        })
+        .collect()
 }
 
 fn by_key<T: serde::Serialize>(ids: &[String], read: impl Fn(&str) -> Option<T>) -> Value {
@@ -260,18 +253,17 @@ fn probe(core: &Core, events: &[Value]) -> Value {
     let mut reads = json!({
         "getAllItems": all,
         "getItem": by_key(&ids.items, |id| core.get_item(id).expect("get_item")),
-        "getPool": by_id(core.get_pool().expect("get_pool")),
-        "poolSize": core.pool_size().expect("pool_size"),
-        "getChallengesByIds": by_id(core.get_challenges_by_ids(&ids.challenges).expect("get_challenges_by_ids")),
-        "recentResults": core.recent_results(RECENT_LIMIT).expect("recent_results"),
-        "getRatings": core.get_ratings().expect("get_ratings"),
-        "getDailyActivity": core.get_daily_activity().expect("get_daily_activity"),
-        "deckHistory": core.deck_history().expect("deck_history"),
+        "tables": {
+            "challenges": table(core, "challenges ORDER BY id"),
+            "results": table(core, "results ORDER BY id"),
+            "ratings": table(core, "difficultyParts ORDER BY key"),
+            "writeCards": table(core, "cards WHERE template = 'write' ORDER BY id"),
+        },
+        "activity": core.activity().expect("activity"),
         "studySessions": core.study_sessions(0.0).expect("study_sessions"),
         "getTexts": core.get_texts().expect("get_texts"),
         "getText": by_key(&ids.texts, |id| core.get_text(id).expect("get_text")),
         "missingObjects": core.missing_objects().expect("missing_objects"),
-        "getCharacters": core.get_characters().expect("get_characters"),
         "writingSession": core.writing_session(None).expect("writing_session"),
         "getReviewSettings": core.get_review_settings().expect("get_review_settings"),
         "reviewQueue": core.review_queue().expect("review_queue"),
@@ -289,6 +281,8 @@ fn probe(core: &Core, events: &[Value]) -> Value {
     if let Some(profile) = core.get_profile().expect("get_profile") {
         let object = reads.as_object_mut().expect("probe is an object");
         object.shift_insert(0, "getProfile".to_owned(), to_value(profile));
+        let home = core.home(true).expect("home").expect("a profile is there");
+        object.insert("home".to_owned(), to_value(home));
     }
     canonical(reads)
 }
@@ -304,14 +298,13 @@ fn data_only(mut reads: Value) -> Value {
 /// How far apart the model's floats may be, relative to their magnitude.
 const MODEL_TOLERANCE: f64 = 1e-4;
 
-/// The numbers that come out of the `f32` model: a card's stability and
-/// difficulty, and the retrievability and strength a read derives from them.
-/// `due` is not one — a whole minute, and it still has to match exactly.
+/// The numbers that come out of the `f32` model. `due` is not one and must
+/// match exactly.
 const MODEL_FLOATS: [&str; 4] = [".stability", ".difficulty", ".retrievability", ".strength"];
 
 /// The difficulty model's ratings, learned from the stabilities the `f32`
 /// model computed.
-const LEARNED_RATINGS: &str = "$.getRatings[";
+const LEARNED_RATINGS: &str = "$.tables.ratings[";
 
 /// Whether `path` names a model float, and these two are close enough.
 fn model_floats_agree(path: &str, a: &Value, b: &Value) -> bool {
@@ -428,9 +421,6 @@ fn reads_the_same_from_a_fresh_core_that_imported_the_export() {
         restored
             .import_data(&core.export_data().expect("export"))
             .expect("import");
-        // A v4 export carries the objects its events reference, so the
-        // restored core reads every text the original does with nothing
-        // re-stored by hand.
         assert_same(
             &data_only(probe(&restored, &fixture.events)),
             &data_only(probe(&core, &fixture.events)),

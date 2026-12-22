@@ -6,15 +6,13 @@ description = "A YouTube video's caption tracks through InnerTube over an inject
 publish = false
 
 [features]
-# The transport a native host lends: ureq, blocking, with its own roots. The
-# wasm build lends the window's relay instead and leaves this off.
+# A blocking ureq transport for a native host.
 native = ["dep:ureq", "dep:pollster"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-# The TypeScript side of the wire is generated from these types (`pnpm core:types`,
-# see `sapling-protocol`'s `typescript` tests). The derive is inert outside that.
+# Inert outside `pnpm core:types`.
 ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
 ureq = { version = "3", default-features = false, features = ["rustls"], optional = true }
 pollster = { version = "0.4", optional = true }

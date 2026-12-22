@@ -1,22 +1,8 @@
-/**
- * Float32 PCM → RIFF/WAVE, because `HTMLAudioElement` cannot play raw samples.
- *
- * sherpa-onnx hands back mono `Float32Array` samples in [-1, 1] plus a sample
- * rate (24 kHz for Kokoro); this wraps them in the smallest container every
- * browser understands. 16-bit signed is deliberate — it halves the blob we
- * keep in the audio LRU and is indistinguishable at speech bandwidth.
- *
- * Pure and DOM-free so it can be unit-tested in node.
- */
-
-/** Bytes of RIFF + fmt + data headers before the samples start. */
 export const WAV_HEADER_BYTES = 44;
 
 /**
- * Encodes mono samples as a 16-bit PCM WAV file.
- *
- * Values outside [-1, 1] are clamped rather than wrapped: a clipped peak is
- * ugly, an integer overflow is a burst of noise.
+ * Mono samples as a 16-bit WAV, which `HTMLAudioElement` can play. Peaks are clamped: an
+ * overflow is a burst of noise.
  */
 export function encodeWav(samples: Float32Array, sampleRate: number): ArrayBuffer {
 	const rate = Math.max(1, Math.round(sampleRate));

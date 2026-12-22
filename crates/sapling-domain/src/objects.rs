@@ -1,23 +1,9 @@
 //! Content objects: immutable byte strings named by their hash, which events
-//! reference instead of carrying (`docs/content-objects.md` §2, §4).
+//! reference instead of carrying (`docs/sync.md`).
 //!
-//! The log is the record of what the learner *did*; a text's body is content,
-//! and riding inside `textAdded` for ever meant a deleted text's body could
-//! never leave any device. So a new text's body is an object — a UTF-8 JSON
-//! document — named `sha256:<64 lowercase hex>` over its **exact bytes**, and
-//! the event holds the name. Every ingress verifies the name against the bytes
-//! (the Worker on `PUT`, the client on fetch, the core on store); a mismatch is
-//! refused, never kept.
-//!
-//! The bytes are the Rust struct serialised by `serde_json` — field order, no
-//! whitespace — so the same body written on two devices is one object. That
-//! canonical form buys dedup only: integrity is the hash over whatever bytes
-//! arrived, so a future encoding change costs dedup, never correctness.
-//!
-//! Which objects an event makes some entity use, and which entity it ends, is
-//! [`object_refs`] — the one function that derives the envelope fields the
-//! relay records for a later GC. Nothing stores them locally and nothing writes
-//! them by hand: the sync client computes them at push time.
+//! A name is `sha256:<64 lowercase hex>` over the exact bytes, and every
+//! ingress verifies it. The bytes are the struct as `serde_json` writes it, so
+//! a changed serialisation costs dedup, never correctness.
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -67,9 +53,8 @@ impl ContentObject {
     }
 }
 
-/// A text's body as an object — the only kind in this slice. The field that
-/// references an object fixes its schema: `textAdded.content` and
-/// `textRevised.content` name one of these.
+/// A text's body as an object: what `textAdded.content` and
+/// `textRevised.content` name.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TextContent {
     pub segments: Vec<Segment>,
@@ -97,10 +82,8 @@ pub fn text_owner(profile_id: &str, text_id: &str) -> String {
     format!("text:{profile_id}:{text_id}")
 }
 
-/// What one event declares about content, on the envelope beside `payload`:
-/// the `owner` it makes use `objects` (one edge each), and the owner it ends
-/// for good (`retire`, tombstones only). Serialised as the relay reads it —
-/// each field only when it says something.
+/// What one event declares about content, for the relay: the `owner` it makes
+/// use `objects`, and the owner it ends for good (`retire`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct ObjectRefs {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -117,20 +100,8 @@ impl ObjectRefs {
     }
 }
 
-/// The envelope fields one log row declares (`docs/content-objects.md` §4),
-/// unwrapping `profileEvent`:
-///
-/// | event                     | owner    | objects     | retire   |
-/// |---------------------------|----------|-------------|----------|
-/// | `textAdded` with `content`| the text | `[content]` | —        |
-/// | `textRevised`             | the text | `[content]` | —        |
-/// | `textDeleted`             | —        | —           | the text |
-/// | `textbookAdded`           | the book | `[content]` | —        |
-/// | `textbookDeleted`         | —        | —           | the book |
-/// | anything else, inline too | —        | —           | —        |
-///
-/// A row this build cannot type declares nothing: an older build's gap is a
-/// leak (an object nobody collects), never a lost body.
+/// The envelope fields one log row declares, unwrapping `profileEvent`. A row
+/// that is untyped, or carries its body inline, declares nothing.
 pub fn object_refs(raw: &RawEvent) -> ObjectRefs {
     let Some(event) = typed_event(raw) else {
         return ObjectRefs::default();

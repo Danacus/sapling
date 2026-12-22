@@ -1,13 +1,16 @@
-//! Sapling's model calls. Rust owns the prompts (data files under `prompts/`
-//! and `lessons/`), the reply schemas, parsing and mock mode (fixtures sent
-//! through the same parsers); the HTTP POST is a [`Transport`] the host injects.
+//! Sapling's use cases around a model call: each reads what it needs from the
+//! core, asks the model, stores the result and answers what a screen draws.
+//! The host lends the HTTP POST ([`Transport`]) and the core ([`Store`]).
 
 #![forbid(unsafe_code)]
 
-use serde::{Deserialize, Serialize};
-use ts_rs::TS;
+use serde_json::json;
 
+pub use sapling_challenges::brief::Learner;
+pub use sapling_challenges::generation as wire;
+pub use sapling_domain::types::LearnerProfile;
 use sapling_domain::types::Level;
+pub use sapling_domain::{Store, StoreError, StoreResult};
 
 pub mod chat;
 pub mod client;
@@ -18,9 +21,11 @@ pub mod json;
 pub mod kinds;
 pub mod lesson;
 pub mod reading;
+#[cfg(test)]
+mod testing;
 pub mod text;
 pub mod tools;
-pub use sapling_challenges::generation as wire;
+pub mod top_up;
 pub mod word_batch;
 
 pub use client::{
@@ -28,24 +33,57 @@ pub use client::{
     Message, ProgressStep, ProgressStepId, Result, TokenUsage, Tool, ToolCall, Transport,
 };
 
+/// Why a use case failed: the model's side, or the core's.
+#[derive(Debug)]
+pub enum Failure {
+    Model(LlmError),
+    Store(StoreError),
+}
+
+impl Failure {
+    pub fn message(&self) -> &str {
+        match self {
+            Failure::Model(error) => &error.message,
+            Failure::Store(error) => &error.0,
+        }
+    }
+}
+
+impl From<LlmError> for Failure {
+    fn from(error: LlmError) -> Self {
+        Failure::Model(error)
+    }
+}
+
+impl From<StoreError> for Failure {
+    fn from(error: StoreError) -> Self {
+        Failure::Store(error)
+    }
+}
+
+/// A malformed call, which is neither's fault and is told as plain text.
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Failure::Store(StoreError(message))
+    }
+}
+
+pub type Outcome<T> = std::result::Result<T, Failure>;
+
+/// A row a use case cannot do without.
+pub(crate) fn needed<T>(row: Option<T>, missing: &str) -> StoreResult<T> {
+    row.ok_or_else(|| StoreError(missing.to_owned()))
+}
+
+pub(crate) const NO_PROFILE: &str = "Choose a language to learn first.";
+
+/// Who this call is written for.
+pub(crate) async fn learner<S: Store>(store: &S) -> StoreResult<Learner> {
+    needed(store.ask("learner", json!([])).await?, NO_PROFILE)
+}
+
 /// The most of the learner's self-description any prompt carries.
 pub const MAX_ABOUT_CHARS: usize = 500;
-
-/// What every prompt knows about the learner. A full `Profile` reads as one.
-///
-/// No level and no interests: a stored profile still carries both for old
-/// builds, but neither reaches a prompt. The level a prompt is pitched at is
-/// [`level_for`] the learner's library, and `about` personalises better than a
-/// list of topics ever did.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct LearnerProfile {
-    pub native_language: String,
-    pub target_language: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub about: Option<String>,
-}
 
 /// Below this many words in the library, a learner is a beginner.
 pub const ELEMENTARY_WORDS: usize = 150;
@@ -54,12 +92,8 @@ pub const INTERMEDIATE_WORDS: usize = 600;
 /// Below this many, intermediate; from here on, advanced.
 pub const ADVANCED_WORDS: usize = 2000;
 
-/// The level a prompt is pitched at, read off how many words the learner's
-/// library holds rather than asked for: a self-assessed level was a guess made
-/// once on day one, while the library grows with the learner and every device
-/// derives the same answer from it. Sentence length, register and reply length
-/// follow it; the length a challenge is written at never does (that is the
-/// difficulty model's, from answers).
+/// The level a prompt is pitched at, read off the library rather than asked
+/// for. A challenge's length never follows it: that is the difficulty model's.
 pub fn level_for(word_count: usize) -> Level {
     match word_count {
         n if n < ELEMENTARY_WORDS => Level::Beginner,
@@ -76,6 +110,11 @@ pub(crate) fn truncated(text: &str, max: usize) -> String {
 
 pub(crate) fn non_blank(text: Option<&str>) -> Option<&str> {
     text.map(str::trim).filter(|text| !text.is_empty())
+}
+
+/// [`non_blank`], owned.
+pub(crate) fn trimmed(text: Option<&str>) -> Option<String> {
+    non_blank(text).map(str::to_owned)
 }
 
 /// Whether the mock writes its Mandarin fixtures rather than its Spanish ones.

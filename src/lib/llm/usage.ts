@@ -1,74 +1,28 @@
-/**
- * Cumulative token-usage counters.
- *
- * The whole point of the batching design is that tokens are scarce, so every
- * real network call is metered. Counters live in `localStorage` (they are a
- * device-level curiosity, not synced data) and every accessor is guarded so the
- * module can be imported from node — tests and SSR included — without throwing.
- *
- * This is the single stateful corner of `$lib/llm`; everything else is pure.
- */
-
 import type { TokenUsage } from '$lib/db/generated/index';
+import { readKey, writeKey } from '$lib/storage';
 
 const PROMPT_KEY = 'll.usage.promptTokens';
 const COMPLETION_KEY = 'll.usage.completionTokens';
 const REQUESTS_KEY = 'll.usage.requests';
 
-/** Lifetime totals across every real (non-mock) completion. */
-export interface UsageTotals {
-	promptTokens: number;
-	completionTokens: number;
-	requests: number;
+function read(key: string): number {
+	return Number.parseInt(readKey(key) ?? '', 10) || 0;
 }
 
-function hasStorage(): boolean {
-	return typeof localStorage !== 'undefined';
+function add(key: string, amount: number): void {
+	writeKey(key, String(read(key) + amount));
 }
 
-function readNumber(key: string): number {
-	if (!hasStorage()) return 0;
-	try {
-		const raw = localStorage.getItem(key);
-		if (!raw) return 0;
-		const n = Number.parseInt(raw, 10);
-		return Number.isFinite(n) && n > 0 ? n : 0;
-	} catch {
-		// Private-mode / disabled-storage browsers throw on access.
-		return 0;
-	}
+export function recordUsage({ promptTokens, completionTokens, requests }: TokenUsage): void {
+	add(PROMPT_KEY, promptTokens ?? 0);
+	add(COMPLETION_KEY, completionTokens ?? 0);
+	add(REQUESTS_KEY, requests || 1);
 }
 
-function writeNumber(key: string, value: number): void {
-	if (!hasStorage()) return;
-	try {
-		localStorage.setItem(key, String(value));
-	} catch {
-		/* ignore: storage unavailable or full */
-	}
-}
-
-function sanitize(n: unknown): number {
-	return typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
-}
-
-/**
- * Adds one call's usage to the running totals and bumps the request counter —
- * by `requests` when the Rust core counted several, else by one. Called from
- * the real client path; mock mode never records.
- */
-export function recordUsage(usage: TokenUsage): void {
-	if (!hasStorage()) return;
-	writeNumber(PROMPT_KEY, readNumber(PROMPT_KEY) + sanitize(usage?.promptTokens));
-	writeNumber(COMPLETION_KEY, readNumber(COMPLETION_KEY) + sanitize(usage?.completionTokens));
-	writeNumber(REQUESTS_KEY, readNumber(REQUESTS_KEY) + (sanitize(usage?.requests) || 1));
-}
-
-/** Lifetime totals. All zeroes when storage is unavailable or never written. */
-export function getUsageTotals(): UsageTotals {
+export function getUsageTotals() {
 	return {
-		promptTokens: readNumber(PROMPT_KEY),
-		completionTokens: readNumber(COMPLETION_KEY),
-		requests: readNumber(REQUESTS_KEY)
+		promptTokens: read(PROMPT_KEY),
+		completionTokens: read(COMPLETION_KEY),
+		requests: read(REQUESTS_KEY)
 	};
 }

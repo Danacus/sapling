@@ -1,9 +1,8 @@
 //! Scores the difficulty model on a log, or runs it against the simulated
-//! learner: `calibrate path/to/export.json` replays the file the profile
-//! page's export writes (`--profile ID` picks a language profile, the busiest
-//! by default; `--search` also tries a grid of `data/model.json`'s free
-//! numbers on it), and `calibrate --simulated [--scenario S] [--seeds N]`
-//! practises the simulated learner with the app's own planners.
+//! learner:
+//!
+//! `calibrate export.json [--profile ID] [--search]`
+//! `calibrate --simulated [--scenario S] [--seeds N]`
 
 use std::process::ExitCode;
 

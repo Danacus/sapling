@@ -1,16 +1,3 @@
-/**
- * The reload guard, which exists to reload exactly once.
- *
- * It lives in a module rather than in `+layout.svelte` for this test: the suite
- * is node-environment with no DOM, and what is worth pinning here is an
- * ordering — which navigations re-arm the reload and which do not. Both bugs
- * this was written for are cases of clearing the flag too early: the layout
- * used to clear it as its script ran, and clearing it on the `enter` the reload
- * itself lands on is the same mistake one tick later. Either way a settings
- * chunk that fails on every load reloads forever, which is what an Android
- * build did.
- */
-
 import { describe, expect, it } from 'vitest';
 
 import { preloadReloadGuard, type GuardStorage } from './preload-reload';

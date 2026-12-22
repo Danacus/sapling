@@ -1,11 +1,8 @@
-//! Spaced repetition. The `fsrs` crate supplies the FSRS-6 memory model; this
-//! crate owns the card around it — the New/Learning/Review/Relearning states,
-//! the learning and relearning steps, the hard < good < easy ordering and
-//! lapses — and the numbers a screen reads off a card. It knows
-//! nothing of events or SQL, and reads no clock: every function takes `now`.
+//! Spaced repetition: the card states, steps and grade ordering around the
+//! `fsrs` crate's FSRS-6 memory model. Every function takes `now`.
 //!
 //! The model computes in `f32`, whose `exp`/`powf` differ slightly between the
-//! native and wasm builds, so compare its outputs with a tolerance.
+//! native and wasm builds: compare its outputs with a tolerance.
 
 use std::sync::OnceLock;
 
@@ -43,12 +40,7 @@ pub const REVIEW: i64 = 2;
 pub const RELEARNING: i64 = 3;
 
 /// A card, with its dates as epoch milliseconds. `stability` and `difficulty`
-/// are the model's own `f32`s, which also keeps their JSON short.
-///
-/// The frontend treats it as opaque (`KnowledgeItem.fsrsCard` is `unknown`):
-/// only the words ledger names its fields, to put them in columns. `state` is
-/// one of `NEW`, `LEARNING`, `REVIEW`, `RELEARNING`, and `last_review` is
-/// `null` until the first review.
+/// stay the model's `f32`s, which keeps their JSON short.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct FsrsCardState {
     pub due: f64,
@@ -93,9 +85,8 @@ fn model() -> &'static FSRS {
     MODEL.get_or_init(FSRS::default)
 }
 
-/// The memory states and intervals for all four grades after `elapsed_days`.
-/// A card whose memory is still zero is one the model has never seen, and
-/// `None` asks the model for initial states rather than a step.
+/// The memory states and intervals for all four grades. A zero memory is a card
+/// the model has never seen: `None` asks it for initial states.
 fn next_states(
     card: &FsrsCardState,
     elapsed_days: i64,
@@ -270,9 +261,8 @@ impl Scheduler {
         }
     }
 
-    /// A card that has graduated. All four intervals are computed because the
-    /// ordering rule — hard < good < easy, whatever the model said — is a
-    /// comparison between them, not a property of any one.
+    /// A graduated card. All four intervals are needed, because hard < good <
+    /// easy is a comparison between them.
     fn review_state(&self, states: &NextStates, grade: Grade) -> FsrsCardState {
         let mut again = self.next_ds(states, Grade::Again);
         let mut hard = self.next_ds(states, Grade::Hard);
@@ -346,9 +336,8 @@ pub fn preview(state: &FsrsCardState, now: f64, retention: f64) -> Result<[f64; 
 /// range, and the line the Activity page's deck history counts cards past.
 pub const MATURE_STABILITY_DAYS: f64 = 30.0;
 
-/// Whole elapsed 24-hour periods, floored, never negative. Not the calendar-day
-/// difference [`date_diff_in_days`] takes — this is the axis the forgetting
-/// curve is drawn on.
+/// Whole elapsed 24-hour periods, not the calendar-day difference
+/// [`date_diff_in_days`] takes: the forgetting curve's axis.
 fn elapsed_since(last_review: f64, now: f64) -> f64 {
     (((now - last_review) / DAY).floor()).max(0.0)
 }
@@ -370,20 +359,10 @@ pub fn current_retrievability(card: &FsrsCardState, now: f64) -> f64 {
     fsrs::current_retrievability(state, elapsed, FSRS6_DEFAULT_DECAY) as f64
 }
 
-/// How well a word is known, 0..1 — the number behind the strength bars.
-///
-/// [`current_retrievability`] alone is the wrong axis, tempting as it looks: the
-/// scheduler's whole job is to keep it pinned in 0.9–1.0, so a learner who is on
-/// schedule sees every bar full and the display tells them nothing. Stability —
-/// the days it takes recall to decay to 90% — is the quantity that actually
-/// spans their range: a word met this morning sits under a day, a word they own
-/// sits at weeks. [`MATURE_STABILITY_DAYS`] is taken as the top of that range,
-/// and the log scale spends the bar's width where the movement is (the first
-/// fortnight) instead of squashing it against zero.
-///
-/// Multiplying by retrievability is what keeps the bar honest about *now*: a
-/// mature word left unreviewed for a month visibly sags below the same word
-/// reviewed yesterday, which is exactly the word the learner should go find.
+/// How well a word is known, 0..1, for the strength bars. Retrievability alone
+/// stays near 0.9 for anyone on schedule, so this is stability on a log scale
+/// up to [`MATURE_STABILITY_DAYS`], times retrievability, so an overdue word
+/// sags.
 pub fn word_strength(card: &FsrsCardState, now: f64) -> f64 {
     let stability = (card.stability as f64).max(0.0);
     let maturity = (stability.ln_1p() / MATURE_STABILITY_DAYS.ln_1p()).min(1.0);
@@ -411,9 +390,8 @@ mod tests {
 
     #[test]
     fn the_crate_ships_the_fsrs6_default_weights() {
-        // Pinned so an upstream refit of the weights arrives as a failing test
-        // and a `DERIVED_SCHEMA_VERSION` bump in `sapling-db`, not as cards that
-        // quietly fold differently.
+        // Pinned so that new upstream weights fail here: they need a
+        // `DERIVED_SCHEMA_VERSION` bump.
         let expected = [
             0.212, 1.2931, 2.3065, 8.2956, 6.4133, 0.8334, 3.0194, 1e-3, 1.8722, 0.1666, 0.796,
             1.4835, 0.0614, 0.2629, 1.6483, 0.6014, 1.8729, 0.5425, 0.0912, 0.0658, 0.1542,
@@ -562,11 +540,8 @@ mod tests {
     }
 
     /* ---- The reading side ------------------------------------------------ */
-    //
-    // Shaped as properties rather than pinned decimals: the numbers are the
-    // model's, and what the app depends on is the shape of the two curves —
-    // retrievability falls with time, strength separates a young card from a
-    // mature one where retrievability cannot.
+    // Properties rather than decimals: the app depends on the shape of the two
+    // curves.
 
     /// A card of a given stability, reviewed at `reviewed_at`.
     fn mature(stability: f32, reviewed_at: f64) -> FsrsCardState {

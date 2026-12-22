@@ -1,14 +1,3 @@
-/**
- * The wire between the app and the hosted YouTube page.
- *
- * `window`'s `message` event is a channel shared with every frame, extension and
- * script on the page — YouTube's own API posts on it — so what these parsers
- * accept is the whole of what a stranger can make either side do. The negatives
- * matter as much as the positives, exactly as in `youtube-url.test.ts`: an
- * untagged object must never become a command, and a `seek` to `NaN` must never
- * reach a player.
- */
-
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -24,7 +13,6 @@ import {
 	timeEvent
 } from './embed-protocol';
 
-/** One real-shaped id, reused, so a failure is about the parse and not the value. */
 const ID = 'dQw4w9WgXcQ';
 
 describe('the message builders', () => {

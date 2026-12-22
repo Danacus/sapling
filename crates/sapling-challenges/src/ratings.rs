@@ -1,15 +1,7 @@
-//! The difficulty model (`docs/challenge-difficulty.md`): ratings with margins.
-//!
-//! A right answer's chance is `sigmoid(word − challenge − slope × (length −
-//! centre))`. A word's side is `scale · ln(1 + stability) + base`, FSRS's
-//! stability with two numbers every word shares; a challenge's side is one
-//! rating per kind and help level; each kind has a length slope. Every rating
-//! has a margin, how sure it is: answers shrink it, and a challenge rating's
-//! widens again with days unanswered, never past where it started. An answer
-//! moves every rating in it by Glicko-1's step.
-//!
-//! All of it is a function of the answers in log order, so it is derived data
-//! the core keeps (`sapling-db`'s `learned.rs`).
+//! The difficulty model (`docs/challenge-difficulty.md`): a right answer's
+//! chance is `sigmoid(word − challenge − slope × (length − centre))`, every
+//! rating has a margin, and an answer moves each of its ratings by Glicko-1's
+//! step.
 
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
@@ -293,9 +285,8 @@ impl Ratings {
     }
 }
 
-/// One pick's roll: each challenge rating drawn once within its margin, the
-/// rest at their values. Something well known rolls close to itself; something
-/// unsure rolls wide and now and then into reach, which is the only exploration.
+/// One pick's roll: each challenge rating drawn once within its margin. The
+/// only exploration: something unsure rolls wide and now and then into reach.
 pub struct Roll<'a> {
     ratings: &'a Ratings,
     now: f64,

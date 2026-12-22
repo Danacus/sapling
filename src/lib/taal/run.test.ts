@@ -1,15 +1,11 @@
 /**
- * The seam, not the client: the request's shape, batching and what a status
- * means are `crates/sapling-taal`'s tests. What is pinned here is what this
- * host adds — the code and the per-code, per-profile watermark it keeps, its
- * `fetch` and `studySessions` lent to the wasm `taal` export, one push at a
- * time with one queued behind it, and the record Settings shows.
- *
- * The store is the real one — the same wasm core, in memory. Only `fetch` is fake.
+ * The seam only: the client is tested in `crates/sapling-taal`. The store is real and only
+ * `fetch` is fake.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TestBackend } from '$lib/db/backend.testing';
+import { fakeStorage } from '$lib/storage.testing';
 
 const { setBackendForTesting } = await import('$lib/db/backend');
 const { makeTestBackend } = await import('$lib/db/backend.testing');
@@ -24,7 +20,8 @@ const {
 const { pushTaal } = await import('./run');
 const { clearTaalCode, getPushedThrough, getTaalCode, lastTaalOutcome, setTaalCode } =
 	await import('./config');
-const { BAD_CODE, isTaalCode, REFUSED } = await import('./core');
+const { isTaalCode } = await import('./core');
+const { BAD_CODE, REFUSED } = await import('$lib/db/generated/taal');
 
 const CODE = `${'a'.repeat(20)}.${'B'.repeat(32)}`;
 const OTHER = `${'c'.repeat(20)}.${'D'.repeat(32)}`;
@@ -39,22 +36,6 @@ function inHourAgo(ago: number): number {
 	return hour.getTime() - ago + 20 * 60_000;
 }
 
-class MemoryStorage {
-	private readonly entries = new Map<string, string>();
-	getItem(key: string): string | null {
-		return this.entries.get(key) ?? null;
-	}
-	setItem(key: string, value: string): void {
-		this.entries.set(key, String(value));
-	}
-	removeItem(key: string): void {
-		this.entries.delete(key);
-	}
-	clear(): void {
-		this.entries.clear();
-	}
-}
-
 const PROFILE = {
 	nativeLanguage: 'English',
 	targetLanguage: 'Dutch',
@@ -67,7 +48,7 @@ const PROFILE = {
 let store: TestBackend;
 
 beforeEach(async () => {
-	vi.stubGlobal('localStorage', new MemoryStorage());
+	vi.stubGlobal('localStorage', fakeStorage());
 	store = await makeTestBackend('devA');
 	setBackendForTesting(store);
 	await saveProfile(PROFILE);

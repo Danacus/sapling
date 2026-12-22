@@ -1,16 +1,8 @@
-/**
- * A local recording read by the Tauri desktop host (`sapling-media`, on the
- * system GStreamer): the picked file staged in chunks, then its length, its
- * audio as 16 kHz PCM and a grey crop of any frame. The webview cannot do
- * this itself — WebKitGTK's `decodeAudioData` holds a whole film in memory
- * and a seeked `<video>` drawn to a canvas reads back blank (`desktop.md`).
- *
- * Desktop only: on Android and in a browser `mediaAvailable()` is false.
- */
-import { inTauri } from '$lib/platform';
+/** A local recording read by the desktop host (`crates/sapling-media`), for a transcript. */
 import type { Raster } from '$lib/ocr';
+import { inTauri } from '$lib/platform';
 
-export interface MediaInfo {
+interface MediaInfo {
 	durationMs: number;
 	/** 0 for a recording with no picture. */
 	width: number;
@@ -18,39 +10,43 @@ export interface MediaInfo {
 	audio: boolean;
 }
 
-/** Bytes per staging call: big enough to be few, small enough to stay responsive. */
+/** One IPC body: big enough to be quick, small enough not to stall the webview. */
 const CHUNK_BYTES = 8 << 20;
 
-let api: Promise<typeof import('@tauri-apps/api/core')> | undefined;
-const core = () => (api ??= import('@tauri-apps/api/core'));
+const core = () => import('@tauri-apps/api/core');
+
+async function probeHost(): Promise<boolean> {
+	if (!inTauri()) return false;
+	try {
+		const { invoke } = await core();
+		return await invoke<boolean>('media_status');
+	} catch {
+		return false;
+	}
+}
 
 let available: Promise<boolean> | undefined;
 
-/** Whether this host reads recordings at all. Memoised; never rejects. */
 export function mediaAvailable(): Promise<boolean> {
-	available ??= inTauri()
-		? core()
-				.then(({ invoke }) => invoke<boolean>('media_status'))
-				.catch(() => false)
-		: Promise.resolve(false);
+	available ??= probeHost();
 	return available;
 }
 
-/** Copies `file` to the host under `id`, reporting bytes as they go. */
+/** Copies the file to the host in chunks, since a webview has no path to give it. */
 export async function stageMedia(
 	id: string,
 	file: Blob,
-	onProgress?: (done: number, total: number) => void,
-	signal?: AbortSignal
+	onProgress: (done: number, total: number) => void,
+	signal: AbortSignal
 ): Promise<void> {
 	const { invoke } = await core();
 	for (let offset = 0; offset < file.size; offset += CHUNK_BYTES) {
-		signal?.throwIfAborted();
+		signal.throwIfAborted();
 		const chunk = new Uint8Array(await file.slice(offset, offset + CHUNK_BYTES).arrayBuffer());
 		await invoke('media_stage', chunk, {
 			headers: { 'sapling-media': id, 'sapling-offset': String(offset) }
 		});
-		onProgress?.(Math.min(offset + CHUNK_BYTES, file.size), file.size);
+		onProgress(Math.min(offset + CHUNK_BYTES, file.size), file.size);
 	}
 }
 
@@ -59,13 +55,12 @@ export async function probeMedia(id: string): Promise<MediaInfo> {
 	return invoke<MediaInfo>('media_probe', { id });
 }
 
-/** 16 kHz mono 16-bit LE PCM from `fromMs` to `toMs`. */
 export async function mediaAudio(id: string, fromMs: number, toMs: number): Promise<Uint8Array> {
 	const { invoke } = await core();
 	return new Uint8Array(await invoke<ArrayBuffer>('media_audio', { id, fromMs, toMs }));
 }
 
-/** The frame on screen at `atMs`, cropped to `rect`, as a grey RGBA raster. */
+/** Part of one frame. The host answers width and height, then RGBA. */
 export async function mediaFrame(
 	id: string,
 	atMs: number,
@@ -81,12 +76,11 @@ export async function mediaFrame(
 	};
 }
 
-/** Removes the staged copy. Never rejects: it is cleanup. */
 export async function releaseMedia(id: string): Promise<void> {
 	try {
 		const { invoke } = await core();
 		await invoke('media_release', { id });
 	} catch {
-		// The host sweeps its staging directory at the next start anyway.
+		// The host sweeps its staging directory at the next start.
 	}
 }

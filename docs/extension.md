@@ -1,24 +1,18 @@
-# The companion browser extension
+# Firefox companion
 
-The contract is `.claude/rules/extension.md`. This is how to build and load it.
-
-## Build
+Underlines the learner's words on any page and collects new ones. They wait in the extension until Sapling's *Garden → Inbox* (`/words/inbox`) files them.
 
 ```sh
-pnpm extension:build   # extension/dist/: manifest.json, background.js, bridge.js, page.js, page.css, icon
-pnpm extension:dev     # the same three builds in watch mode
+pnpm extension:build   # -> extension/dist/
+pnpm extension:dev     # watch
 ```
 
-The extension talks to `https://sapling.vanoverloop.xyz` and `http://localhost:5173` (`pnpm dev`), the `ORIGINS` list in `extension/vite.config.ts`. A changed origin needs a rebuild: it is in the manifest's `matches` and `host_permissions`.
+To load it (Firefox 140 or later):
 
-## Load it in Firefox (140 or later)
+1. Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on…** and pick `extension/dist/manifest.json`.
+2. Open or reload Sapling in a tab, so the word list is cached.
+3. On any other page, press the toolbar button to switch underlines on or off.
 
-1. `pnpm extension:build`.
-2. Open `about:debugging#/runtime/this-firefox`.
-3. **Load Temporary Add-on…**, and pick `extension/dist/manifest.json`.
-4. Open Sapling (the deployed app or `pnpm dev`) in a tab, so the term list is cached.
-5. On any other page, press the Sapling toolbar button (pin it from the extensions menu if it is hidden). Press it again to switch the underlines off.
-
-A temporary add-on is gone after a restart. After a rebuild, press **Reload** on its row in `about:debugging`, and reload the Sapling tab so the bridge content script is injected again. If Firefox lists the Sapling origins under the add-on's *Permissions* as not granted (`about:addons` → Sapling → Permissions), grant them: without them the bridge never runs and the term list never arrives.
-
-Collected words wait in the extension; Sapling's *Garden → Inbox* (`/words/inbox`) files them.
+- A temporary add-on disappears on restart. After a rebuild, press **Reload** on it and reload the Sapling tab.
+- If words never arrive, grant the Sapling origins under `about:addons` → Sapling → Permissions.
+- It talks to `https://sapling.vanoverloop.xyz` and `http://localhost:5173`. To change that, edit `ORIGINS` in `extension/vite.config.ts` and rebuild.

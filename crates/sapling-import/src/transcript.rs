@@ -1,22 +1,9 @@
-//! A recording's transcript from two imperfect witnesses: what speech
-//! recognition heard, and the burnt-in subtitles read off sampled frames.
+//! A recording's transcript from two imperfect witnesses: speech recognition,
+//! which times every line but mishears, and burnt-in subtitles read off frames,
+//! which are exact but patchy. A spoken span keeps its timing and takes the
+//! screen's line where one overlaps what was heard.
 //!
-//! Speech gives every line and its timing but mishears homophones (曲饼 for
-//! 曲柄) and keeps the fillers; the screen gives the exact characters but only
-//! where there are subtitles, and only at the frames that were read. So each
-//! spoken span keeps its timing, and its text is the screen's wherever a line
-//! read during it **overlaps** what was heard — a character-overlap test after
-//! stripping punctuation, loose enough for a misheard character or a filler and
-//! strict enough that on-screen text nobody said is never taken. Two different
-//! lines during one span split it at the midpoint between their frames;
-//! neighbouring spans that read the same line become one cue — including a span
-//! too misheard to overlap anything (`Zhong于` for 终于) whose frame shows the
-//! line its neighbour was matched to. A line seen in one frame and matching
-//! nothing — a stray glyph, a sign in the picture — is never used.
-//!
-//! Traditional glyph variants (別/别) are not folded: there is no conversion
-//! table in this crate and none is invented, so two such readings are simply
-//! "the same line" by the overlap test, not equal strings.
+//! A line seen in one frame and matching nothing is never used.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;

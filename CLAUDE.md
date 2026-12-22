@@ -1,103 +1,79 @@
 # CLAUDE.md
 
-The app is called **Sapling** (manifest, titles, icon); the repo/package name stays `language-learning`/`language-app`.
+**Sapling** is a local-first language-learning app: a static SPA over a Rust core and an on-device SQLite log. The package is still called `language-learning`.
+
+## Principle
+
+**The backend holds everything; the frontend sends intents and draws the answer.**
+
+- Rust is an application API, not a data API. Decisions, folds and session state live in the core.
+- A call takes ids and what the learner typed or tapped, never data the core already has. It returns only what a screen draws. A screen needs one read, not several joined in TypeScript.
+- Model calls are Rust use cases over the core ("write a text on this topic", "send this turn of conversation X", "top up the pool"): Rust reads what it needs through one store handle, calls the model through the injected transport and stores the result. That layer runs in the window's wasm, because `fetch` and the API key are there.
+- TypeScript draws, owns the browser engines (audio, players, OCR, pdf.js, romanizer, word segmentation, handwriting) and runs the tasks.
 
 ## Commands
 
-The repo ships a `flake.nix` devShell (Node 22 + pnpm + the language servers + the Rust toolchain) with a `.envrc` (`use flake`), so direnv loads it automatically on `cd`. Fall back to `nix develop -c` only if direnv isn't active.
+direnv loads the flake (Node 22, pnpm, Rust). Use `nix develop -c` only when it has not.
 
 ```sh
-pnpm dev                                # dev server
-pnpm build                              # static build -> build/
-pnpm check                              # svelte-check + tsc -p worker (typecheck both targets)
-pnpm test                               # vitest run (all suites)
-pnpm test src/lib/srs/scheduler.test.ts # single test file
-pnpm golden:update                      # rebless src/lib/db/fixtures/*/expected.json after a deliberate merge-rule change
-pnpm core:wasm                          # compile the Rust core to wasm into src/lib/db/wasm/ (dev/build/check/test run this first)
-pnpm core:types                         # write src/lib/db/generated/ (gitignored) from the Rust types; dev/build/check/test run it after core:wasm
-pnpm core:test                          # cargo test — the Rust core, golden fixtures included
-pnpm core:check                         # cargo clippy -D warnings + cargo fmt --check
-cargo run -p sapling-challenges --bin calibrate -- export.json  # score the difficulty model on a profile export (--search; --simulated [--scenario S] [--seeds N])
-pnpm sync:dev                           # sync Worker locally (localhost:8787)
-pnpm sync:deploy                        # deploy the sync Worker (wrangler)
-pnpm embed:dev                          # the hosted YouTube page alone (embed/)
-pnpm embed:build                        # embed/ -> embed/dist/, its own Pages project
-pnpm extension:build                    # extension/ -> extension/dist/, the Firefox companion (docs/extension.md)
-pnpm extension:dev                      # the same, in watch mode
-# The Tauri spike. All three need the second devShell: `nix develop .#desktop -c ...`
-pnpm desktop:dev                        # vite dev + the desktop window
-pnpm desktop:build                      # pnpm build + target/release/sapling-desktop
-pnpm desktop:check                      # clippy -D warnings + tests: desktop, speech (with playback), captions
-nix run .                               # the nix package (NixOS path), sync + embed URLs baked in; `nix build .#sapling-desktop` for result/
-pnpm desktop:appimage                   # the Linux AppImage — CI only (`appimage` job), Ubuntu toolchain, never under nix
-# The same crate as an Android app. CI builds the APK (the `android` job); both want
-# the *default* shell plus rustup, an SDK and an NDK, which no devShell provides.
-pnpm desktop:android:init               # rewrite gen/android — which is committed, so rarely
-pnpm desktop:android                    # the release APK, over a `build/` that already exists
-pnpm format                             # prettier --write . (bulk pass)
-pnpm format:check                       # prettier --check . (verify only)
+pnpm dev                  # dev server
+pnpm build                # static build -> build/
+pnpm check                # wasm + types, svelte-check, tsc for worker, embed and extension
+pnpm test [file]          # vitest
+pnpm golden:update        # rebless the golden fixtures after a deliberate rule change
+pnpm core:test            # cargo test
+pnpm core:check           # clippy -D warnings + cargo fmt --check
+pnpm core:wasm            # core -> src/lib/db/wasm/       (gitignored; run by dev/build/check/test)
+pnpm core:types           # Rust types -> src/lib/db/generated/  (gitignored; same)
+pnpm format[:check]       # prettier
+pnpm sync:dev|deploy      # sync Worker
+pnpm embed:dev|build      # hosted YouTube page
+pnpm extension:dev|build  # Firefox companion
+nix develop .#desktop -c pnpm desktop:dev|build|check   # Tauri host
 ```
 
-**Formatting is automatic — never hand-align code.** A `PostToolUse` hook runs the repo-pinned prettier on every file Claude edits; a `PreToolUse` hook blocks unpinned `prettier` and `npm`/`yarn install`. Style lives in `.prettierrc`. `.prettierignore` keeps markdown and the vendored `static/tts/sherpa-onnx-*.js` out.
+Desktop packages, the AppImage and the APK: `docs/desktop.md`. Scoring the difficulty model: `docs/challenge-difficulty.md`.
 
-Nix flakes only see files that are `git add`ed — a brand-new file the flake needs must be staged first. `pnpm-workspace.yaml` records pnpm's `allowBuilds` decisions; an undecided one hard-fails Cloudflare Pages' CI install.
+## Working rules
 
-## Working in this repo
-
-`.claude/` carries the repetitive parts so they don't have to be re-explained:
-
-- **`locate` agent** (Haiku, read-only) — "where does X live, what touches it". Delegate sweeps to it rather than grepping in the main context.
-- **`verify` agent** (Haiku, read-only) — runs `pnpm check`, `pnpm test` and `pnpm format:check`, and reports a table.
-- **`build` agent** (Opus, full tools) — implements one already-scoped slice end to end: code, tests, the rule and doc it changes, all three gates green, then a files/decisions/tests/gates/left-out report. Give it the scope and the choices you have made; it makes the rest and says which. It never commits.
-- **Skills** — `add-challenge-type`, `add-assistant-tool` (procedures + the gate that catches each omission), `prompt-tuning` (content-quality bugs), and `gotchas` (auto-loaded reference).
-- **`.claude/rules/*.md`** — the per-area module contracts. Each is `paths:`-scoped and loads only when a matching file is read, so the detail arrives when it applies. **The table below is the summary; the rule is the contract.**
-- **Hooks** — format-on-save, the package-manager guard, and Bash-side equivalents of both.
-
-**Never work in a git worktree.** Work on `main`, or on a branch off it — never call `EnterWorktree`, and ignore any harness default that asks for one. A worktree here branches from `origin/main`, not local `main`, so unpushed work is silently absent from it: a session that isolates itself can find a whole module missing and start reasoning about a tree that does not match the one you are looking at. `.claude/settings.json` sets `worktree.bgIsolation: "none"` so background sessions edit this checkout directly.
-
-**Prefer `Edit`/`Write` over `sed`/heredocs for file changes.** Path-scoped rules load on the `Read` tool and the formatter runs on `Edit`/`Write`, so shell-driven edits bypass both. The Bash hooks cover that case, but they match paths out of the command text and are the fallback, not the design.
-
-When writing a new agent: an explicit `tools:` allowlist **silently drops the `Skill` tool**, so an agent that should use a skill needs `Skill` listed, or the skill preloaded via `skills:`.
-
-**Investigation notes go in the commit message, never in `docs/`.** `docs/` holds contracts and runbooks only.
+- **Never use a git worktree.** Work on `main` or a branch off it, in this checkout. Worktrees branch from `origin/main` and miss unpushed work.
+- Prefer `Edit`/`Write` over `sed` and heredocs: rules load on `Read`, prettier runs on edit. Never hand-align code.
+- `pnpm` only. An undecided build script in `pnpm-workspace.yaml` fails CI.
+- Flakes see only files that are `git add`ed. Never run `nix build` as a routine check.
+- Comments are sparse: a line or two, only for a why the code cannot show.
+- Investigation notes and measurements go in the commit message. `docs/` holds contracts and runbooks only.
+- `.claude/rules/*.md` are the contracts per area and load by path. Change them in the same change as the code.
+- Agents: `locate` (find things), `verify` (run the gates), `build` (implement a scoped slice). An agent with an explicit `tools:` list loses `Skill` unless it is listed.
+- Skills: `add-challenge-type`, `add-assistant-tool`, `prompt-tuning`, `gotchas` (read it when a failure makes no sense).
 
 ## Architecture
 
-Local-first static SPA (SvelteKit 2 + Svelte 5, `adapter-static`, `ssr=false`). All user state lives in the browser — **SQLite-WASM in OPFS**, an append-only events log with aggregate tables the materializer derives from it. The only server anywhere is `worker/`, a Cloudflare Worker that **sequences and relays the events log and nothing else** — it never merges, never reads a payload, and the app is fully usable with it unreachable or switched off. Sync is opt-in per device and off unless the build sets `VITE_SYNC_URL`. The other external calls are a batched LLM request from the browser to OpenRouter with the user's own key, and — opt-in, off until a connect code is pasted in Settings — pushing study time to the learner's **Taal** leaderboard (Firestore REST, `crates/sapling-taal`, `src/lib/taal/`).
+SvelteKit 2, Svelte 5 with runes forced, `adapter-static`, `ssr=false`. There is no `svelte.config.js`; Kit and vitest are configured in `vite.config.ts`. An append-only event log is the truth, and every other table is derived from it, identically whatever order events arrive in.
 
-**There is no `svelte.config.js`** — SvelteKit *and* vitest config live inline in `vite.config.ts`. **Runes mode is forced** project-wide: `$state`/`$derived`/`$effect`, `onclick` (not `on:click`).
-
-One batched call writes a whole lesson including everything needed to grade locally, so play-time grading is free. **The model emits content, never presentation.** Mock mode routes deterministic fixtures through the *real* parse/resolve path, so the whole app is developable without spending tokens, and node tests are always in mock mode.
-
-Every area is a registry with one module per member; forgetting a registration fails a specific gate rather than degrading silently.
-
-| Area | The invariant that bites | Rule |
+| Area | What it is | Rule |
 |---|---|---|
-| `src/lib/llm/` | **Stateless** — never touches the DB. The top-up planner (`crates/sapling-challenges`) decides the wants; `getBatch` hands them to Rust (`crates/sapling-llm`) and returns challenges only: a lesson is written *about* the vocabulary it is given and introduces none. | `llm.md` |
-| `src/lib/challenges/` | **Rust decides, TypeScript draws.** Each compile-time plugin owns its stored, screen, answer, grading, feedback, help and generation shapes; the synchronous wasm seam serves and grades it. TypeScript keeps a mapped component registry over generated `ChallengeType`, so a missing UI fails `pnpm check`. Components render a typed screen and submit a typed answer; generic frontend code never names a type. | `challenges.md` |
-| `src/lib/session/` | The orchestrator owns **all DB writes during play** and asks Rust for the decisions (`stream.rs`, `topup.rs`). **Practice reads card memory and never writes it**, and serves only words **learnt** in Review (a reviewed `read` card). **It is one stream until the learner stops**, and serving and refill read **one list through one predicate** (`stream.rs`): the learnt words — served least this stream first, then reviewed today (most recent first), then lowest `read` retrievability — each with its available row. Serving waits on the head while a batch can help it — a head with nothing waits for a background `top-up` — and passes it for the next word with something only when none can; refill writes for the words in the next low-water mark that have nothing. **Difficulty is ratings with margins, and fit only orders** (`ratings.rs`): the word side from the stability of the card the kind exercises (`read` until it has a review), one rating per kind and help level, a length slope per kind; serving rolls each challenge rating within its margin and takes the option nearest the aim's target (seeded per stream position), and refill keeps a stock of two available rows per word, of the kinds the same roll puts nearest — so nothing available is ever refused and a refill always unblocks the head. Components emit answer events; they don't write. **An answer is one write and never a review**: `recordAnswer` files the result and the serve stamp in one transaction; an overturn re-verdicts the result and nothing else. | `session.md` |
-| `src/lib/tasks/` | Every long job is a task: **the runner owns status, cancellation and progress; pages never hold task state.** `TaskKind` is derived from the registry, so an unlisted kind fails `pnpm check` at the call site. In memory only. | `tasks.md` |
-| `src/lib/assistant/` | The loop and the tools are Rust (`sapling-llm`'s `tools.rs`, `chat.rs`); every mutation goes through the `ToolContext` the host lends — `context.ts` over the repositories, the one DB import here — never the store directly. | `assistant.md` |
-| `src/lib/conversation/` | Role-play on the assistant's seam, in Rust (`conversation.rs`): exposes exactly one tool — `add_words`, reused verbatim. Corrections travel beside the spoken line, never inside it — and `heard` puts the target script under a learner bubble that needed no correction. Only `diff.ts` (presentation) is TypeScript. | `assistant.md` |
-| `src/lib/reading/` | Stateless too — **never imports `$lib/db`**; a text's body is an immutable object (replaced only by `textRevised`, `docs/content-objects.md`) and **only the text** (segments, no readings, translations or glossary), every colour, reading and status is derived at render time from each word's `read` card, so the adaptive roll is memoised in a `Map` the *page* owns. **The reader grades nothing**: a tap is a lookup, a page turn writes nothing. Sentences exist only on screen, to place page breaks. | `reading.md` |
-| `src/lib/ocr/`, `read/pdf`, `read/[id]/words` | **The page viewer stores nothing** but a per-device page and zoom: a PDF in pdf.js's own `PDFViewer` (continuous scroll, its CSS injected in a layer while mounted), each page's text the PDF's own layer or **OCR on the device** (`$lib/ocr`, PP-OCRv5 in a worker; on a Tauri host `ocr_page`, the same pipeline in Rust, `crates/sapling-ocr`, on the ONNX Runtime sherpa-onnx links, server models by default), the learner's words marked on the page by the reader's own annotation, and only the target's script counted as words. The Textbook drawer and Explore's *Read a textbook* open it. Words are added from any stored text at `/read/[id]/words`. | `reading.md` |
-| `src/lib/media/` | The player is a **seam** — a `<video>`, YouTube's iframe, or (in Tauri) a hosted page framed over `postMessage`, behind one interface, and the reader never learns which. Only a *reference* is stored: a video id, or a file's name. `captions.ts` points the other way — how a subtitle track is *obtained* — through `sapling-captions`; `transcribe.ts`/`host-media.ts` obtain one for a local recording on the desktop host (speech + burnt-in subtitles, merged by `sapling-import`). Captions: Tauri `invoke`s it natively, a browser runs it in wasm over `youtube-relay.ts`, a hidden `sandbox="allow-scripts"` iframe whose `Origin: null` YouTube accepts and which fetches only from YouTube's hosts. | `media.md` |
-| `embed/` | One hosted page, **on its own origin and never in `static/`**: YouTube refuses a player to `tauri://localhost` (no referer, error 153), so the desktop app frames this. It imports the *real* `youtubePlayer` — one IFrame-API implementation, not two — and bridges `Player`, not the API. | `media.md`, `deploy.md` |
-| `extension/`, `src/lib/extension/`, `/words/inbox` | The Firefox companion **never opens the database** (OPFS under the app's origin, one tab at a time) — no wasm core, no sync: it talks to an **open Sapling tab** through a bridge content script over `window.postMessage` (`protocol.ts`: tagged, addressed, origin- and source-checked), caches the term list and keeps the **inbox in `storage.local` only**. Underlines are the CSS Custom Highlight API — the page's DOM is never rewritten — with the app's own tokenizer and romanizer. | `extension.md`, `deploy.md` |
-| `src/lib/db/` | Repositories are the **only** store access, and **the window thread never speaks SQL**: `protocol.ts`'s `Backend` is the boundary — generated, with `BACKEND_METHODS`, from the Rust method table into `generated/backend.ts` — and the Rust core implements it beside SQLite (in the Worker, or in-process in tests, via `host.ts`). The `events` table is the facts log; everything else is an aggregate read model the materializer maintains, and UI reads never touch `events`. `events.ts` is types only. | `data.md` |
-| `crates/sapling-{domain,challenges,db,protocol,srs,import,llm,sync}/` | **The** persistence core, one job each. `domain`: event schemas and types, the card template registry, no SQL. `challenges`: the stored challenge union (the source of its TypeScript), grading, help levels, the **difficulty model** (ratings with margins: the word side from the exercised card's FSRS stability, one rating per kind and help level, a length slope per kind — `ratings.rs`, replayed from the log by `replay.rs`; the `calibrate` binary's scoring and simulated learner live in `research/`, outside the wasm build), serving and the session and top-up planners — a function of the pool, the words and the learned numbers, no SQL, no model call, run on the window thread through the wasm `challenges` export. `db`: DDL, merge rules and every `Backend` method over a four-line `Sql` trait — **it never opens a database** — including every card's fold (`cards.rs`) and the difficulty model's numbers as derived data (`learned.rs`: the ratings, folded from answers in `(at, id)` order whatever the arrival order). `protocol`: `Backend` by name over JSON — one `backend!` table expands into `dispatch` and the TypeScript `Backend` (and `llm!`/`challenges!`/`sync!`/`captions!` beside it for the window's calls), and every wire type derives `ts_rs::TS`, so **Rust is the only source of the protocol's TypeScript types**: `pnpm core:types` writes `src/lib/db/generated/` at build time, never committed. `srs`: the card state machine over the `fsrs` model, at a template's retention, the card **and the numbers a screen reads off it**; no FSRS in the frontend. `import`: a pasted or uploaded text into the segments it is stored as — one per subtitle cue, one per paragraph, no model call — pure, behind `importSource`. `llm`: the model calls, the assistant's tools and loop included — prompts and mock fixtures as data files, the HTTP POST an injected transport, the word list an injected `ToolContext` — run on the window thread through the wasm `llm` export, never in the Worker. `sync`: the sync client — the push/pull cycle, probe, pairing and phrase over an injected HTTP transport and `SyncStore`, depending on `domain` alone, with a native `SyncStore` in `sapling-store`. `sapling-wasm` wraps them; `pnpm core:wasm` builds it into `src/lib/db/wasm/` (never committed) before every `pnpm` gate. | `core.md` |
-| `crates/sapling-sync/`, `src/lib/sync/`, `worker/` | The backend **orders and relays; it never merges**. The client is Rust and **host-agnostic** — cycle, probe, pairing and phrase over an injected `Transport` and `SyncStore`, every failure an outcome value — run on the window thread through the wasm `sync` export; TypeScript keeps the phrase and switch in `localStorage` and `VITE_SYNC_URL`; the triggers and single flight are `src/lib/remotes/`, one `syncRemotes()` over a registry of sync and Taal (pullers first), so no page names a service. A learner is a pairing phrase; the *Worker* hashes it to pick the room, over its own normalise/validate that `fixtures/phrases.json` pins to the Rust. The push stamps and pull cursor are positions in **one room's** log: a cycle against another room clears both first (`follow_room`), so re-pairing sends everything and pulls from zero.  **Taal** (`crates/sapling-taal`, `src/lib/taal/`) is built the same way — injected transport and store, every failure an outcome, the send-only member of the same remotes registry — and pushes `studySessions` (ids prefixed with the profile id; card reviews' `review` time as study) as idempotent totals behind a per-code, per-profile watermark; a 403 is shown, never latched. | `data.md`, `deploy.md`, `core.md` |
-| `crates/sapling-desktop/`, `sapling-{store,speech,ocr,models,captions,media}` | A **spike**, and a host only — and `sapling-desktop` is just its Tauri glue; what it lends is six Tauri-free crates. `sapling-store`: the core over a SQLite file via its own rusqlite adapter (the only rusqlite) — no protocol, no merge rule, no SQL. `sapling-speech`: **speech both ways** on sherpa-onnx over `sapling-models`' pinned installs; the microphone stays in the webview. `sapling-ocr`: PP-OCRv5 (`pipeline.ts` ported) on **sherpa's ONNX Runtime, not a second one** — `ort` with linking disabled. `sapling-captions`: YouTube's InnerTube `player` as the ANDROID client over an injected transport (ureq behind its `native` feature here, the iframe relay in the browser), raw `json3` back, never parsed. `sapling-media`: a local recording on the system GStreamer — staged in chunks, then its audio as 16 kHz PCM and grey crops of frames, for *Transcribe the recording* (the webview was measured unable to decode either); desktop targets only. Only the desktop crate and `sapling-media` are not default members (`nix develop .#desktop`). The Android APK is the same host **minus the player and `sapling-media`**, target-scoped in the desktop manifest; `tts_status`'s `playback` tells the window which it got. | `desktop.md` |
-| `crates/sapling-domain/src/cards/`, `sapling-db`'s `cards.rs`, `/review` | **Memory lives in cards, and only the Review tab and the writing screen grade them.** A card is one template on one subject — `read`/`recall`/`listen` per word, `write` per Han character — a Rust registry, one module each; its FSRS state is the fold of its own `cardReviewed`s in `(at, id)` order under its template's retention, an undo takes a review out whenever it arrives, status and settings are last-writer-wins, and entry is derived at read time. Every word read attaches `cards` (the memory view); everything else reads it. Legacy `itemReviewed`/`reviewAmended` fold as `read`, `characterPracticed` as `write`; nothing is migrated in place. The Words deck's queue (learning, reviews, new to a daily limit, siblings buried) is the core's; the page draws faces and files grades. | `cards.md` |
-| `src/lib/writing/`, `/write`, `sapling-db`'s `writing.rs` | Character writing, Chinese only — the Review tab's **Writing deck**: `write` cards, one per character, never a word's memory; not a challenge plugin, not in the stream. `recordWriting` files a `cardReviewed` with the writer's facts and Rust grades it (`grade_of`); Rust picks the session (owed `write` cards, then new characters from words whose `read` card is ≥ 7 days stable) and decides the level; TypeScript configures hanzi-writer (jsDelivr loader, never bundled) and romanizes the character inside its word. Each review counts as `writing` study time (Taal: a minute per five characters). | `writing.md` |
-| `src/lib/srs/` | **No FSRS here** — accessors over the memory view the core attaches (`cards: {read?, recall?, listen?}`, each `{state, due, retrievability, stability, strength, reviews, lapses, status, entered, leech}`); "the word's card" outside Review is `read`. `isCardDue` is `due <= now` and stays a frontend comparison. **Strength is display only**. | `data.md`, `cards.md` |
-| `src/lib/types.ts` | Every type is **generated from Rust** at build time and re-exported: change the struct. The `Challenge` union is `sapling-challenges`' — **additive optional fields only**, read leniently so every stored row keeps parsing. Hand-written only TS-only helpers. | `data.md` |
-| `src/lib/romanize/` | **Readings are the local romanizer's (pinyin-pro for Chinese), never a model's.** No LLM, importer or stored model string is relied on for a reading in a language that has a romanizer — not even as a fallback. Romanize a word inside its line where it has one (context resolves polyphones); a word with no line goes through the romanizer on its own, never to the model. | `content.md` |
-| `src/lib/tts/` | Audio failures degrade silently; sound never blocks gameplay. | `content.md` |
-| `src/lib/asr/` | Dictation is an **input method, not a grader**: the transcript lands in the composer for the learner to send. Recognition isn't universal — the fallback is typing, never another engine. Two backends: the Tauri host's own recognizer for the languages *it* says it covers, else Web Speech. `dictationAvailable(lang)` is async and warms the probe `listen` then reads synchronously. | `content.md`, `desktop.md` |
-| `src/app.css`, every `+page.svelte` | **Mobile-first with exactly two breakpoints** (48rem, 72rem, always `min-width`). Width buys a second column, a wider gutter or more density — **never a longer line of prose**. Every route but `/` and `/onboarding` renders `$lib/ui/BackLink` to its parent (never `history.back()`); the desktop shell has no back arrow, and `src/routes/back-link.test.ts` fails when a page forgets. | `layout.md` |
-| `static/`, deploy | A missing `/_app/immutable/*` chunk must **404**, never fall through to the SPA shell. | `deploy.md` |
+| `crates/sapling-{domain,db,srs,challenges,import}` | Events, store, merge rules, FSRS, challenges, text import | `core.md`, `data.md` |
+| `crates/sapling-{protocol,wasm}` | The method tables, their generated TypeScript, the wasm build | `core.md` |
+| `src/lib/db/` | The client of the core; the only store access | `data.md` |
+| `crates/sapling-domain/src/cards/`, `/review`, `/write` | Memory. Only Review and the writing screen grade cards | `cards.md` |
+| `crates/sapling-db/src/practice.rs`, `/learn` | Practice: one stream until the learner stops; never grades a card | `session.md` |
+| `crates/sapling-challenges`, `src/lib/challenges/` | Challenge plugins: Rust decides, a Svelte component draws | `challenges.md` |
+| `crates/sapling-llm`, `src/lib/llm/` | Model calls. The model writes content, never presentation | `llm.md` |
+| `sapling-llm`'s `chat.rs`, `tools.rs`, `conversation.rs`; `/chat`, `/converse` | Chat with tools; role-play | `assistant.md` |
+| `src/lib/reading/`, `src/lib/ocr/`, `/read` | Media library, reader, page viewer. Grades nothing | `reading.md` |
+| `src/lib/media/`, `embed/`, `crates/sapling-captions` | Players, captions, clips | `media.md` |
+| `src/lib/{romanize,tts,asr}/` | Readings, speech out, dictation in | `content.md` |
+| `src/lib/tasks/` | Every long job, its status and cancellation | `tasks.md` |
+| `src/lib/remotes/`, `crates/sapling-{sync,taal}`, `worker/` | Sync through a relay that never merges; the Taal leaderboard | `core.md`, `docs/sync.md` |
+| `extension/` | Firefox companion; talks to an open tab, never the database | `extension.md` |
+| `crates/sapling-{desktop,store,speech,ocr,models,media}` | The Tauri host: desktop and Android | `desktop.md` |
+| `src/app.css`, routes | Phone first, two breakpoints | `layout.md` |
+| `static/`, CI | Pages, Worker, embed, releases | `deploy.md` |
 
-### Testing
+Every area is a registry with one module per member, and a forgotten registration fails a gate. What the app should do is `docs/spec.md`.
 
-Vitest, **node environment**, `src/**/*.test.ts`. No network, and no browser APIs — but the same SQLite-WASM package runs in-memory here, so the data layer is tested against a real store (`db/backend.testing.ts`, which `initSync`s the same wasm core the Worker fetches) rather than mocked: there is one implementation of the merge rules, not a write path and a replay path that have to be kept agreeing. The merge rules are also pinned by **golden fixtures** (`src/lib/db/fixtures/`, one event log in, every `Backend` read out as JSON) — language-neutral, so both `cargo test` (natively) and vitest (through the wasm build) run them, and any other implementation of the core would run the same files.
+## Testing
+
+Vitest in the node environment, `src/**/*.test.ts`: no network, no browser APIs, always mock mode, against the real core over in-memory SQLite. The golden fixtures in `src/lib/db/fixtures/` pin the merge rules for both `cargo test` and vitest. Before handing work over: `pnpm check`, `pnpm test`, `pnpm format:check`, plus `pnpm core:test` and `pnpm core:check` when Rust changed.
+
+Automated browser and app runs must be silent. Chromium takes `--mute-audio`; a headless Firefox profile needs `media.webspeech.synth.enabled=false` and `media.volume_scale="0.0"` in its `user.js`.

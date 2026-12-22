@@ -1,28 +1,6 @@
 <!--
-  Match pairs: the free round.
-
-  These challenges are built locally (`crates/sapling-challenges`' `match_pairs.rs`) out of words
-  the learner already knows — zero tokens, zero network. They exist to break up
-  the rhythm of a session and to give the learner somewhere to breathe.
-
-  Interaction: pick one tile from each column. A correct pair locks in with a
-  pop; a wrong pair shakes and both tiles deselect. Mistakes are counted, and a
-  round finished with at least one mistake reports 'almost' instead of
-  'correct' — that only affects the session summary, never SRS (see
-  `applyResult`).
-
-  Matching is by *text*, not by which pair object a tile happened to come
-  from: two tiles count as a match whenever their texts form any valid pair in
-  `challenge.pairs` (case/whitespace-insensitive), not only the one they were
-  built from. The generator now guarantees no duplicate labels on either side,
-  but this makes identical labels interchangeable if one ever slips through
-  rather than making some correct-looking pair unmatchable.
-
-  The tiles are ordinary `TapOption`s: `correct` is a locked-in pair, `wrong`
-  the shake, `pop` the one-shot beat over a fresh match. This type does not
-  lock the way the others do — the round ends when every pair is matched, not
-  when a button is pressed — so it uses the shared lock only for its clock and
-  its per-challenge reset.
+	The free round, built locally from known words: pick one tile from each column until every
+	pair is matched.
 -->
 <script lang="ts">
 	import type { ChallengeProps } from '$lib/challenges/props';
@@ -42,45 +20,26 @@
 
 	const readings = $derived({ sentence: screen.readings, byTerm: new Map<string, boolean>() });
 
-	/**
-	 * Reading decision for a **left** column tile only. `a` is the term and `b`
-	 * is its meaning in the learner's own language — which is why only `aRom` is
-	 * ever written — so the right column is never tokenized: romanizing it would
-	 * annotate English with pinyin. Its stored reading still goes through
-	 * `storedReading`, below. The left tile *is* the word, so it fades on its own
-	 * per-word roll.
-	 */
+	/** Only the left column is target-language text. */
 	function leftSlot(text: string, rom: string | undefined) {
 		return readingSlot(tokenize, readings, text, rom);
 	}
 
-	/** Case/whitespace-insensitive text key, for matching tiles by content. */
 	function textKey(text: string): string {
 		return text.trim().toLowerCase().replace(/\s+/g, ' ');
 	}
 
-	/**
-	 * True when `leftText` (a left-column tile) and `rightText` (a right-column
-	 * tile) form a valid pair anywhere in `challenge.pairs` — not necessarily
-	 * the specific pair either tile was built from.
-	 */
+	/** By text, so two tiles with one label are interchangeable. */
 	function isValidPair(leftText: string, rightText: string): boolean {
 		const left = textKey(leftText);
 		const right = textKey(rightText);
 		return challenge.pairs.some((p) => textKey(p.a) === left && textKey(p.b) === right);
 	}
 
-	/** How long a wrong pair stays visibly wrong before it resets. */
 	const SHAKE_MS = 460;
-	/** Beat between the last pair locking in and the round reporting itself. */
 	const FINISH_MS = 420;
 
 	interface Tile {
-		/**
-		 * Index into `challenge.pairs` this tile was built from — a stable
-		 * per-tile identity (unique within its own column), *not* the only
-		 * pair index it is allowed to match against. See {@link isValidPair}.
-		 */
 		pair: number;
 		text: string;
 		rom?: string;
@@ -104,10 +63,6 @@
 		shuffled(challenge.pairs.map((p, pair) => ({ pair, text: p.b, rom: p.bRom })))
 	);
 
-	// Left and right tiles are tracked as separate "consumed" sets: a
-	// cross-pair match (text-equivalent but built from different original
-	// pairs) locks in one specific tile on each side, not a single shared
-	// pair index.
 	let matchedLeft = $state<number[]>([]);
 	let matchedRight = $state<number[]>([]);
 	let selectedLeft = $state<number | null>(null);
@@ -141,9 +96,6 @@
 		}
 	);
 
-	// Separate from the reset: a cleanup that cancelled the reset's own writes
-	// would be a different thing entirely. This one only stops timers from the
-	// round that just left the screen.
 	$effect(() => {
 		void challenge.id;
 		return () => {
@@ -165,10 +117,6 @@
 	function resolve(): void {
 		if (selectedLeft === null || selectedRight === null) return;
 
-		// Text equivalence, not object identity: any selected left+right pair
-		// whose texts form a valid pair anywhere in `challenge.pairs` counts,
-		// so two tiles carrying the same label (should one ever slip past the
-		// generator's dedupe) are interchangeable rather than unmatchable.
 		if (isValidPair(challenge.pairs[selectedLeft].a, challenge.pairs[selectedRight].b)) {
 			const leftPair = selectedLeft;
 			const rightPair = selectedRight;
@@ -203,23 +151,17 @@
 	}
 
 	function finish(): void {
-		onanswer({ mistakes }, lock.commit());
+		lock.commit();
+		onanswer({ mistakes });
 	}
 
-	/** What a tile is currently showing, in `TapOption`'s vocabulary. */
 	function stateOf(matched: boolean, selected: boolean, shaking: boolean) {
 		if (shaking) return 'wrong' as const;
 		if (matched) return 'correct' as const;
 		return selected ? ('selected' as const) : ('idle' as const);
 	}
 
-	/**
-	 * The left column is the target language, so picking a tile is a free chance
-	 * to hear it — the round is otherwise silent reading. Only on *selection*: a
-	 * deselecting tap is the learner taking a choice back, not asking again, and
-	 * `speak` cuts off whatever is playing anyway. Failures are swallowed inside
-	 * `speak`, so nothing here can stall the round.
-	 */
+	/** Only on selection: a deselecting tap is not asking to hear it. */
 	function tapLeft(pair: number): void {
 		if (busy || done || isMatchedLeft(pair)) return;
 		const selecting = selectedLeft !== pair;
@@ -293,16 +235,11 @@
 		flex-direction: column;
 	}
 
-	/*
-	  A notebook spread: two facing columns with the app's stitched hairline
-	  running down the seam between them. The tiles are opaque, so the rule only
-	  ever shows in the gutter — which is exactly where a seam belongs.
-	*/
 	.columns {
 		position: relative;
 		display: grid;
 		grid-template-columns: 1fr 1fr;
-		gap: 0.9rem;
+		gap: 0.75rem;
 	}
 
 	.columns::before {
@@ -321,20 +258,5 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.7rem;
-	}
-
-	/*
-	  No wide-screen rule, deliberately. Each side of the seam stays a single
-	  file of tiles at every width: the game is "scan one column, then the
-	  other", and folding a side into its own two-column grid to save height
-	  made that scan a zigzag and put a second, meaningless gutter beside the
-	  real seam. The learn route declines width in general (see layout.md); a
-	  taller round on a laptop is the right trade.
-	*/
-
-	@media (max-width: 400px) {
-		.columns {
-			gap: 0.6rem;
-		}
 	}
 </style>

@@ -1,6 +1,5 @@
-//! `write`: one Han character, written blanked inside a word the learner
-//! knows, on the writing ladder (`docs/writing.md`). The writer's facts grade
-//! it, never a button.
+//! `write`: one Han character, written blanked inside a word the learner knows.
+//! The writer's facts grade it, never a button.
 
 use sapling_srs::Grade;
 
@@ -44,9 +43,8 @@ fn failed(w: Written) -> bool {
     w.hinted || w.mistakes >= FAIL_MISTAKES
 }
 
-/// The grade a practice files. A hint or many mistakes is Again; with the
-/// outline visible the best is Hard, since tracing is not recall; from memory
-/// a clean write is Good and a few slips Hard. Never Easy.
+/// A hint or many mistakes is Again; with the outline visible the best is Hard,
+/// since tracing is not recall; from memory a clean write is Good. Never Easy.
 pub fn grade_of(w: Written) -> Grade {
     if failed(w) {
         Grade::Again

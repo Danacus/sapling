@@ -1,13 +1,8 @@
-/**
- * What the language picker shows and how it searches, from the runtime's CLDR
- * (`Intl.DisplayNames`) over `LANGUAGE_CODES` — no name table of our own. Pure,
- * so node runs it.
- */
+/** What the language picker shows and how it searches, from the runtime's CLDR. */
 import { foldDiacritics } from './fold';
 import { LANGUAGE_CODES } from './language-codes';
 
 export interface LanguageOption {
-	/** Canonical BCP-47, what the profile stores. */
 	tag: string;
 	/** CLDR English name, what the profile's name field and every prompt read. */
 	name: string;
@@ -30,7 +25,6 @@ export function canonicalTag(tag: string | undefined): string | undefined {
 
 let english: Intl.DisplayNames | undefined;
 
-/** CLDR's English name for a tag, or `undefined` where it has none. */
 export function englishName(tag: string): string | undefined {
 	english ??= new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' });
 	try {
@@ -78,7 +72,6 @@ export function languageOption(tag: string | undefined): LanguageOption | undefi
 
 let all: readonly LanguageOption[] | undefined;
 
-/** Every offered language, a variant sorted straight after its base language. */
 export function languageOptions(): readonly LanguageOption[] {
 	all ??= LANGUAGE_CODES.map(languageOption)
 		.filter((option): option is LanguageOption => option !== undefined)
@@ -122,7 +115,6 @@ function scoreField(field: string | undefined, query: string): number {
 	return matched === query.length ? Math.max(1, 20 - gaps) : 0;
 }
 
-/** How well `query` matches an option over its name, endonym and code; 0 is no match. */
 export function scoreLanguage(option: LanguageOption, query: string): number {
 	const key = searchKey(query);
 	if (!key) return 1;
@@ -133,7 +125,6 @@ export function scoreLanguage(option: LanguageOption, query: string): number {
 	);
 }
 
-/** The options matching `query`, best first; ties keep list order. */
 export function searchLanguages(
 	query: string,
 	options: readonly LanguageOption[] = languageOptions()

@@ -1,7 +1,5 @@
 //! The one random source: SplitMix64, seeded from the OS or by a caller that
-//! wants a replay. Shuffles, tie-breaks, reading rolls and minted ids all draw
-//! from it; a function that rolls takes `&mut dyn FnMut() -> f64` so a test can
-//! rig the draws.
+//! wants a replay.
 
 pub struct Rng(u64);
 

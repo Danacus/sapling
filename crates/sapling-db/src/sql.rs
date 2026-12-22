@@ -1,17 +1,10 @@
-//! The seam: synchronous SQLite, as an `exec`/`query` pair.
-//!
-//! Every rule in this crate is written against [`Sql`] and nothing else. The
-//! crate never opens a database; a host hands it one, and a host is free to
-//! back it with sqlite-wasm, rusqlite (`sapling-store`'s `rusqlite_sql`), or
-//! anything that speaks SQLite's dialect.
-//!
-//! Numbers bind the way sqlite-wasm binds a JavaScript `number`: an integral
-//! value as an `INTEGER`, anything else as a `REAL`. That keeps the stored
-//! bytes — and SQLite's own `max`/`coalesce` arithmetic over them — identical
-//! whichever core wrote the row.
+//! The seam: synchronous SQLite, lent by a host. The crate never opens a
+//! database.
 
 use std::fmt;
 use std::sync::Arc;
+
+use serde::de::DeserializeOwned;
 
 /// One bound parameter.
 #[derive(Debug, Clone, PartialEq)]
@@ -23,7 +16,8 @@ pub enum Param {
 }
 
 impl Param {
-    /// A JavaScript `number`, bound as sqlite-wasm would bind it.
+    /// Bound as sqlite-wasm binds a JavaScript `number`, integral as `INTEGER`, so
+    /// the stored bytes are the same whichever host wrote the row.
     pub fn number(x: f64) -> Param {
         if x.is_finite() && x.fract() == 0.0 && x.abs() < 9.0e18 {
             Param::Integer(x as i64)
@@ -36,49 +30,25 @@ impl Param {
         Param::Text(s.into())
     }
 
-    /// `value ?? null`.
     pub fn opt_text(s: Option<&str>) -> Param {
-        match s {
-            Some(s) => Param::Text(s.to_owned()),
-            None => Param::Null,
-        }
+        s.map_or(Param::Null, Param::text)
     }
 
-    /// `value ?? null`, for a number.
     pub fn opt_number(x: Option<f64>) -> Param {
-        match x {
-            Some(x) => Param::number(x),
-            None => Param::Null,
-        }
+        x.map_or(Param::Null, Param::number)
     }
 
-    /// `1`/`0`, which is how the read tables store a boolean.
     pub fn flag(b: bool) -> Param {
-        Param::Integer(if b { 1 } else { 0 })
+        Param::Integer(i64::from(b))
     }
-}
 
-impl From<&str> for Param {
-    fn from(s: &str) -> Self {
-        Param::Text(s.to_owned())
+    /// A value stored as JSON text.
+    pub fn json(value: &(impl serde::Serialize + ?Sized)) -> Result<Param> {
+        Ok(Param::Text(serde_json::to_string(value)?))
     }
-}
 
-impl From<String> for Param {
-    fn from(s: String) -> Self {
-        Param::Text(s)
-    }
-}
-
-impl From<f64> for Param {
-    fn from(x: f64) -> Self {
-        Param::number(x)
-    }
-}
-
-impl From<i64> for Param {
-    fn from(x: i64) -> Self {
-        Param::Integer(x)
+    pub fn opt_json(value: Option<&(impl serde::Serialize + ?Sized)>) -> Result<Param> {
+        value.map_or(Ok(Param::Null), Param::json)
     }
 }
 
@@ -91,12 +61,8 @@ pub enum SqlValue {
     Text(String),
 }
 
-/// One result row: the columns in `SELECT` order, by name.
-///
-/// The names live beside the values rather than in them, and are shared: a
-/// statement names its columns once and every row it returns points at that one
-/// list. A thousand-row page therefore allocates one header, not one `String`
-/// per cell — and `Arc`, not `Rc`, so a `Row` stays as `Send` as its values are.
+/// One result row. A statement's rows share one list of names, in an `Arc` so a
+/// `Row` stays `Send`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Row {
     names: Arc<[String]>,
@@ -112,28 +78,22 @@ impl Row {
         }
     }
 
-    /// One row of a batch that already knows its column names — see
-    /// [`Row::new`] for the one-off case.
     pub fn with_names(names: Arc<[String]>, values: Vec<SqlValue>) -> Row {
         Row { names, values }
     }
 
-    fn index_of(&self, name: &str) -> Option<usize> {
-        self.names.iter().position(|column| column == name)
-    }
-
     pub fn get(&self, name: &str) -> Result<&SqlValue> {
-        self.index_of(name)
+        let index = self.names.iter().position(|column| column == name);
+        index
             .and_then(|index| self.values.get(index))
             .ok_or_else(|| Error(format!("no column `{name}` in row")))
     }
 
-    /// Whether the query returned this column at all — `SELECT` lists differ.
-    pub fn has(&self, name: &str) -> bool {
-        self.index_of(name).is_some()
+    /// Every column with its value, in `SELECT` order.
+    pub fn columns(&self) -> impl Iterator<Item = (&str, &SqlValue)> {
+        self.names.iter().map(String::as_str).zip(&self.values)
     }
 
-    /// A `NOT NULL` number, `INTEGER` or `REAL`.
     pub fn f64(&self, name: &str) -> Result<f64> {
         self.opt_f64(name)?
             .ok_or_else(|| Error(format!("column `{name}` is NULL")))
@@ -148,7 +108,6 @@ impl Row {
         }
     }
 
-    /// A `NOT NULL` text column.
     pub fn text(&self, name: &str) -> Result<&str> {
         self.opt_text(name)?
             .ok_or_else(|| Error(format!("column `{name}` is NULL")))
@@ -161,10 +120,33 @@ impl Row {
             other => Err(Error(format!("column `{name}` is {other:?}, not TEXT"))),
         }
     }
+
+    /// A column stored by name, read with the enum's `from_name`.
+    pub fn named<T>(&self, name: &str, from_name: fn(&str) -> Option<T>) -> Result<T> {
+        self.opt_named(name, from_name)?
+            .ok_or_else(|| Error(format!("column `{name}` is NULL")))
+    }
+
+    pub fn opt_named<T>(&self, name: &str, from_name: fn(&str) -> Option<T>) -> Result<Option<T>> {
+        let Some(text) = self.opt_text(name)? else {
+            return Ok(None);
+        };
+        from_name(text)
+            .map(Some)
+            .ok_or_else(|| Error(format!("column `{name}` holds an unknown `{text}`")))
+    }
+
+    /// A column of JSON text, parsed.
+    pub fn json<T: DeserializeOwned>(&self, name: &str) -> Result<T> {
+        Ok(serde_json::from_str(self.text(name)?)?)
+    }
+
+    pub fn opt_json<T: DeserializeOwned>(&self, name: &str) -> Result<Option<T>> {
+        Ok(self.opt_text(name)?.map(serde_json::from_str).transpose()?)
+    }
 }
 
-/// Anything that stops a method: a SQLite error, a row that will not parse, a
-/// scheduler handed a state it cannot fold. Carries the message and nothing else.
+/// Anything that stops a method, as its message.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Error(pub String);
 
@@ -184,37 +166,53 @@ impl From<serde_json::Error> for Error {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// Synchronous SQLite. A statement either runs or returns rows.
+/// One column of text, off every row.
+pub fn texts<C: FromIterator<String>>(rows: &[Row], column: &str) -> Result<C> {
+    rows.iter()
+        .map(|row| Ok(row.text(column)?.to_owned()))
+        .collect()
+}
+
+/// `?, ?, ...` for an `IN` list.
+pub fn placeholders(count: usize) -> String {
+    vec!["?"; count].join(", ")
+}
+
 pub trait Sql {
-    /// Runs one statement — or, with no parameters, a whole script such as the DDL.
+    /// Runs one statement or, with no parameters, a whole script such as the DDL.
     fn exec(&self, sql: &str, params: &[Param]) -> Result<()>;
-    /// Runs one statement and returns every row it produced.
+
     fn query(&self, sql: &str, params: &[Param]) -> Result<Vec<Row>>;
 }
 
-impl<S: Sql + ?Sized> Sql for &S {
-    fn exec(&self, sql: &str, params: &[Param]) -> Result<()> {
-        (**self).exec(sql, params)
+impl dyn Sql + '_ {
+    /// The first row, if any.
+    pub fn row(&self, sql: &str, params: &[Param]) -> Result<Option<Row>> {
+        Ok(self.query(sql, params)?.into_iter().next())
     }
 
-    fn query(&self, sql: &str, params: &[Param]) -> Result<Vec<Row>> {
-        (**self).query(sql, params)
-    }
-}
-
-impl<S: Sql + ?Sized> Sql for Box<S> {
-    fn exec(&self, sql: &str, params: &[Param]) -> Result<()> {
-        (**self).exec(sql, params)
+    pub fn exists(&self, sql: &str, params: &[Param]) -> Result<bool> {
+        Ok(!self.query(sql, params)?.is_empty())
     }
 
-    fn query(&self, sql: &str, params: &[Param]) -> Result<Vec<Row>> {
-        (**self).query(sql, params)
+    /// Runs `body` in one transaction; an error rolls the whole thing back.
+    pub fn transaction<T>(&self, body: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.exec("BEGIN", &[])?;
+        let outcome = body();
+        let end = if outcome.is_ok() {
+            "COMMIT"
+        } else {
+            "ROLLBACK"
+        };
+        self.exec(end, &[])?;
+        outcome
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sapling_domain::types::ItemKind;
 
     #[test]
     fn integral_numbers_bind_as_integers() {
@@ -241,8 +239,17 @@ mod tests {
         assert_eq!(shared, owned);
         assert_eq!(shared.text("id").unwrap(), "a");
         assert_eq!(shared.f64("at").unwrap(), 7.0);
-        assert!(shared.has("at"));
-        assert!(!shared.has("device"));
         assert!(shared.get("device").is_err());
+    }
+
+    #[test]
+    fn a_name_column_takes_a_stored_name_and_refuses_anything_else() {
+        let kind = |text: &str| {
+            Row::new(vec![("kind".to_owned(), SqlValue::Text(text.into()))])
+                .named("kind", ItemKind::from_name)
+        };
+        assert_eq!(kind("vocab").unwrap(), ItemKind::Vocab);
+        assert!(kind("Vocab").is_err());
+        assert!(kind("").is_err());
     }
 }

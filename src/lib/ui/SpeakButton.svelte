@@ -1,15 +1,4 @@
-<!--
-  A speaker button that reads target-language text aloud.
-
-  Placed next to whatever text *is* the thing being learned — a prompt, a
-  sentence, a word in a list. Deliberately never hidden when speech is
-  unavailable: it renders disabled instead, so the affordance is discoverable
-  and Settings is where you go to turn it on.
-
-  It also never lets audio hold up a lesson. `speak()` swallows its own
-  failures, and the busy state is cleared in a `finally`, so a model that
-  refuses to load leaves a button that simply stops spinning.
--->
+<!-- Reads its text aloud. Disabled rather than hidden when speech is off, so it is discoverable. -->
 <script lang="ts">
 	import { speak, ttsAvailable } from '$lib/tts';
 
@@ -19,11 +8,8 @@
 		label = '',
 		size = 'md'
 	}: {
-		/** The target-language string to say. Blank disables the button. */
 		text: string;
-		/** The target language's BCP-47 tag (`targetTagOf`); absent speaks untagged. */
 		lang?: string;
-		/** Optional visible caption next to the icon, e.g. "Hear it". */
 		label?: string;
 		size?: 'sm' | 'md';
 	} = $props();
@@ -31,9 +17,6 @@
 	let busy = $state(false);
 
 	const phrase = $derived(text?.trim() ?? '');
-	// `ttsAvailable` reads the engine pref; re-evaluated whenever the text or
-	// language changes, which is often enough for a setting that lives on
-	// another page.
 	const disabled = $derived(phrase.length === 0 || !ttsAvailable(lang));
 
 	async function play(): Promise<void> {
@@ -105,8 +88,6 @@
 		padding: 0.2rem;
 	}
 
-	/* After `.sm` on purpose: a labelled button needs its horizontal padding
-	   back even at the small size. */
 	.speak.has-label {
 		padding: 0.35rem 0.7rem 0.35rem 0.55rem;
 		font-size: 0.82rem;
@@ -119,11 +100,6 @@
 		color: var(--accent);
 	}
 
-	.speak:focus-visible {
-		outline: none;
-		box-shadow: var(--ring);
-	}
-
 	.speak:disabled {
 		cursor: default;
 		opacity: 0.35;
@@ -133,17 +109,12 @@
 		display: inline-flex;
 	}
 
-	/* Sized in `em` so the `sm`/`md`/labelled font sizes above keep driving the
-	   icon exactly as they did when this was a glyph. */
 	.icon svg {
 		display: block;
 		width: 1.35em;
 		height: 1.35em;
 	}
 
-	/* Synthesizing (or downloading the model) — the two arcs breathe outwards
-	   in turn, which says "sound is coming" far better than a spinner on an
-	   icon with no meaningful rotation. */
 	.speak.busy {
 		cursor: progress;
 		color: var(--accent);

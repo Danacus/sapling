@@ -1,7 +1,5 @@
-//! Character writing, the Writing deck: candidates from words whose `read`
-//! card is stable, `write` cards folded in `(at, event id)` order whatever
-//! the arrival order, legacy `characterPracticed` folding as `write` reviews,
-//! and no write ever reaching a word's cards.
+//! The Writing deck: candidates from stable words, `write` cards folded in any
+//! arrival order, and no write reaching a word's cards.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -126,6 +124,21 @@ fn a_shared_character_is_offered_once_from_its_strongest_word() {
     );
 }
 
+/// Every `write` card: its character, ladder level and reviews.
+fn written(core: &Core) -> Vec<(String, f64, f64)> {
+    core.query("SELECT * FROM cards WHERE template = 'write'", &[])
+        .unwrap()
+        .iter()
+        .map(|card| {
+            (
+                card.text("subject").unwrap().to_owned(),
+                card.f64("level").unwrap(),
+                card.f64("reviews").unwrap(),
+            )
+        })
+        .collect()
+}
+
 #[test]
 fn practice_never_touches_a_word() {
     let clock = Rc::new(Cell::new(T0 + DAY));
@@ -140,8 +153,7 @@ fn practice_never_touches_a_word() {
     let count = reviews(&core);
 
     core.record_writing(&practice("学", 0, 0, false)).unwrap();
-    let folded = &core.get_characters().unwrap()[0];
-    assert_eq!((folded.level, folded.memory.reviews), (1, 1.0));
+    assert_eq!(written(&core), [("学".into(), 1.0, 1.0)]);
     assert_eq!(core.get_item("w1").unwrap(), before);
     assert_eq!(reviews(&core), count);
     for table in ["results", "challenges", "difficultyParts"] {
@@ -171,7 +183,7 @@ fn an_invalid_practice_is_refused() {
     let core = open(Rc::new(Cell::new(T0)));
     assert!(core.record_writing(&practice("学生", 0, 0, false)).is_err());
     assert!(core.record_writing(&practice("学", 4, 0, false)).is_err());
-    assert!(core.get_characters().unwrap().is_empty());
+    assert!(written(&core).is_empty());
 }
 
 #[test]
@@ -201,11 +213,14 @@ fn the_fold_is_the_same_in_either_arrival_order() {
     let reversed: Vec<Value> = rows.iter().rev().cloned().collect();
     backward.apply_remote(&reversed).unwrap();
 
-    let read = forward.get_characters().unwrap();
-    assert_eq!(read, backward.get_characters().unwrap());
+    let cards = "SELECT * FROM cards";
+    assert_eq!(
+        forward.query(cards, &[]).unwrap(),
+        backward.query(cards, &[]).unwrap()
+    );
     // The newest practice — a clean pass at level 1 — sets the level; the
     // legacy practices fold as `write` reviews, not legacy ones.
-    assert_eq!((read[0].level, read[0].memory.reviews), (2, 4.0));
+    assert_eq!(written(&forward), [("学".into(), 2.0, 4.0)]);
 }
 
 #[test]
@@ -221,9 +236,7 @@ fn a_new_card_review_and_a_legacy_practice_fold_into_one_write_card() {
     )])
     .unwrap();
     core.record_writing(&practice("学", 3, 0, false)).unwrap();
-    let read = core.get_characters().unwrap();
-    assert_eq!(read.len(), 1);
-    assert_eq!((read[0].level, read[0].memory.reviews), (3, 2.0));
+    assert_eq!(written(&core), [("学".into(), 3.0, 2.0)]);
     let legacy: Vec<f64> = core
         .query("SELECT legacy FROM cardReviews ORDER BY at", &[])
         .unwrap()

@@ -1,30 +1,16 @@
-//! The domain types persistence carries — the source of the wire types
-//! `src/lib/types.ts` re-exports.
+//! The domain types persistence carries, and the source of the TypeScript ones.
 //!
-//! Every struct derives both directions: the same shape is a `Backend`
-//! argument on the way in and a read result on the way out, and several are
-//! event payloads verbatim (`Profile` is `profileUpdated`, `Conversation` is
-//! `conversationStarted`,
-//! `ConversationExchange` is `turnAdded`, `ChallengeResult` is `resultLogged`).
-//! Each also derives `TS`: `pnpm core:types` writes its TypeScript declaration,
-//! doc comments included, into `src/lib/db/generated/` at build time.
-//!
-//! Optional fields follow zod's `.optional()` exactly: absent is fine, `null`
-//! is a parse error, and an absent field is *omitted* when written back rather
-//! than serialised as `null` — which is what `JSON.stringify` does with
-//! `undefined`, and what keeps `parseEvent(raw)` equal to `raw`. Each carries
-//! `#[ts(optional)]` beside its serde attributes, so TypeScript reads it as
-//! `field?: T`, never `T | null`.
+//! An optional field is absent or present, never `null`, and is omitted when
+//! absent: `absent_or` and `skip_serializing_if`, with `#[ts(optional)]` beside
+//! them.
 
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
 use crate::cards::WordCards;
 
-/// zod's `.optional()`: missing is `None`, present must parse, `null` does not.
-///
-/// Pair with `#[serde(default)]` so a missing key becomes `None` without ever
-/// reaching this function — serde's own `Option` would also accept `null`.
+/// A missing field is `None`, `null` is a parse error. Pair with
+/// `#[serde(default)]`; serde's own `Option` would accept `null`.
 pub fn absent_or<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
 where
     D: Deserializer<'de>,
@@ -48,16 +34,12 @@ pub enum Level {
     Advanced,
 }
 
-impl Level {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Level::Beginner => "beginner",
-            Level::Elementary => "elementary",
-            Level::Intermediate => "intermediate",
-            Level::Advanced => "advanced",
-        }
-    }
-}
+names!(Level {
+    Beginner => "beginner",
+    Elementary => "elementary",
+    Intermediate => "intermediate",
+    Advanced => "advanced",
+});
 
 /// What a knowledge item is: a word or phrase, or a grammar point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -67,14 +49,7 @@ pub enum ItemKind {
     Grammar,
 }
 
-impl ItemKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ItemKind::Vocab => "vocab",
-            ItemKind::Grammar => "grammar",
-        }
-    }
-}
+names!(ItemKind { Vocab => "vocab", Grammar => "grammar" });
 
 /// Grading outcome for a single answered challenge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -85,15 +60,7 @@ pub enum Verdict {
     Wrong,
 }
 
-impl Verdict {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Verdict::Correct => "correct",
-            Verdict::Almost => "almost",
-            Verdict::Wrong => "wrong",
-        }
-    }
-}
+names!(Verdict { Correct => "correct", Almost => "almost", Wrong => "wrong" });
 
 /// Where a reading text came from: written by the model from the vocabulary,
 /// or imported by the learner.
@@ -104,14 +71,7 @@ pub enum TextSource {
     Imported,
 }
 
-impl TextSource {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            TextSource::Generated => "generated",
-            TextSource::Imported => "imported",
-        }
-    }
-}
+names!(TextSource { Generated => "generated", Imported => "imported" });
 
 /// Who opens a conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -149,65 +109,79 @@ pub struct Profile {
     pub target_language: String,
     /// The canonical BCP-47 tag the picker chose for `native_language`.
     /// Absent on profiles typed as free text before the picker existed.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub native_language_tag: Option<String>,
     /// The tag for `target_language`; voice, dictation and romanization route
     /// on it, and with none they do nothing language-specific.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub target_language_tag: Option<String>,
-    /// **Deprecated: never read.** The learner used to pick a level; every
-    /// prompt now reads it off the library instead (`sapling-llm`'s
-    /// `level_for`). Still required here because an older build on another
-    /// synced device needs it to parse a profile, so a new profile is written
-    /// `beginner` and an edited one keeps whatever it had.
+    /// Deprecated, never read: older builds need it to parse a profile, so a
+    /// new one writes `beginner` and an edit keeps what it had.
     pub level: Level,
-    /// **Deprecated: never read.** Topics the learner once picked; `about`
-    /// personalises better and is all a prompt carries now. Kept, like
-    /// `level`, for older builds only: a new profile writes `[]` and an edit
-    /// keeps the stored list.
+    /// Deprecated, never read: kept for older builds. A new profile writes `[]`
+    /// and an edit keeps the stored list.
     pub interests: Vec<String>,
-    /// The learner describing themselves in their own words — job, city,
-    /// family, tastes, whatever they care to say. Written on the profile page
-    /// and sent (capped, see `MAX_ABOUT_CHARS` in `$lib/llm`) with every
-    /// generation request, so scenarios can be set in their actual life
-    /// instead of a generic one. Never required: absent or blank simply
-    /// personalizes nothing.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    /// The learner in their own words, sent (capped) with every generation
+    /// request.
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub about: Option<String>,
     /// OpenRouter model id, e.g. `'openai/gpt-4o-mini'`.
     pub model: String,
     /// Epoch milliseconds.
     pub created_at: f64,
-    /// The success rate challenges are pitched at. Absent on every profile
-    /// written before it existed, which reads as `normal`; a change takes
-    /// effect on the next pick and rebuilds nothing.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    /// The success rate challenges are pitched at; absent reads as `normal`.
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub aim: Option<Aim>,
 }
 
-/// How hard the learner wants their challenges: the chance of a right answer
-/// serving aims at (`sapling-challenges`' `data/model.json`: easier, normal
-/// and harder are 90%, 80% and 70%).
+impl Profile {
+    /// Whether there are characters to write: by tag, or by name on a profile
+    /// from before the language picker.
+    pub fn learns_chinese(&self) -> bool {
+        let named = |language: &str| {
+            let language = language.trim().to_lowercase();
+            matches!(language.split('-').next(), Some("zh" | "cmn"))
+                || ["chinese", "mandarin", "putonghua", "中文", "普通话"]
+                    .iter()
+                    .any(|name| language.contains(name))
+        };
+        named(
+            self.target_language_tag
+                .as_deref()
+                .unwrap_or(&self.target_language),
+        )
+    }
+}
+
+/// What every prompt knows about the learner. The level a prompt is pitched at
+/// is read off the library, never off the profile.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct LearnerProfile {
+    pub native_language: String,
+    pub target_language: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub about: Option<String>,
+}
+
+impl From<&Profile> for LearnerProfile {
+    fn from(profile: &Profile) -> LearnerProfile {
+        let about = profile.about.as_deref().map(str::trim);
+        LearnerProfile {
+            native_language: profile.native_language.clone(),
+            target_language: profile.target_language.clone(),
+            about: about.filter(|a| !a.is_empty()).map(str::to_owned),
+        }
+    }
+}
+
+/// The chance of a right answer serving aims at: easier, normal and harder are
+/// 90%, 80% and 70%.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum Aim {
@@ -217,15 +191,7 @@ pub enum Aim {
     Harder,
 }
 
-impl Aim {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Aim::Easier => "easier",
-            Aim::Normal => "normal",
-            Aim::Harder => "harder",
-        }
-    }
-}
+names!(Aim { Easier => "easier", Normal => "normal", Harder => "harder" });
 
 /* -------------------------------------------------------------------------- */
 /* Knowledge items                                                             */
@@ -237,11 +203,7 @@ impl Aim {
 pub struct HistoryEntry {
     pub at: f64,
     pub grade: f64,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub device: Option<String>,
 }
@@ -256,34 +218,19 @@ pub struct KnowledgeItem {
     pub term: String,
     /// The meaning in the learner's native language.
     pub meaning: String,
-    /// Latin-script reading of `term`, for target languages that are not
-    /// written in the Latin script (pinyin, romaji, revised romanization, ...).
-    /// Absent for Latin-script languages.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    /// Reading of `term` for a language not written in the Latin script.
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub romanization: Option<String>,
     /// Optional usage notes, gender, conjugation hints, etc.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub notes: Option<String>,
     /// Epoch milliseconds.
     pub introduced_at: f64,
-    /// The word's cards, derived by the core as of the read (`docs/cards.md`).
-    /// Every read that hands out a word attaches them; an item built by hand
-    /// (an argument to `upsertItems`) has none.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    /// The word's cards as of the read. Every read attaches them; an item built
+    /// by hand has none.
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub cards: Option<WordCards>,
 }
@@ -302,42 +249,32 @@ pub struct ChallengeResult {
     pub answer_given: String,
     /// Epoch milliseconds.
     pub at: f64,
-    /// The help level the challenge was shown at — `sapling-challenges`' `help.rs`
-    /// names them (`pick-6`, `typed-hidden`, `listening`). What the difficulty
-    /// model learns from; absent on an answer logged before it was recorded,
-    /// which replay reconstructs instead.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    /// The help level the challenge was shown at (`help.rs`). Absent on an old
+    /// answer, for which replay reconstructs it.
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub shown: Option<String>,
 }
 
-/// Everything the learner did on one local calendar day, read straight off
-/// the base tables — there is no aggregate to keep in step. `count` keeps its
-/// old name: it is the answers given in drills, and the home screen's strip
-/// reads it. The rest is what a day looks like beyond the drill: how those
-/// answers went, how many distinct words were reviewed by any route, how many
-/// were looked up while reading, and how many joined the garden.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+/// What the learner did on one local calendar day.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, TS)]
 pub struct DailyActivity {
     pub day: String,
-    pub count: f64,
+    /// Challenges answered; the next three split them.
+    pub answers: f64,
     pub correct: f64,
     pub almost: f64,
     pub wrong: f64,
+    /// Card reviews.
     pub reviewed: f64,
     pub lookups: f64,
+    /// Words added to the garden.
     pub added: f64,
 }
 
-/// The deck at the end of one local day, replayed from each card's reviews:
-/// `due` is the review backlog, `cards` every card reviewed at least once by
-/// then, `mature` those whose stability had reached the mature line. A day no
-/// count moved on is absent.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+/// The deck at the end of one local day: cards due, reviewed at least once, and
+/// stable enough to be mature.
+#[derive(Debug, Clone, PartialEq)]
 pub struct DeckDay {
     pub day: String,
     pub due: f64,
@@ -359,19 +296,12 @@ impl StudySource {
     pub fn is_text(&self) -> bool {
         *self == StudySource::Text
     }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            StudySource::Text => "text",
-            StudySource::Textbook => "textbook",
-        }
-    }
 }
 
-/// What kind of study a session was: taking the language in (reading a text,
-/// following its recording), putting it out (a conversation), practice
-/// (answering challenges), reading a textbook in the page viewer, adding
-/// words to the vocabulary, or writing characters.
+names!(StudySource { Text => "text", Textbook => "textbook" });
+
+/// What kind of study a session was: `input` is reading or following a
+/// recording, `output` a conversation, `textbook` the page viewer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum StudyMode {
@@ -384,36 +314,28 @@ pub enum StudyMode {
     Review,
 }
 
-impl StudyMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            StudyMode::Input => "input",
-            StudyMode::Output => "output",
-            StudyMode::Practice => "practice",
-            StudyMode::Textbook => "textbook",
-            StudyMode::Words => "words",
-            StudyMode::Writing => "writing",
-            StudyMode::Review => "review",
-        }
-    }
-}
+names!(StudyMode {
+    Input => "input",
+    Output => "output",
+    Practice => "practice",
+    Textbook => "textbook",
+    Words => "words",
+    Writing => "writing",
+    Review => "review",
+});
 
-/// One mode's study in one whole local hour, read straight off the base
-/// tables — the neutral shape a study-time leaderboard is fed from.
+/// One mode's study in one local hour.
 ///
-/// `id` is `"{mode}-{hour start, epoch ms}"`, so every synced device folds the
-/// same log into the same ids and a receiver that upserts by id never counts
-/// an hour twice. The numbers are totals for the hour, not deltas: a span that
-/// arrives late from another device changes the total in place.
+/// `id` is `"{mode}-{hour start, epoch ms}"` and the numbers are totals, so a
+/// receiver that upserts by id never counts an hour twice.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct StudySession {
     pub id: String,
     /// The earliest activity inside the hour.
     pub at: f64,
     pub mode: StudyMode,
-    /// Active minutes in the hour, to 0.1 — `0` for practice, words and
-    /// writing, which are counted instead; `review` is counted and has its
-    /// reviews' durations too.
+    /// Active minutes in the hour, to 0.1; `0` for the modes that are counted
+    /// instead.
     pub minutes: f64,
     /// Challenges answered in the hour — practice only, `0` otherwise.
     pub answers: f64,
@@ -430,44 +352,25 @@ pub struct StudySession {
 /* Reading                                                                     */
 /* -------------------------------------------------------------------------- */
 
-/// One unit of a `ReadingText`, as its source cut it: a subtitle cue, or a
-/// paragraph of prose.
-///
-/// Stored as the source had it and never re-cut: a cue keeps the span it was
-/// shown for, and sentences exist only on screen, where the reader splits a
-/// segment too long for one page (`$lib/reading`'s `paginate`).
+/// One unit of a `ReadingText`, exactly as its source cut it: a subtitle cue,
+/// or a paragraph of prose.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct Segment {
     /// The segment in the target language, verbatim apart from trimming.
     pub text: String,
-    /// When this segment is spoken, in milliseconds from the start of the
-    /// media it was imported from — present only for a text imported as
-    /// subtitles. Offsets into a recording, not epoch times. Both or neither
-    /// with `end`.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    /// When this segment is spoken, in milliseconds into the recording. Both or
+    /// neither with `end`.
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub start: Option<f64>,
     /// End of `start`'s span, same units and the same all-or-nothing rule.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub end: Option<f64>,
 }
 
-/// What a text's segment timings are timings *into*: the recording the
-/// learner imported the subtitles from.
-///
-/// A reference, never the media itself — nothing about a video is small enough
-/// or ours enough to put in a log that syncs to every paired device. A `file`
-/// keeps only the name, enough to ask "is this the one?" when the text is
-/// opened again; a `youtube` keeps the id, which is the whole address.
+/// The recording a text's timings are into. A reference, never the media: a
+/// file keeps only its name.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum ReadingMedia {
@@ -520,23 +423,14 @@ where
     })
 }
 
-/// A text the learner reads (or listens to) for comprehension — written by the
-/// model from their vocabulary, or imported from a paste, a file or a video's
-/// subtitles.
+/// A text the learner reads or listens to: written by the model, or imported.
 ///
-/// Only the text: no readings, no translations, no glossary. Everything the
-/// reader shows about a word (its status, its reading, whether it is
-/// highlighted) is derived at render time from the vocabulary and the
-/// learner's marks.
+/// This is what `addText` takes and every read returns, with `segments`
+/// resolved. The `textAdded` payload names its body as an immutable object
+/// (`events.rs`).
 ///
-/// This is what `addText` takes and every read returns, `segments` always
-/// resolved — not the `textAdded` payload, which carries the body inline or
-/// names an immutable object (`events.rs`' `TextAdded`), and whose body a
-/// `textRevised` may since have replaced. A read returns the current one.
-///
-/// A `textAdded` written before segments were the stored unit carries
-/// `sentences` with a `reading`, a `translation` and a `glossary` beside them;
-/// `sentences` reads as `segments` and the rest is dropped on the way in.
+/// A `textAdded` written before a text was only its text carried more; the rest
+/// is dropped on the way in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ReadingText {
@@ -545,25 +439,15 @@ pub struct ReadingText {
     pub title: String,
     pub source: TextSource,
     /// The learner's topic, when a generated text was asked for one.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub topic: Option<String>,
     /// The text as its source cut it — one per cue, or one per paragraph.
     #[serde(alias = "sentences")]
     pub segments: Vec<Segment>,
-    /// The recordings the segment timings belong to: at most one `youtube` and
-    /// one `file` ([`valid_media`]), the same recording both. Set at import and
-    /// replaced whole by `textMediaSet`. Absent is none; a single object (the
-    /// shape before a text could hold two) reads as a list of one.
-    #[serde(
-        default,
-        deserialize_with = "one_or_many",
-        skip_serializing_if = "Vec::is_empty"
-    )]
+    /// At most one `youtube` and one `file`, the same recording both. A single
+    /// object, the older shape, reads as a list of one.
+    #[serde(default, deserialize_with = "one_or_many", skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<ReadingMedia>>", optional)]
     pub media: Vec<ReadingMedia>,
     /// Epoch milliseconds.
@@ -580,11 +464,7 @@ pub struct ReadingText {
 pub struct ConversationLine {
     pub text: String,
     /// Absent for targets already written in the Latin script.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub reading: Option<String>,
 }
@@ -597,6 +477,8 @@ pub enum ConversationOutcome {
     Failed,
 }
 
+names!(ConversationOutcome { Achieved => "achieved", Failed => "failed" });
+
 /// The scene both sides play, fixed for a conversation's whole life.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -607,36 +489,20 @@ pub struct ConversationScenario {
     pub teacher_role: String,
     pub learner_role: String,
     /// Native language: the concrete thing the learner is trying to accomplish.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub goal: Option<String>,
     /// Native language: the obstacle or hidden constraint the teacher plays.
     /// Kept out of the learner's view while the scene is in play.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub complication: Option<String>,
     pub first_speaker: Speaker,
     /// The teacher's opening line — present exactly when it speaks first.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub opener: Option<ConversationLine>,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub opener_translation: Option<String>,
 }
@@ -645,11 +511,7 @@ pub struct ConversationScenario {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct ConversationCorrection {
     pub corrected: ConversationLine,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub note: Option<String>,
 }
@@ -662,27 +524,17 @@ pub struct ConversationAction {
     pub ok: bool,
 }
 
-/// What the learner wrote, with what came back *about* it.
-///
-/// `heard` and `correction` arrive with the *next* teacher turn and belong to
-/// this bubble, so they are stored on it.
+/// What the learner wrote, with what came back about it: `heard` and
+/// `correction` arrive with the next teacher turn and are stored here.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct ConversationLearnerTurn {
     pub role: LearnerRole,
     /// Exactly what they typed, never the corrected version.
     pub text: String,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub heard: Option<ConversationLine>,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub correction: Option<ConversationCorrection>,
 }
@@ -693,28 +545,16 @@ pub struct ConversationLearnerTurn {
 pub struct ConversationTeacherTurn {
     pub role: TeacherRole,
     pub reply: ConversationLine,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub translation: Option<String>,
     pub actions: Vec<ConversationAction>,
     /// Present on the turn where the scene's goal resolves (won or lost).
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub outcome: Option<ConversationOutcome>,
     /// Short native-language note summarizing how the scene ended.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub outcome_note: Option<String>,
 }
@@ -727,11 +567,7 @@ pub struct Conversation {
     pub id: String,
     pub scenario: ConversationScenario,
     /// What the learner asked to talk about, when they asked for anything.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub topic: Option<String>,
     /// Epoch milliseconds.
@@ -739,23 +575,15 @@ pub struct Conversation {
 }
 
 /// The unit of persistence: one learner message and the teacher turn that
-/// answered it, stored together because that is the only state the turn loop
-/// can resume from. `learner` is absent only at index 0, where the scenario's
-/// opener seeds the transcript.
-///
-/// Identity is `(conversationId, index)`, derived from the content and so the
-/// same on every device.
+/// answered it. `learner` is absent only at index 0, the scenario's opener. Its
+/// identity is `(conversationId, index)`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ConversationExchange {
     pub conversation_id: String,
     /// Position in the transcript, from 0.
     pub index: f64,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub learner: Option<ConversationLearnerTurn>,
     pub teacher: ConversationTeacherTurn,
@@ -782,7 +610,7 @@ pub struct ConversationSummary {
 
 /// `getConversation`'s answer: the scene and its whole transcript in `index`
 /// order.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct ConversationDetail {
     pub conversation: Conversation,
     pub exchanges: Vec<ConversationExchange>,

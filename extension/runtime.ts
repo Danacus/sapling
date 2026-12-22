@@ -16,10 +16,18 @@ export type RuntimeMessage =
 	/** Page script → background: keep this word. */
 	| { type: 'collect'; entry: Omit<InboxEntry, 'id'> };
 
-/** Every runtime answer is one of these, so a failure crosses as a value. */
-export type RuntimeAnswer = { reply: unknown } | { error: string };
+/** Answers a runtime message, a failure as a value. Returns `true`, which keeps the channel open. */
+export function answerRuntime(
+	answer: Promise<unknown>,
+	sendResponse: (response: unknown) => void
+): true {
+	answer.then(
+		(reply) => sendResponse({ reply }),
+		(cause: unknown) => sendResponse({ error: cause instanceof Error ? cause.message : 'failed' })
+	);
+	return true;
+}
 
-/** Send and unwrap: the reply, or a rejection carrying the other side's error. */
 export async function send(message: RuntimeMessage, tabId?: number): Promise<unknown> {
 	const answer = (await (tabId === undefined
 		? api.runtime.sendMessage(message)

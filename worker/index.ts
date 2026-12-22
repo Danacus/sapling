@@ -1,27 +1,7 @@
 /**
- * Sapling's sync backend: one Durable Object per learner, and nothing else.
- *
- * It assigns every event a sequence number and hands events back in that order.
- * It never merges, never reads a payload and never rewrites anything — every
- * merge rule lives in `crates/sapling-db/src/materialize.rs` and is order-independent, so
- * the order here is a cursor, not a decision.
- *
- * Access control is the pairing phrase, carried as `Authorization: Bearer`.
- * The room is named `SHA-256(phrase)` (`room.ts`), so a caller who cannot
- * produce the phrase cannot address the room; `SYNC_ALLOWED_PHRASES` narrows a
- * personal deployment to a fixed set so a leaked URL is not free storage.
- *
- * Beside the log a room holds **content objects** (`docs/content-objects.md`
- * §5): immutable bytes named by their SHA-256, which events reference instead
- * of carrying a text's body. The Worker verifies a hash on the way in and
- * stores the bytes unread; the `owner`/`objects`/`retire` an event declares are
- * recorded as two sets (edges, retirements) for a later GC, and nothing
- * deletes yet.
- *
- * Only handlers and Durable Object classes may be exported from here — workerd
- * rejects anything else — so the pure request parsing lives in `protocol.ts`.
- *
- * Deploy with `pnpm sync:deploy`, run it locally with `pnpm sync:dev`.
+ * One Durable Object per learner: it orders events and stores content objects, and never merges
+ * or reads a payload. The pairing phrase is the access control (`docs/sync.md`). workerd allows
+ * only handlers and Durable Object classes as exports here.
  */
 import { normalizePhrase } from './phrase';
 import {
@@ -35,12 +15,7 @@ import {
 } from './protocol';
 import { roomIdForPhrase } from './room';
 
-/**
- * `*` because it is not what protects the log — the phrase is. CORS decides
- * which *browser* origins may read a reply and has never applied to `curl`, and
- * pinning it to the Pages origin is not available anyway: preview deployments
- * each get their own hostname.
- */
+/** The phrase protects the log, not CORS, and every preview deployment has its own hostname. */
 const CORS = {
 	'Access-Control-Allow-Origin': '*',
 	'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
@@ -50,11 +25,7 @@ const CORS = {
 
 type Env = {
 	SYNC_ROOM: DurableObjectNamespace;
-	/**
-	 * Optional allow-list of pairing phrases, comma-separated. Unset, any
-	 * well-formed phrase opens a room; set it (`wrangler secret put
-	 * SYNC_ALLOWED_PHRASES`) and only the listed learners are served.
-	 */
+	/** Optional comma-separated allow-list; unset, any well-formed phrase opens a room. */
 	SYNC_ALLOWED_PHRASES?: string;
 };
 
@@ -78,7 +49,6 @@ function text(body: string, status = 200): Response {
 	return new Response(body, { status, headers: { 'Content-Type': 'text/plain', ...CORS } });
 }
 
-/** Whether this deployment will serve the given (normalised) phrase. */
 function isAllowed(env: Env, phrase: string): boolean {
 	const allowed = env.SYNC_ALLOWED_PHRASES?.trim();
 	if (!allowed) return true;
@@ -88,7 +58,6 @@ function isAllowed(env: Env, phrase: string): boolean {
 		.includes(phrase);
 }
 
-/** One learner's log, in the Durable Object's own SQLite. */
 export class SyncRoom implements DurableObject {
 	private readonly sql: SqlStorage;
 
@@ -101,9 +70,8 @@ export class SyncRoom implements DurableObject {
 			   seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE, type TEXT,
 			   at INTEGER, device TEXT, payload TEXT)`
 		);
-		// Content objects and their ownership, as sets: an edge or a retirement
-		// pushed twice, or in any order, leaves the same rows. An edge does not
-		// require its object to be here — blobs and events arrive separately.
+		// Sets, so a repeated or reordered push leaves the same rows. An edge may arrive before its
+		// object.
 		this.sql.exec(
 			`CREATE TABLE IF NOT EXISTS objects (
 			   hash TEXT PRIMARY KEY, bytes TEXT NOT NULL, size INTEGER NOT NULL)`
@@ -159,9 +127,8 @@ export class SyncRoom implements DurableObject {
 		if (bytes.byteLength > MAX_OBJECT_BYTES) return text('Payload too large\n', 413);
 		if ((await objectHash(bytes)) !== hash) return text('Bad request\n', 400);
 
-		// Stored as TEXT, so the bytes must be UTF-8. `ignoreBOM` keeps a leading
-		// BOM in the string, so the stored text re-encodes to exactly the bytes
-		// that were hashed.
+		// `ignoreBOM` keeps a leading BOM, so the text re-encodes to exactly the bytes that were
+		// hashed.
 		let body: string;
 		try {
 			body = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -218,9 +185,7 @@ export class SyncRoom implements DurableObject {
 			}
 		}
 
-		// Read back one by one: an id that was already here has a seq the pusher
-		// still needs, and DO SQLite allows at most 100 bound variables per
-		// statement, so one `IN (...)` over a page of 500 fails.
+		// Read back one by one: DO SQLite allows at most 100 bound variables per statement.
 		const seqs: Record<string, number> = {};
 		for (const event of events) {
 			const row = this.sql
@@ -276,9 +241,7 @@ export default {
 			return text('Not found\n', 404);
 		}
 
-		// One answer for "no phrase", "malformed phrase" and "not allowed" alike:
-		// telling a caller which it got would let them use the endpoint to test
-		// phrases.
+		// One answer for every refusal, or the endpoint could be used to test phrases.
 		const phrase = bearerPhrase(request.headers.get('Authorization'));
 		const roomId = phrase === undefined ? undefined : await roomIdForPhrase(phrase);
 		if (phrase === undefined || roomId === undefined || !isAllowed(env, phrase)) {

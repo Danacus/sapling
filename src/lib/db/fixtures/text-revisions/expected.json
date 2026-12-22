@@ -1,13 +1,21 @@
 {
 	"getAllItems": [],
 	"getItem": {},
-	"getPool": [],
-	"poolSize": 0,
-	"getChallengesByIds": [],
-	"recentResults": [],
-	"getRatings": [],
-	"getDailyActivity": [],
-	"deckHistory": [],
+	"tables": {
+		"challenges": [],
+		"results": [],
+		"ratings": [],
+		"writeCards": []
+	},
+	"activity": {
+		"today": "2024-03-12",
+		"streak": 0,
+		"longestStreak": 0,
+		"activeDays": 0,
+		"answers": 0,
+		"days": [],
+		"months": []
+	},
 	"studySessions": [],
 	"getTexts": [
 		{
@@ -60,7 +68,6 @@
 		"text-never": null
 	},
 	"missingObjects": [],
-	"getCharacters": [],
 	"writingSession": [],
 	"getReviewSettings": {
 		"templates": {
@@ -100,12 +107,6 @@
 	"reviewDecks": [
 		{
 			"deck": "words",
-			"due": 0,
-			"owed": 0,
-			"new": 0
-		},
-		{
-			"deck": "writing",
 			"due": 0,
 			"owed": 0,
 			"new": 0

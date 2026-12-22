@@ -1,20 +1,11 @@
-/**
- * Where ← and → take an open word card, and where a word scrolled out of its
- * container has to be brought back to — the two pure questions the reader's
- * and the page viewer's word popover ask. Words are positions (a line and an
- * index into it), because both screens hold the open word as a position.
- */
-
-/** A word's position: line `line`, token `word` of it. */
-export interface WordAt {
+interface WordAt {
 	line: number;
 	word: number;
 }
 
 /**
- * The next (`dir` 1) or previous (`dir` -1) tappable token after `at`, across
- * lines, within lines `[range.start, range.end)` — a page, never the whole
- * text. A token is tappable when it has a `key`. `undefined` at either end.
+ * The next (`dir` 1) or previous (`dir` -1) tappable token after `at` on this page, or
+ * `undefined`.
  */
 export function stepWord(
 	lines: readonly (readonly { key?: string }[])[],
@@ -37,7 +28,6 @@ export function stepWord(
 	return undefined;
 }
 
-/** A box in viewport pixels. */
 export interface Box {
 	left: number;
 	top: number;
@@ -46,9 +36,8 @@ export interface Box {
 }
 
 /**
- * How far to scroll a container (`view`) so `target` sits inside it with
- * `margin` to spare: nothing on an axis where it already does, else enough to
- * centre it on that axis, so a popover above or below it has room too.
+ * How far to scroll `view` so `target` sits inside it: nothing where it already does, else
+ * enough to centre it.
  */
 export function revealDelta(view: Box, target: Box, margin = 0): { x: number; y: number } {
 	const axis = (start: number, size: number, at: number, length: number) =>

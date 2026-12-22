@@ -1,37 +1,6 @@
 <!--
-  Word order: build the sentence out of shuffled tiles.
-
-  A tray the learner fills and a bank of tiles below it. Tapping a bank tile
-  appends it to the tray; tapping a tray tile takes it back out. Nothing
-  submits on its own — a misplaced tap must always be recoverable before
-  committing, exactly as in multiple choice.
-
-  The tray always shows `answerTokens.length` slots — placed tiles, then a
-  dashed empty slot for each one still missing — so the target length is
-  visible before the first tap, not discovered by building a correct-looking
-  fragment and having it rejected. Once every slot is filled the remaining
-  bank tiles disable themselves (`TapOption`'s own disabled skin, not a
-  scoped override): there is nowhere left to put them, and taking a tray tile
-  back re-enables the bank. Check stays disabled until the count matches,
-  since a short arrangement can never be right.
-
-  `challenge.prompt` is the native-language anchor, always written by
-  generation; whether it is *shown* is the session's serve-time call
-  (`presentation.showHint`, from `$lib/challenges/serve`), and some rows
-  written by an earlier build lack it altogether. Where it shows it is the prompt, the way it always
-  was: the native sentence says what to build, not in which order, so it is
-  support rather than the answer. Without it the tiles are the whole puzzle.
-
-  Grading compares the *texts* the learner arranged to `answerTokens`, never the
-  tile indices they came from. That is what keeps a sentence using the same word
-  twice (or a distractor that happens to read like a real tile) from failing an
-  arrangement that is, on the page, exactly right. It is an exact comparison and
-  never 'almost': the learner chose from a closed set rather than spelling
-  anything, so there is no typo to be generous about.
-
-  The tray is joined for display with `joinTokens`, the same helper the resolver
-  used to build `challenge.answer` — so what the learner reads back is assembled
-  by the same rule as the answer it is graded against, spaces or no spaces.
+	Build the sentence out of shuffled tiles. The tray shows a slot per missing word, so the
+	length is visible from the start.
 -->
 <script lang="ts">
 	import type { ChallengeProps } from '$lib/challenges/props';
@@ -43,19 +12,12 @@
 	import TapOption from '$lib/challenges/blocks/TapOption.svelte';
 	import WordBank from '$lib/challenges/blocks/WordBank.svelte';
 
-	// Both languages are offered to every challenge component; this one needs
-	// neither — the prompt is native, the tiles are target, and both are printed
-	// rather than spoken.
 	let { challenge, screen, onanswer, tokenize = null }: ChallengeProps<'word-order'> = $props();
 
 	const readings = $derived({ sentence: screen.readings, byTerm: new Map<string, boolean>() });
 	const showHint = $derived(screen.showHint);
 
-	/**
-	 * Tile *positions* the learner has placed, in the order they placed them.
-	 * Positions rather than texts, so two tiles reading the same word stay two
-	 * distinct tiles on screen; the texts behind them are what grading uses.
-	 */
+	/** Positions, not texts, so two tiles reading the same word stay distinct. */
 	let placed = $state<number[]>([]);
 
 	const lock = createAnswerLock(
@@ -65,12 +27,6 @@
 		}
 	);
 
-	/**
-	 * The stored tile positions this served challenge shows — the resolved
-	 * presentation's distractor count, which is every stored tray entry when
-	 * `presentation` was not supplied, so a bare render (tests) keeps showing
-	 * every stored tile.
-	 */
 	const visibleIndices = $derived(screen.tiles);
 
 	const bank = $derived(
@@ -82,23 +38,15 @@
 	const chosen = $derived(placed.map((index) => challenge.tiles[index]));
 	const sentence = $derived(joinTokens(chosen));
 
-	/** A short answer can never be right, so Check stays disabled until every slot is filled. */
 	const full = $derived(placed.length === challenge.answerTokens.length);
 	const ready = $derived(full && !lock.locked);
 
-	/**
-	 * Empty slots after the placed tiles, one per tile the sentence still
-	 * needs — the tray's dashed-frame emptiness, now per missing word instead
-	 * of one message across the whole box, so the learner can see the target
-	 * length before they've placed anything and watch it close as they go.
-	 */
 	const openSlots = $derived(
 		Array.from({ length: Math.max(0, challenge.answerTokens.length - placed.length) })
 	);
 
 	const askedIn = $derived(challenge.instruction ?? 'Put the words in order');
 
-	/** One tile's reading decision: its own word's roll, tray and bank both. */
 	function slotFor(index: number) {
 		return readingSlot(
 			tokenize,
@@ -119,16 +67,13 @@
 	}
 
 	/**
-	 * Exact sequence equality, by text. See the component note.
-	 *
-	 * Punctuation-only tiles are ignored on both sides: the resolver no longer
-	 * produces them, but rows generated before it merged punctuation into its
-	 * neighbouring word still carry tiles like "？" — and forgetting one is not
-	 * a language mistake worth failing the arrangement over.
+	 * Compared by text. Punctuation-only tiles, which older rows carry, are ignored on both
+	 * sides.
 	 */
 	function submit(): void {
 		if (!ready) return;
-		onanswer({ positions: placed }, lock.commit());
+		lock.commit();
+		onanswer({ positions: placed });
 	}
 
 	function onFormSubmit(event: SubmitEvent): void {
@@ -184,12 +129,6 @@
 		flex-direction: column;
 	}
 
-	/*
-	  The slot the sentence gets written into: tinted paper inside a stitched
-	  frame, closed at the foot by a solid rule the tiles sit on. The dashed
-	  frame is the app's one motif doing the job it does everywhere else —
-	  marking a space that is waiting to be filled in.
-	*/
 	.tray {
 		display: flex;
 		flex-wrap: wrap;
@@ -209,12 +148,6 @@
 		border-bottom-color: var(--accent);
 	}
 
-	/*
-	  A slot the sentence still needs: the same dashed frame the tray itself
-	  wears before anything is placed, now one per missing word instead of one
-	  message across the whole box — it is what lets the learner see the
-	  target length up front and watch it close as they place tiles.
-	*/
 	.slot {
 		flex: 0 0 auto;
 		width: 2.4rem;

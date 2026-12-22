@@ -1,15 +1,7 @@
-/**
- * Every shape a YouTube link arrives in, and the ones that must not be taken
- * for one. The id is what ends up in an iframe, so the negatives matter as much
- * as the positives: a host test that passed `youtube.com.example.net` would be
- * a link the learner pasted deciding what this app embeds.
- */
-
 import { describe, expect, it } from 'vitest';
 
 import { isVideoId, videoIdFrom } from './youtube-url';
 
-/** One real-shaped id, reused, so a failure is about the parse and not the value. */
 const ID = 'dQw4w9WgXcQ';
 
 describe('videoIdFrom', () => {

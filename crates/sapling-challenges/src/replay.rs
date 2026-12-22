@@ -1,14 +1,8 @@
 //! From a log of answers to what the model learns from: each answer's
-//! challenge, the help level it was shown at, and each word's memory just
-//! before it — FSRS's retrievability on the card the kind exercises (`read`
-//! when that card had no review yet), folded from the card's reviews that came
-//! strictly earlier.
+//! challenge, its help level, and each word's memory just before it.
 //!
-//! One implementation for both callers: the materializer hands in its read
-//! tables, and the calibration command hands in an export, folded here the way
-//! the merge rules fold it. Answers replay in `(at, id)` order rather than
-//! arrival order, so every device derives the same numbers from the same log
-//! whichever order sync delivered it in.
+//! Answers replay in `(at, id)` order, so every device derives the same numbers
+//! from the same log.
 
 use std::collections::{HashMap, HashSet};
 
@@ -109,9 +103,8 @@ impl Card<'_> {
     }
 }
 
-/// The answers the model learns from, in replay order. An answer is passed
-/// over when its challenge is unknown or a match round, when a word it names
-/// no longer exists, or when it records a help level this build cannot read.
+/// The answers the model learns from, in replay order. One is passed over when
+/// its challenge, a word or its help level is unknown, or it is a match round.
 pub fn observations(input: &ReplayInput) -> Vec<Observation> {
     let known: HashSet<&str> = input.items.iter().map(|i| i.id.as_str()).collect();
     let mut cards: HashMap<(&str, Template), Card> = HashMap::new();
@@ -220,12 +213,7 @@ pub fn busiest_profile(events: &[SyncEvent]) -> Option<String> {
         .map(|(id, _)| id.to_owned())
 }
 
-/// One profile's log folded the way the merge rules fold it: the first add of
-/// an item or challenge wins, a delete wins over everything, a word card's
-/// review is one per event less those undone, a legacy review one per `(item,
-/// at, device)` read as `read` with an amendment replacing the one it names,
-/// and an overturn sets the verdict its answer replays at (`correct` over
-/// `almost` should two name one answer), wherever in the log either sits.
+/// One profile's log folded the way the merge rules fold it.
 pub fn input_from_events(events: &[SyncEvent], profile: &str) -> ReplayInput {
     let mut items: Vec<ReplayItem> = Vec::new();
     let mut seen_items: HashSet<String> = HashSet::new();

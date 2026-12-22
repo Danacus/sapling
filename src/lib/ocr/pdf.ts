@@ -1,11 +1,5 @@
-/**
- * A PDF as pages OCR can read. The screen is pdf.js's own viewer, over the
- * same `PDFDocumentProxy` this opens (`proxy`, handed to `PDFViewer`); what
- * this module adds is the reading side: each page rasterised at a fixed long
- * side for OCR, and — where the PDF has real text — the lines pdf.js finds in
- * it, in the same shape OCR answers, so the overlay never knows which it got.
- */
-import type { PDFDocumentProxy } from 'pdfjs-dist';
+/** A PDF as pages OCR can read, and the text the PDF itself holds in the shape OCR answers. */
+import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 
 import type { OcrLine, Raster } from './pipeline';
 
@@ -26,16 +20,22 @@ export interface ViewerDocument {
 	proxy: PDFDocumentProxy;
 	count: number;
 	page(n: number): Promise<ViewerPage>;
-	/** Page `n` small, as an object URL the caller revokes; no text, no raster. */
 	thumbnail(n: number): Promise<string>;
 	close(): void;
 }
 
-function canvasOf(width: number, height: number): HTMLCanvasElement {
+/** The page on a white canvas, scaled by what `scaleFor` answers for its long side. */
+async function draw(page: PDFPageProxy, scaleFor: (longSide: number) => number) {
+	const { width, height } = page.getViewport({ scale: 1 });
+	const viewport = page.getViewport({ scale: scaleFor(Math.max(width, height)) });
 	const canvas = document.createElement('canvas');
-	canvas.width = Math.max(1, Math.round(width));
-	canvas.height = Math.max(1, Math.round(height));
-	return canvas;
+	canvas.width = Math.max(1, Math.round(viewport.width));
+	canvas.height = Math.max(1, Math.round(viewport.height));
+	const context = canvas.getContext('2d')!;
+	context.fillStyle = '#fff';
+	context.fillRect(0, 0, canvas.width, canvas.height);
+	await page.render({ canvas, canvasContext: context, viewport }).promise;
+	return { canvas, viewport };
 }
 
 function rasterOf(canvas: HTMLCanvasElement): Raster {
@@ -62,10 +62,8 @@ interface TextItemLike {
 }
 
 /**
- * pdf.js text items, joined into lines: items on one baseline that continue
- * left to right are one line, a gap wider than a quarter em becomes a space.
- * Inside an item the characters are spaced evenly — glyph widths would need
- * the font, and an underline only needs to be close.
+ * pdf.js items on one baseline joined into lines, with characters spaced evenly: an underline
+ * only needs to be close.
  */
 export function linesOfItems(
 	items: TextItemLike[],
@@ -117,7 +115,6 @@ export function linesOfItems(
 
 let loaded: Promise<typeof import('pdfjs-dist')> | undefined;
 
-/** pdf.js with its worker configured; imported once, on first use. */
 function pdfjsModule() {
 	return (loaded ??= (async () => {
 		await import('./stream-iterator');
@@ -129,11 +126,7 @@ function pdfjsModule() {
 	})());
 }
 
-/**
- * pdf.js's viewer components and the two enums its options take. The viewer
- * module reads the API from `globalThis.pdfjsLib`, which loading pdf.js sets,
- * so it is only ever imported after it.
- */
+/** The viewer reads the API from `globalThis.pdfjsLib`, so it is only imported after pdf.js. */
 export async function viewerModule() {
 	const pdfjs = await pdfjsModule();
 	const viewer = await import('pdfjs-dist/web/pdf_viewer.mjs');
@@ -158,14 +151,9 @@ export async function openPdf(file: File): Promise<ViewerDocument> {
 		count: doc.numPages,
 		async page(n) {
 			const page = await doc.getPage(n);
-			const natural = page.getViewport({ scale: 1 });
-			const scale = Math.min(4, Math.max(1, LONG_SIDE / Math.max(natural.width, natural.height)));
-			const viewport = page.getViewport({ scale });
-			const canvas = canvasOf(viewport.width, viewport.height);
-			const context = canvas.getContext('2d')!;
-			context.fillStyle = '#fff';
-			context.fillRect(0, 0, canvas.width, canvas.height);
-			await page.render({ canvas, canvasContext: context, viewport }).promise;
+			const { canvas, viewport } = await draw(page, (long) =>
+				Math.min(4, Math.max(1, LONG_SIDE / long))
+			);
 			const content = await page.getTextContent();
 			const items = content.items.flatMap((item) => ('str' in item ? [item as TextItemLike] : []));
 			const textLines = linesOfItems(
@@ -178,15 +166,7 @@ export async function openPdf(file: File): Promise<ViewerDocument> {
 		},
 		async thumbnail(n) {
 			const page = await doc.getPage(n);
-			const natural = page.getViewport({ scale: 1 });
-			const viewport = page.getViewport({
-				scale: THUMB_SIDE / Math.max(natural.width, natural.height)
-			});
-			const canvas = canvasOf(viewport.width, viewport.height);
-			const context = canvas.getContext('2d')!;
-			context.fillStyle = '#fff';
-			context.fillRect(0, 0, canvas.width, canvas.height);
-			await page.render({ canvas, canvasContext: context, viewport }).promise;
+			const { canvas } = await draw(page, (long) => THUMB_SIDE / long);
 			return blobUrl(canvas);
 		},
 		close() {

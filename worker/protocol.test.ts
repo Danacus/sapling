@@ -1,10 +1,3 @@
-/**
- * The request-parsing half of the sync backend, which is where a mistake would
- * be quiet: a bearer header that normalises differently from the client's puts
- * two devices in two rooms, and an unclamped `limit` lets a caller ask a Durable
- * Object for its whole log in one response. The Durable Object itself needs
- * workerd and is exercised with `wrangler dev`.
- */
 import { describe, expect, it } from 'vitest';
 
 import {

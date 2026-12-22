@@ -1,16 +1,6 @@
-/**
- * Repository-level query shape: the things worth pinning down are that a lean
- * read stays lean (`poolSize`, `getAllItems`'s default column list) and that a
- * narrower `WHERE` still tells the truth (`upsertItems`'s add-vs-update split).
- *
- * Runs against a real store — the same WASM SQLite the browser runs, in
- * memory — so what is asserted is the query's actual behaviour.
- */
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
-	addConversation,
-	addExchange,
 	addText,
 	createProfile,
 	deleteConversation,
@@ -26,15 +16,13 @@ import {
 	importSource,
 	listProfiles,
 	markWord,
-	poolSize,
 	recordLookup,
 	saveProfile,
 	setActiveProfile,
-	setTextMedia,
-	upsertItems
+	setTextMedia
 } from '$lib/db';
 import { setBackendForTesting } from './backend';
-import { makeTestBackend, type TestBackend } from './backend.testing';
+import { makeTestBackend, type TestBackend, upsertItems } from './backend.testing';
 import type {
 	Challenge,
 	Conversation,
@@ -44,6 +32,10 @@ import type {
 } from '$lib/types';
 
 let store: TestBackend;
+
+/** As another device's log brings them, ids and places included. */
+const addConversation = (row: Conversation) => store.commit('conversationStarted', row);
+const addExchange = (row: ConversationExchange) => store.commit('turnAdded', row);
 
 beforeEach(async () => {
 	store = await makeTestBackend();
@@ -142,22 +134,6 @@ describe('language profiles', () => {
 	});
 });
 
-describe('poolSize', () => {
-	it('counts the pool without reading its rows', async () => {
-		expect(await poolSize()).toBe(0);
-
-		await store.commit('challengeAdded', { challenge, generatedAt: 1000 });
-		expect(await poolSize()).toBe(1);
-	});
-
-	it('excludes reported challenges, same as getPool', async () => {
-		await store.commit('challengeAdded', { challenge, generatedAt: 1000 });
-		await store.commit('challengeReported', { challengeId: 'c1' });
-
-		expect(await poolSize()).toBe(0);
-	});
-});
-
 describe('getAllItems', () => {
 	it("attaches each word's cards, a legacy review folded as `read`", async () => {
 		await upsertItems([item('i1', '书', 1000)]);
@@ -238,9 +214,6 @@ describe('reading texts', () => {
 		expect(await getText('t1')).toBeUndefined();
 	});
 
-	// The follow view is built entirely out of these two, and both live in the
-	// payload rather than in a column of their own — so the thing that can quietly
-	// break them is the event schema, which strips whatever it is not told about.
 	it('keeps a subtitle import’s timings and its media reference', async () => {
 		const imported: ReadingText = {
 			id: 't3',
@@ -331,9 +304,6 @@ describe('word marks', () => {
 
 describe('recordLookup', () => {
 	it('keeps every tap, and leaves itemId null when the word is untracked', async () => {
-		// Nothing reads `lookups` yet, so the query is the assertion: two taps on
-		// the same word must be two rows, because the count is the signal a later
-		// slice reads.
 		await recordLookup('  书  ', 't1', 'i1');
 		await recordLookup('书', 't1');
 

@@ -185,63 +185,158 @@
 			}
 		}
 	},
-	"getPool": [],
-	"poolSize": 0,
-	"getChallengesByIds": [],
-	"recentResults": [],
-	"getRatings": [],
-	"getDailyActivity": [
-		{
-			"day": "2024-03-10",
-			"count": 0,
-			"correct": 0,
-			"almost": 0,
-			"wrong": 0,
-			"reviewed": 2,
-			"lookups": 0,
-			"added": 2
-		},
-		{
-			"day": "2024-03-11",
-			"count": 0,
-			"correct": 0,
-			"almost": 0,
-			"wrong": 0,
-			"reviewed": 2,
-			"lookups": 0,
-			"added": 0
-		},
-		{
-			"day": "2024-03-12",
-			"count": 0,
-			"correct": 0,
-			"almost": 0,
-			"wrong": 0,
-			"reviewed": 2,
-			"lookups": 0,
-			"added": 0
+	"tables": {
+		"challenges": [],
+		"results": [],
+		"ratings": [],
+		"writeCards": [
+			{
+				"id": "write:学",
+				"template": "write",
+				"subject": "学",
+				"fsrsCard": {
+					"due": 1710234060000,
+					"stability": 0.37539482,
+					"difficulty": 8.378632,
+					"elapsed_days": 1,
+					"scheduled_days": 0,
+					"learning_steps": 0,
+					"reps": 2,
+					"lapses": 0,
+					"state": 1,
+					"last_review": 1710234000000
+				},
+				"reviews": 2,
+				"firstReviewAt": 1710147600000,
+				"lastReviewAt": 1710234000000,
+				"lastReviewId": "p-2",
+				"level": 0
+			}
+		]
+	},
+	"activity": {
+		"today": "2024-03-12",
+		"streak": 3,
+		"longestStreak": 3,
+		"activeDays": 3,
+		"answers": 0,
+		"days": [
+			{
+				"day": "2024-03-10",
+				"answers": 0,
+				"correct": 0,
+				"almost": 0,
+				"wrong": 0,
+				"reviewed": 2,
+				"lookups": 0,
+				"added": 2,
+				"total": 4,
+				"shade": 4,
+				"minutes": 0,
+				"sessions": [
+					{
+						"id": "words-1710061200000",
+						"at": 1710061200000,
+						"mode": "words",
+						"minutes": 0,
+						"answers": 0,
+						"words": 2,
+						"characters": 0,
+						"reviews": 0
+					}
+				]
+			},
+			{
+				"day": "2024-03-11",
+				"answers": 0,
+				"correct": 0,
+				"almost": 0,
+				"wrong": 0,
+				"reviewed": 2,
+				"lookups": 0,
+				"added": 0,
+				"total": 2,
+				"shade": 2,
+				"minutes": 0,
+				"sessions": [
+					{
+						"id": "writing-1710147600000",
+						"at": 1710147600000,
+						"mode": "writing",
+						"minutes": 0,
+						"answers": 0,
+						"words": 0,
+						"characters": 1,
+						"reviews": 0
+					}
+				]
+			},
+			{
+				"day": "2024-03-12",
+				"answers": 0,
+				"correct": 0,
+				"almost": 0,
+				"wrong": 0,
+				"reviewed": 2,
+				"lookups": 0,
+				"added": 0,
+				"total": 2,
+				"shade": 2,
+				"minutes": 0.1,
+				"sessions": [
+					{
+						"id": "review-1710234000000",
+						"at": 1710234000000,
+						"mode": "review",
+						"minutes": 0.1,
+						"answers": 0,
+						"words": 0,
+						"characters": 0,
+						"reviews": 1
+					},
+					{
+						"id": "writing-1710234000000",
+						"at": 1710234000000,
+						"mode": "writing",
+						"minutes": 0,
+						"answers": 0,
+						"words": 0,
+						"characters": 1,
+						"reviews": 0
+					}
+				]
+			}
+		],
+		"months": [
+			{
+				"month": "2024-03",
+				"activeDays": 3,
+				"answers": 0,
+				"accepted": 0,
+				"reviewed": 6,
+				"lookups": 0,
+				"added": 2
+			}
+		],
+		"deck": {
+			"from": "2024-03-10",
+			"due": [
+				1,
+				1,
+				1
+			],
+			"cards": [
+				2,
+				3,
+				3
+			],
+			"mature": [
+				0,
+				0,
+				0
+			]
 		}
-	],
-	"deckHistory": [
-		{
-			"day": "2024-03-10",
-			"due": 1,
-			"cards": 2,
-			"mature": 0
-		},
-		{
-			"day": "2024-03-11",
-			"due": 1,
-			"cards": 3,
-			"mature": 0
-		},
-		{
-			"day": "2024-03-12",
-			"due": 1,
-			"cards": 3,
-			"mature": 0
-		}
-	],
+	},
 	"studySessions": [
 		{
 			"id": "words-1710061200000",
@@ -287,25 +382,6 @@
 	"getTexts": [],
 	"getText": {},
 	"missingObjects": [],
-	"getCharacters": [
-		{
-			"character": "学",
-			"level": 0,
-			"memory": {
-				"state": "learning",
-				"due": 1710234060000,
-				"retrievability": 1,
-				"stability": 0.3753948211669922,
-				"strength": 0.0928194584276737,
-				"reviews": 2,
-				"lapses": 0,
-				"status": "auto",
-				"entered": true,
-				"leech": false,
-				"lastReview": 1710234000000
-			}
-		}
-	],
 	"writingSession": [
 		{
 			"character": "学",
@@ -509,12 +585,6 @@
 			"deck": "words",
 			"due": 0,
 			"owed": 0,
-			"new": 2
-		},
-		{
-			"deck": "writing",
-			"due": 1,
-			"owed": 1,
 			"new": 2
 		}
 	],

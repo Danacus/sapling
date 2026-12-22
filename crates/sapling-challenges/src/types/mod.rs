@@ -89,15 +89,6 @@ pub struct Served {
     pub shown: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct ChallengeTypeInfo {
-    #[serde(rename = "type")]
-    pub tag: String,
-    pub reviews: bool,
-    pub pooled: bool,
-}
-
 pub trait ChallengePlugin: 'static {
     const TAG: &'static str;
     const REVIEWS: bool;
@@ -151,9 +142,6 @@ macro_rules! challenge_types {
             pub const ALL: &'static [ChallengeType] = &[$(ChallengeType::$variant),+];
             pub const fn as_str(self) -> &'static str { match self { $(Self::$variant => $tag),+ } }
             pub fn parse(name: &str) -> Option<Self> { Self::ALL.iter().copied().find(|kind| kind.as_str() == name) }
-            pub fn info(self) -> ChallengeTypeInfo {
-                match self { $(Self::$variant => ChallengeTypeInfo { tag: $tag.to_owned(), reviews: $module::$plugin::REVIEWS, pooled: $module::$plugin::POOLED }),+ }
-            }
         }
 
         pub const STORED_TYPES: &[&str] = &[$($tag),+];

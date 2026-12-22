@@ -1,15 +1,11 @@
 /**
- * The seam, not the cycle: the cycle's promises are `crates/sapling-sync`'s
- * tests, and its merge rules `sapling-store`'s two-device test. What is pinned
- * here is what this host adds — its `fetch` and its `Backend` lent to the wasm
- * `sync` export and read back correctly, the configuration it reads, one
- * cycle at a time, and the record Settings shows.
- *
- * The store is the real one — the same wasm core, in memory. Only `fetch` is fake.
+ * The seam only: the cycle is tested in `crates/sapling-sync`. The store is real and only
+ * `fetch` is fake.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TestBackend } from '$lib/db/backend.testing';
+import { fakeStorage } from '$lib/storage.testing';
 
 const T0 = 1_700_000_000_000;
 const PHRASE = 'ABCDEFGHJKMNPQRSTVWX';
@@ -21,26 +17,10 @@ vi.stubEnv('VITE_SYNC_URL', SERVER);
 const { setBackendForTesting } = await import('$lib/db/backend');
 const { makeTestBackend } = await import('$lib/db/backend.testing');
 const { getProfile } = await import('$lib/db/repositories');
-const { runSync, isSyncConfigured, lastSyncOutcome, pairDevice, probeSync } = await import('./run');
+const { runSync, lastSyncOutcome, pairDevice, probeSync } = await import('./run');
 const { getSyncPhrase, isSyncEnabled } = await import('./config');
-const { formatPhrase, isValidPhrase, mintPhrase, normalizePhrase, PHRASE_LENGTH } =
-	await import('./core');
-
-class MemoryStorage {
-	private readonly entries = new Map<string, string>();
-	getItem(key: string): string | null {
-		return this.entries.get(key) ?? null;
-	}
-	setItem(key: string, value: string): void {
-		this.entries.set(key, String(value));
-	}
-	removeItem(key: string): void {
-		this.entries.delete(key);
-	}
-	clear(): void {
-		this.entries.clear();
-	}
-}
+const { formatPhrase, isValidPhrase, mintPhrase, normalizePhrase } = await import('./core');
+const { PHRASE_LENGTH } = await import('$lib/db/generated/sync');
 
 let store: TestBackend;
 
@@ -50,7 +30,7 @@ function enable(): void {
 }
 
 beforeEach(async () => {
-	const storage = new MemoryStorage();
+	const storage = fakeStorage();
 	storage.setItem('ll.syncDevice', 'devA');
 	vi.stubGlobal('localStorage', storage);
 	store = await makeTestBackend('devA');
@@ -161,9 +141,9 @@ describe('runSync', () => {
 	});
 
 	it('is configured only when switched on, built in and paired', () => {
-		expect(isSyncConfigured()).toBe(false);
+		expect(isSyncEnabled()).toBe(false);
 		enable();
-		expect(isSyncConfigured()).toBe(true);
+		expect(isSyncEnabled()).toBe(true);
 	});
 
 	it('records a failure as an outcome, never a rejection', async () => {

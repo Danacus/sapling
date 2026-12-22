@@ -1,7 +1,7 @@
-//! `cargo run -p sapling-captions --features native --example transcript -- <video_id> [lang] [--auto]`
-//!
-//! Lists a video's caption tracks and prints the first cues of one, live — the
-//! check for whether YouTube still answers the way `innertube` expects.
+//! `cargo run -p sapling-captions --features native --example transcript --
+//! <video_id> [lang] [--auto]`
+//! Prints a video's caption tracks and first cues, live: does YouTube still
+//! answer the way `innertube` expects?
 
 use std::env;
 

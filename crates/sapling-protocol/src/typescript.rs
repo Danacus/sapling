@@ -1,38 +1,16 @@
-//! The TypeScript side of the wire, generated into `src/lib/db/generated/`
-//! like the wasm build beside it: gitignored, rewritten by `pnpm core:types`,
-//! which every `pnpm dev|build|check|test` runs after `core:wasm`.
-//!
-//! Every type is `ts-rs`'s own export, one file per type, integers as `number`.
-//! Written here by hand are only what `ts-rs` cannot derive: `backend.ts` (the
-//! `Backend` interface, `BACKEND_METHODS` and `EXPORT_VERSION`, from the method
-//! table in `lib.rs`), `llm.ts` (the `Llm` interface, `LLM_METHODS` and the
-//! prompt caps, from the table in `llm.rs`), `challenges.ts` (the synchronous
-//! `Challenges` interface and `CHALLENGE_METHODS`, from `challenges.rs`),
-//! `sync.ts` (the `Sync` interface, `SYNC_METHODS` and the phrase's constants,
-//! from `sync.rs`), `captions.ts` (the `Captions` interface and
-//! `CAPTION_METHODS`, from `captions.rs`), `taal.ts` (the `Taal` interface,
-//! `TAAL_METHODS` and the client's constants, from `taal.rs`),
-//! `Payloads.ts` (each event type's payload) and `index.ts`, which re-exports
-//! every type file.
+//! The TypeScript side of the wire, written to `src/lib/db/generated/` by `pnpm
+//! core:types`.
 
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
+use serde_json::{json, Value};
 use ts_rs::{Config, TypeVisitor, TS};
 
-use sapling_challenges::stream::MATCH_PAIRS_EVERY;
-use sapling_db::core::{ExportEnvelope, EXPORT_VERSION};
-use sapling_domain::cards::ReviewSettings;
-use sapling_domain::events::{
-    CardReviewUndone, CardReviewed, CardStatusSet, ChallengeAdded, ChallengeReported,
-    ChallengeServed, CharacterPracticed, ConversationDeleted, EventType, ItemAdded, ItemDeleted,
-    ItemReviewed, ItemUpdated, ResultOverturned, ReviewAmended, Studied, TextAdded, TextDeleted,
-    TextMediaSet, TextRevised, TextbookAdded, TextbookDeleted, WordLookedUp, WordMarked,
-};
-use sapling_domain::types::{ChallengeResult, Conversation, ConversationExchange, Profile};
-use sapling_llm::gloss::MAX_GLOSS_WORDS;
+use sapling_db::export::{ExportEnvelope, EXPORT_VERSION};
+use sapling_domain::events::{visit_payloads, EventType, PayloadVisitor};
 use sapling_llm::lesson::REQUEST_ITEMS;
-use sapling_llm::reading::{MAX_FOCUS_WORDS, MAX_TOPIC_CHARS};
+use sapling_llm::reading::MAX_TOPIC_CHARS;
 use sapling_llm::{Endpoint, LlmError, ProgressStep, TokenUsage, MAX_ABOUT_CHARS};
 use sapling_srs::FsrsCardState;
 use sapling_sync::{BAD_PHRASE, PHRASE_LENGTH};
@@ -43,7 +21,7 @@ use crate::challenges::{challenge_methods, visit_challenge_types};
 use crate::llm::{llm_methods, visit_llm_types};
 use crate::sync::{sync_methods, visit_sync_types};
 use crate::taal::{taal_methods, visit_taal_types};
-use crate::{methods, visit_method_types, INTERFACE_DOCS};
+use crate::{methods, visit_method_types};
 
 /// One `Backend` method, as the table declares it.
 pub(crate) struct Method {
@@ -67,66 +45,45 @@ impl TypeVisitor for Export<'_> {
     }
 }
 
-/// Exports a payload type and names it for `Payloads.ts`.
-fn payload<T: TS + 'static>(cfg: &Config) -> (String, PathBuf) {
-    T::export_all(cfg).expect("export");
-    (T::ident(cfg), T::output_path().expect("a declared type"))
+/// `Payloads.ts`: every event type's payload, by wire name.
+struct Payloads<'a> {
+    cfg: &'a Config,
+    imports: String,
+    map: String,
 }
 
-/// `Payloads.ts`. The `match` is exhaustive, so a new event type does not
-/// compile until it names its payload here.
-fn payloads(cfg: &Config) -> String {
-    let mut imports = String::new();
-    let mut map = String::new();
-    for kind in EventType::ALL {
-        let (name, path) = match kind {
-            EventType::ItemAdded => payload::<ItemAdded>(cfg),
-            EventType::ItemReviewed => payload::<ItemReviewed>(cfg),
-            EventType::ReviewAmended => payload::<ReviewAmended>(cfg),
-            EventType::ItemUpdated => payload::<ItemUpdated>(cfg),
-            EventType::ItemDeleted => payload::<ItemDeleted>(cfg),
-            EventType::ChallengeAdded => payload::<ChallengeAdded>(cfg),
-            EventType::ChallengeServed => payload::<ChallengeServed>(cfg),
-            EventType::ChallengeReported => payload::<ChallengeReported>(cfg),
-            EventType::ResultLogged => payload::<ChallengeResult>(cfg),
-            EventType::ProfileUpdated => payload::<Profile>(cfg),
-            EventType::TextAdded => payload::<TextAdded>(cfg),
-            EventType::TextDeleted => payload::<TextDeleted>(cfg),
-            EventType::WordMarked => payload::<WordMarked>(cfg),
-            EventType::WordLookedUp => payload::<WordLookedUp>(cfg),
-            EventType::ConversationStarted => payload::<Conversation>(cfg),
-            EventType::TurnAdded => payload::<ConversationExchange>(cfg),
-            EventType::ConversationDeleted => payload::<ConversationDeleted>(cfg),
-            EventType::ResultOverturned => payload::<ResultOverturned>(cfg),
-            EventType::Studied => payload::<Studied>(cfg),
-            EventType::TextRevised => payload::<TextRevised>(cfg),
-            EventType::TextbookAdded => payload::<TextbookAdded>(cfg),
-            EventType::TextbookDeleted => payload::<TextbookDeleted>(cfg),
-            EventType::TextMediaSet => payload::<TextMediaSet>(cfg),
-            EventType::CharacterPracticed => payload::<CharacterPracticed>(cfg),
-            EventType::CardReviewed => payload::<CardReviewed>(cfg),
-            EventType::CardReviewUndone => payload::<CardReviewUndone>(cfg),
-            EventType::CardStatusSet => payload::<CardStatusSet>(cfg),
-            EventType::ReviewSettingsSet => payload::<ReviewSettings>(cfg),
-        };
+impl PayloadVisitor for Payloads<'_> {
+    fn visit<T: TS + 'static>(&mut self, kind: EventType) {
+        T::export_all(self.cfg).expect("export");
+        let name = T::ident(self.cfg);
+        let path = T::output_path().expect("a declared type");
         let module = path.with_extension("");
         let _ = writeln!(
-            imports,
+            self.imports,
             "import type {{ {name} }} from './{}';",
             module.display()
         );
-        let _ = writeln!(map, "  {}: {name};", kind.as_str());
+        let _ = writeln!(self.map, "  {}: {name};", kind.as_str());
     }
-    format!("{imports}\nexport type Payloads = {{\n{map}}};\n")
+}
+
+fn payloads(cfg: &Config) -> String {
+    let mut out = Payloads {
+        cfg,
+        imports: String::new(),
+        map: String::new(),
+    };
+    visit_payloads(&mut out);
+    format!(
+        "{}\nexport type Payloads = {{\n{}}};\n",
+        out.imports, out.map
+    )
 }
 
 /// One interface member per method; `asynchronous` wraps the answer in a `Promise`.
 fn members(out: &mut String, methods: &[Method], asynchronous: bool) {
     for method in methods {
-        out.push_str("  /**\n");
-        for line in method.docs {
-            let _ = writeln!(out, "   *{line}");
-        }
+        let _ = writeln!(out, "  /**{} */", method.docs.concat());
         let params: Vec<String> = method
             .params
             .iter()
@@ -137,141 +94,110 @@ fn members(out: &mut String, methods: &[Method], asynchronous: bool) {
         } else {
             method.returns.clone()
         };
-        let _ = writeln!(
-            out,
-            "   */\n  {}({}): {returns};",
-            method.name,
-            params.join(", ")
+        let _ = writeln!(out, "  {}({}): {returns};", method.name, params.join(", "));
+    }
+}
+
+/// One method table as a module: its interface, then the constants beside it.
+struct Module<'a> {
+    interface: &'a str,
+    docs: &'a str,
+    methods: Vec<Method>,
+    asynchronous: bool,
+    constants: Vec<(&'a str, Value)>,
+}
+
+impl Module<'_> {
+    fn text(&self, types: &str) -> String {
+        let mut out = format!(
+            "import type {{ {types} }} from './index';\n\n/** {} */\nexport interface {} {{\n",
+            self.docs, self.interface
         );
+        members(&mut out, &self.methods, self.asynchronous);
+        out.push_str("}\n");
+        for (name, value) in &self.constants {
+            let _ = writeln!(out, "\nexport const {name} = {value};");
+        }
+        out
     }
 }
 
-/// `llm.ts`: the model calls' table as a TypeScript interface.
-fn llm(names: &[String]) -> String {
-    let cfg = Config::new().with_large_int("number");
-    let methods = llm_methods(&cfg);
-    let mut out = format!(
-        "import type {{ {} }} from './index';\n\n/** The model calls, run on the window thread over `fetch`. */\nexport interface Llm {{\n",
-        names.join(", ")
-    );
-    members(&mut out, &methods, true);
-    out.push_str("}\n\nexport const LLM_METHODS = [\n");
-    for method in &methods {
-        let _ = writeln!(out, "  '{}',", method.name);
-    }
-    let _ = writeln!(
-        out,
-        "] as const;\n\nexport const MAX_FOCUS_WORDS = {MAX_FOCUS_WORDS};\nexport const MAX_TOPIC_CHARS = {MAX_TOPIC_CHARS};\nexport const MAX_ABOUT_CHARS = {MAX_ABOUT_CHARS};\nexport const REQUEST_ITEMS = {REQUEST_ITEMS};\nexport const MAX_GLOSS_WORDS = {MAX_GLOSS_WORDS};"
-    );
-    out
-}
-
-/// `challenges.ts`: the challenge decisions' table as a synchronous interface.
-fn challenges(names: &[String]) -> String {
-    let cfg = Config::new().with_large_int("number");
-    let methods = challenge_methods(&cfg);
-    let mut out = format!(
-        "import type {{ {} }} from './index';\n\n/** The challenge decisions, run on the window thread. */\nexport interface Challenges {{\n",
-        names.join(", ")
-    );
-    members(&mut out, &methods, false);
-    out.push_str("}\n\nexport const CHALLENGE_METHODS = [\n");
-    for method in &methods {
-        let _ = writeln!(out, "  '{}',", method.name);
-    }
-    let _ = writeln!(
-        out,
-        "] as const;\n\nexport const MATCH_PAIRS_EVERY = {MATCH_PAIRS_EVERY};"
-    );
-    out
-}
-
-/// `sync.ts`: the sync client's table as a TypeScript interface.
-fn sync(names: &[String]) -> String {
-    let cfg = Config::new().with_large_int("number");
-    let methods = sync_methods(&cfg);
-    let mut out = format!(
-        "import type {{ {} }} from './index';\n\n/** The sync client, run on the window thread over `fetch` and the `Backend`. */\nexport interface Sync {{\n",
-        names.join(", ")
-    );
-    members(&mut out, &methods, true);
-    out.push_str("}\n\nexport const SYNC_METHODS = [\n");
-    for method in &methods {
-        let _ = writeln!(out, "  '{}',", method.name);
-    }
-    let _ = writeln!(
-        out,
-        "] as const;\n\nexport const PHRASE_LENGTH = {PHRASE_LENGTH};\nexport const BAD_PHRASE = {};",
-        serde_json::to_string(BAD_PHRASE).expect("a string")
-    );
-    out
-}
-
-/// `captions.ts`: the captions table as a TypeScript interface.
-fn captions(names: &[String]) -> String {
-    let cfg = Config::new().with_large_int("number");
-    let methods = caption_methods(&cfg);
-    let mut out = format!(
-        "import type {{ {} }} from './index';\n\n/** A YouTube video's captions, over the host's relay to YouTube. */\nexport interface Captions {{\n",
-        names.join(", ")
-    );
-    members(&mut out, &methods, true);
-    out.push_str("}\n\nexport const CAPTION_METHODS = [\n");
-    for method in &methods {
-        let _ = writeln!(out, "  '{}',", method.name);
-    }
-    out.push_str("] as const;\n");
-    out
-}
-
-/// `taal.ts`: the Taal client's table as a TypeScript interface.
-fn taal(names: &[String]) -> String {
-    let cfg = Config::new().with_large_int("number");
-    let methods = taal_methods(&cfg);
-    let mut out = format!(
-        "import type {{ {} }} from './index';\n\n/** The Taal client, run on the window thread over `fetch` and the `Backend`. */\nexport interface Taal {{\n",
-        names.join(", ")
-    );
-    members(&mut out, &methods, true);
-    out.push_str("}\n\nexport const TAAL_METHODS = [\n");
-    for method in &methods {
-        let _ = writeln!(out, "  '{}',", method.name);
-    }
-    let _ = writeln!(
-        out,
-        "] as const;\n\nexport const CARDS_PER_ANSWER = {CARDS_PER_ANSWER:?};\nexport const SECONDS_PER_WORD = {SECONDS_PER_WORD:?};\nexport const BAD_CODE = {};\nexport const REFUSED = {};",
-        serde_json::to_string(BAD_CODE).expect("a string"),
-        serde_json::to_string(REFUSED).expect("a string")
-    );
-    out
-}
-
-/// `backend.ts`: the method table as a TypeScript interface.
-fn backend(names: &[String]) -> String {
-    let cfg = Config::new().with_large_int("number");
-    let mut out = String::from("import type { ChallengeRow } from '../database';\n");
-    let _ = writeln!(
-        out,
-        "import type {{ {} }} from './index';\n",
-        names.join(", ")
-    );
-    out.push_str("/**\n");
-    for line in INTERFACE_DOCS {
-        let _ = writeln!(out, " *{line}");
-    }
-    out.push_str(" */\nexport interface Backend {\n");
-    let methods = methods(&cfg);
-    members(&mut out, &methods, true);
-    out.push_str("}\n\nexport const BACKEND_METHODS = [\n");
-    for method in &methods {
-        let _ = writeln!(out, "  '{}',", method.name);
-    }
-    let _ = writeln!(
-        out,
-        "] as const;\n\nexport const EXPORT_VERSION = {};",
-        EXPORT_VERSION as i64
-    );
-    out
+/// Every generated module of methods, by file name.
+fn modules(cfg: &Config) -> Vec<(&'static str, Module<'static>)> {
+    vec![
+        (
+            "backend.ts",
+            Module {
+                interface: "Backend",
+                docs: "The core. Every write is an event; reads attach what a screen draws.",
+                methods: methods(cfg),
+                asynchronous: true,
+                constants: vec![("EXPORT_VERSION", json!(EXPORT_VERSION as i64))],
+            },
+        ),
+        (
+            "llm.ts",
+            Module {
+                interface: "Llm",
+                docs: "The use cases around a model call, run on the window thread.",
+                methods: llm_methods(cfg),
+                asynchronous: true,
+                constants: vec![
+                    ("MAX_TOPIC_CHARS", json!(MAX_TOPIC_CHARS)),
+                    ("MAX_ABOUT_CHARS", json!(MAX_ABOUT_CHARS)),
+                    ("REQUEST_ITEMS", json!(REQUEST_ITEMS)),
+                ],
+            },
+        ),
+        (
+            "challenges.ts",
+            Module {
+                interface: "Challenges",
+                docs: "What a render reads synchronously, on the window thread.",
+                methods: challenge_methods(cfg),
+                asynchronous: false,
+                constants: vec![],
+            },
+        ),
+        (
+            "sync.ts",
+            Module {
+                interface: "Sync",
+                docs: "The sync client, run on the window thread.",
+                methods: sync_methods(cfg),
+                asynchronous: true,
+                constants: vec![
+                    ("PHRASE_LENGTH", json!(PHRASE_LENGTH)),
+                    ("BAD_PHRASE", json!(BAD_PHRASE)),
+                ],
+            },
+        ),
+        (
+            "captions.ts",
+            Module {
+                interface: "Captions",
+                docs: "A YouTube video's captions, over the host's relay to YouTube.",
+                methods: caption_methods(cfg),
+                asynchronous: true,
+                constants: vec![],
+            },
+        ),
+        (
+            "taal.ts",
+            Module {
+                interface: "Taal",
+                docs: "The Taal client, run on the window thread.",
+                methods: taal_methods(cfg),
+                asynchronous: true,
+                constants: vec![
+                    ("CARDS_PER_ANSWER", json!(CARDS_PER_ANSWER)),
+                    ("SECONDS_PER_WORD", json!(SECONDS_PER_WORD)),
+                    ("BAD_CODE", json!(BAD_CODE)),
+                    ("REFUSED", json!(REFUSED)),
+                ],
+            },
+        ),
+    ]
 }
 
 /// Writes `src/lib/db/generated/` from scratch. `pnpm core:types` runs this.
@@ -308,10 +234,17 @@ fn typescript() {
         .map(|name| format!("export type * from './{name}';\n"))
         .collect();
     std::fs::write(dir.join("index.ts"), index).expect("write");
-    std::fs::write(dir.join("backend.ts"), backend(&names)).expect("write");
-    std::fs::write(dir.join("llm.ts"), llm(&names)).expect("write");
-    std::fs::write(dir.join("challenges.ts"), challenges(&names)).expect("write");
-    std::fs::write(dir.join("sync.ts"), sync(&names)).expect("write");
-    std::fs::write(dir.join("captions.ts"), captions(&names)).expect("write");
-    std::fs::write(dir.join("taal.ts"), taal(&names)).expect("write");
+    let types = names.join(", ");
+    for (file, module) in modules(&cfg) {
+        let mut text = module.text(&types);
+        if module.interface == "Backend" {
+            // The Worker, the client and the test rig each build a forwarder per name.
+            text.push_str("\nexport const BACKEND_METHODS = [\n");
+            for method in &module.methods {
+                let _ = writeln!(text, "  '{}',", method.name);
+            }
+            text.push_str("] as const;\n");
+        }
+        std::fs::write(dir.join(file), text).expect("write");
+    }
 }

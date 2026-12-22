@@ -1,36 +1,11 @@
-//! The audio device, for real.
-//!
-//! What `play.rs`'s own tests cover is the part that is pure: which WAV files
-//! this host accepts and which it refuses. What they cannot cover is the whole
-//! point of the module — that opening a device on this machine works, that a
-//! clip plays for as long as it lasts, and that a stop cuts one short. Those
-//! need a sound card, so this file **skips itself** when there is none and says
-//! so, exactly as `voice.rs` skips when the model is not installed: a headless
-//! CI runner is a normal place to run `pnpm desktop:check`, and it must stay
-//! green there.
-//!
-//! **What it plays is silence**, so running the suite is not an event in the
-//! room. The device is real and the stream is real; the wall-clock numbers
-//! below are that stream consuming samples at the rate they were recorded at,
-//! and nothing about that depends on the samples being non-zero. Zero samples
-//! are samples: rodio queues them, the device eats them at `SAMPLE_RATE`, and
-//! `Player::empty` goes true when the last one is gone. A test suite that plays
-//! a tone through whatever the machine's speakers are pointed at is a surprise
-//! nobody asked for.
-//!
-//! The one thing silence cannot show is that the sound comes *out*, which is
-//! the whole reason this slice exists — so exactly one test plays an audible
-//! tone and is `#[ignore]`d for it, the way `voice.rs`'s installer is. Run it
-//! by hand when the question is whether this machine makes a noise:
+//! The real audio device. Skips itself where there is none, and plays silence,
+//! which proves the timing without making a sound. The one audible test is
+//! ignored:
 //!
 //! ```sh
-//! nix develop .#desktop -c cargo test -p sapling-speech --features playback --test playback -- --ignored --nocapture
+//! nix develop .#desktop -c cargo test -p sapling-speech --features playback
+//! --test playback -- --ignored --nocapture
 //! ```
-//!
-//! The whole file needs the `playback` feature (`required-features` in the
-//! manifest), because the module it tests does: a phone's WebView plays the
-//! clip itself, so `sapling-desktop` leaves the feature off there and
-//! `tts::play` is not compiled at all (`tts/mod.rs`'s `HOST_PLAYS_AUDIO`).
 
 use std::sync::Arc;
 use std::thread;
@@ -51,9 +26,7 @@ fn sample_count(millis: u64) -> usize {
     (SAMPLE_RATE as u64 * millis / 1000) as usize
 }
 
-/// `millis` of silence, as a complete WAV file — the same encoder
-/// `tts_synthesize` answers with, so the decoder is exercised over real output
-/// rather than over bytes written for the test.
+/// `millis` of silence, as a complete WAV file.
 fn silence(millis: u64) -> Vec<u8> {
     encode_wav(&vec![0.0; sample_count(millis)], SAMPLE_RATE)
 }
@@ -70,13 +43,8 @@ fn tone(millis: u64) -> Vec<u8> {
     encode_wav(&samples, SAMPLE_RATE)
 }
 
-/// A handle that has proved it can open the default device, or `None` — in
-/// which case the reason is printed and the test passes.
-///
-/// The probe is a real (very short, silent) clip rather than a separate "open
-/// the device" call, because there is no such call: opening is what the first
-/// clip does, and a probe that took another path would be testing another
-/// path.
+/// A handle that has proved it can open the default device, by playing a very
+/// short silent clip, or `None`.
 fn opened_handle() -> Option<PlayerHandle> {
     let handle = PlayerHandle::new();
     match handle.play(&silence(20)) {
@@ -171,10 +139,7 @@ fn a_second_clip_cuts_off_the_first_and_both_calls_return() {
     );
 }
 
-/// Silence proves the timing; only a tone proves the sound comes *out*, and
-/// that is the one thing this whole slice exists to make true. So it stays
-/// runnable and out of the suite, exactly as `voice.rs`'s installer does — the
-/// module header has the command.
+/// Silence proves the timing; only a tone proves the sound comes out.
 #[test]
 #[ignore = "plays an audible tone"]
 fn a_tone_actually_reaches_the_speakers() {
@@ -193,9 +158,7 @@ fn a_tone_actually_reaches_the_speakers() {
     );
 }
 
-/// A clip the host will not play is an error, on a machine with a device or
-/// without one — and it never opens a device to find that out (`play.rs`'s own
-/// tests hold the second half).
+/// A clip the host will not play is an error, with a device or without one.
 #[test]
 fn a_refused_clip_is_an_error_everywhere() {
     let handle = PlayerHandle::new();
@@ -206,11 +169,7 @@ fn a_refused_clip_is_an_error_everywhere() {
     assert!(failure.contains("not a WAV file"), "{failure}");
 }
 
-/// `Arc<PlayerHandle>` is what Tauri manages and what `tts_play` clones into
-/// its `spawn_blocking` closure, which needs `Send + Sync + 'static` — and
-/// `tts_stop` reaches the same handle from the main thread while a clip is
-/// playing. Neither is visible from a single-threaded test, so it is asserted
-/// the way `persistence.rs` asserts it for the database.
+/// What Tauri manages must be `Send + Sync + 'static`.
 #[test]
 fn the_handle_can_be_shared_across_threads() {
     fn shareable<T: Send + Sync + 'static>() {}

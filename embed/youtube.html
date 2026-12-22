@@ -5,17 +5,8 @@
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<title>Sapling · YouTube</title>
 		<!--
-			Deliberately frameable, deliberately empty of everything else.
-
-			This page exists so that one document — the one that talks to YouTube —
-			is fetched over a real HTTPS connection to a real host. Sapling's desktop
-			shell serves itself from `tauri://localhost`, a custom scheme for which a
-			browser sends no referer, and YouTube's IFrame API refuses to configure a
-			player without one (error 153). See `src/lib/media/embed-protocol.ts`.
-
-			It is on its own origin, not the app's, and that is not an accident: a
-			page whose whole purpose is to be framed by anything must not sit beside
-			the learner's OPFS database and local storage.
+			On its own HTTPS origin: YouTube refuses a player to `tauri://localhost` (error 153), and
+			a page anything may frame must not sit beside the learner's database.
 		-->
 		<style>
 			html,
@@ -26,7 +17,6 @@
 				overflow: hidden;
 			}
 
-			/* The player fills the frame; the app decides how big the frame is. */
 			#player,
 			#player iframe {
 				display: block;
@@ -35,10 +25,7 @@
 				border: 0;
 			}
 
-			/* Only ever seen by somebody who opened this URL directly, or when the
-			   query names no video. Nothing here is for a learner in the app: in the
-			   app a failure travels back over `postMessage` and the reader prints it
-			   in the picture's place. */
+			/* Only seen by somebody who opened this URL directly. */
 			#note {
 				margin: 0;
 				padding: 1rem;

@@ -106,7 +106,7 @@ impl Scenario {
 
 /// What a pick is made against.
 struct Ask<'a> {
-    pool: &'a [Option<PoolRow>],
+    pool: &'a [PoolRow],
     words: &'a [Word],
     now: f64,
     served: &'a [String],
@@ -415,7 +415,7 @@ pub fn simulate(scenario: Scenario, seed: u64, days: usize) -> Simulation {
     let mut ids: Vec<String> = Vec::new();
     let mut cards: Vec<FsrsCardState> = Vec::new();
     let mut reviewed: Vec<bool> = Vec::new();
-    let mut pool: Vec<Option<PoolRow>> = Vec::new();
+    let mut pool: Vec<PoolRow> = Vec::new();
     let mut m = Metrics::default();
     let event = scenario.event();
     let total = (days * PER_DAY) as f64;
@@ -507,7 +507,7 @@ pub fn simulate(scenario: Scenario, seed: u64, days: usize) -> Simulation {
                 });
             }
             m.written += written.len();
-            pool.extend(written.into_iter().map(Some));
+            pool.extend(written);
             let cx = Ask {
                 pool: &pool,
                 words: &words,
@@ -521,7 +521,7 @@ pub fn simulate(scenario: Scenario, seed: u64, days: usize) -> Simulation {
                 continue;
             };
             m.passed += usize::from(pick.passed);
-            let row = pool[pick.at].as_ref().expect("a picked row");
+            let row = &pool[pick.at];
             let kind = kind_of(&row.challenge).expect("a kind");
             let length = length_of(&row.challenge);
             let row_id = row.challenge.id().to_owned();
@@ -589,7 +589,6 @@ pub fn simulate(scenario: Scenario, seed: u64, days: usize) -> Simulation {
                     };
                     let best_pool = pool
                         .iter()
-                        .flatten()
                         .filter(|r| {
                             r.times_served < 3.0
                                 && row_id != r.challenge.id()
@@ -640,7 +639,7 @@ pub fn simulate(scenario: Scenario, seed: u64, days: usize) -> Simulation {
                 }
             }
 
-            let row = pool[pick.at].as_mut().expect("a picked row");
+            let row = &mut pool[pick.at];
             row.times_served += 1.0;
             row.last_served_at = Some(now);
             let grade = if correct { Grade::Good } else { Grade::Again };

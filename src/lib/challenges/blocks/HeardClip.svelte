@@ -17,11 +17,8 @@
 		onfail
 	}: {
 		clip: Clip;
-		/** Print the cue's own line above the stage. */
 		showText?: boolean;
-		/** The line romanized, drawn as ruby; the bare line without. */
 		tokens?: RomanizedToken[] | null;
-		/** The cue's language, for its line. */
 		lang?: string;
 		onfail?: () => void;
 	} = $props();

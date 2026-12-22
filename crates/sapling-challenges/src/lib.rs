@@ -1,24 +1,11 @@
-//! The challenge union and everything decided about a challenge once it
-//! exists: its stored shape (`challenge.rs`), grading (`grade.rs` over the
-//! string matchers in `matcher.rs`), the help levels a stored row can be shown
-//! at (`help.rs`, `fits.rs`), how likely the learner is to answer it — the
-//! difficulty model, ratings with margins (`ratings.rs` over `model.rs`,
-//! replayed from the log by `replay.rs`) — what a served one shows
-//! (`serve.rs`), the free match round (`match_pairs.rs`), the rows built from
-//! the learner's own material (`local.rs`), and the two planners over the
-//! pool: which challenge the practice stream serves next (`stream.rs`) and
-//! what a top-up writes (`topup.rs`). The kinds a challenge is written as are
-//! `kinds.rs`; the numbers are data (`data/*.json`).
-//!
-//! `research/` is the calibration command's scoring and simulated learner,
-//! which nothing in the app calls and the wasm build leaves out.
-//!
-//! No database and no model call: a host hands in the pool and the words and
-//! gets decisions back. Presentation — what to print, speak or render — stays
-//! with the host.
+//! The challenge union and everything decided about a challenge: its stored
+//! shape, grading, help levels, the difficulty model, serving and refill. No
+//! SQL, no model call. `research/` is the calibration command's, outside the
+//! wasm build.
 
 #![forbid(unsafe_code)]
 
+pub mod brief;
 pub mod fits;
 pub mod generation;
 pub mod grade;
@@ -43,13 +30,14 @@ pub mod stream;
 pub mod text;
 pub mod topup;
 pub mod types;
+pub mod vocabulary;
 pub mod word;
 
 pub use kinds::{kind_of, ChallengeKind, Want, WantItem, WireType};
 pub use pool::PoolRow;
 pub use rng::Rng;
 pub use types::{
-    Challenge, ChallengeAnswer, ChallengeScreen, ChallengeType, ChallengeTypeInfo, Direction,
-    Feedback, Graded, Served, STORED_TYPES,
+    Challenge, ChallengeAnswer, ChallengeScreen, ChallengeType, Direction, Feedback, Graded,
+    Served, STORED_TYPES,
 };
 pub use word::Word;

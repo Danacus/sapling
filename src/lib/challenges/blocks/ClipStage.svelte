@@ -1,14 +1,12 @@
 <!--
-  One subtitle cue of a YouTube video, played on request.
-
-  The player mounts with the stage, so its load is spent while the learner
-  reads, not after the press. The seek waits for the press too: YouTube starts
-  a cued video it is asked to seek, and nothing here plays uninvited.
+	One subtitle cue of a YouTube video. The seek waits for the press: YouTube starts a cued video
+	it is asked to seek, and nothing here plays uninvited.
 -->
 <script lang="ts">
 	import { untrack } from 'svelte';
 
 	import { crossedStop, paddedSpan, youtubePlayerForHost, type Player } from '$lib/media';
+	import Icon from '$lib/ui/Icon.svelte';
 
 	let {
 		videoId,
@@ -17,10 +15,8 @@
 		onfail
 	}: {
 		videoId: string;
-		/** The cue's span, in milliseconds into the recording. */
 		start: number;
 		end: number;
-		/** The player could not load or play; the stage has already gone. */
 		onfail?: () => void;
 	} = $props();
 
@@ -82,7 +78,7 @@
 	<div class="clip">
 		<div class="frame" bind:this={frame}></div>
 		<button type="button" class="btn btn-ghost play" onclick={play}>
-			<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10-6.5z" /></svg>
+			<Icon name="play" size="1rem" />
 			{played ? 'Replay' : 'Play'}
 		</button>
 	</div>
@@ -119,9 +115,7 @@
 		font-size: 0.85rem;
 	}
 
-	.ico {
-		width: 1rem;
-		height: 1rem;
+	.play :global(.ico) {
 		fill: currentColor;
 	}
 </style>

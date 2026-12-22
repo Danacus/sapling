@@ -1,11 +1,10 @@
 /**
- * What a writing prompt shows: the word with the character blanked, and that
- * character's reading inside the word — the local romanizer's, over the whole
- * word so context settles a polyphone (行 in 银行), never a model's.
+ * The word with its character blanked, and the reading taken from the whole word so context
+ * settles a polyphone.
  */
 import type { Romanizer } from '$lib/romanize';
 
-export interface PromptPart {
+interface PromptPart {
 	text: string;
 	blank: boolean;
 }
@@ -22,7 +21,6 @@ export function blankedWord(word: string, character: string): PromptPart[] {
 	return parts;
 }
 
-/** The reading of `character`'s first occurrence in `word`, or `null` when there is none. */
 export function readingInWord(
 	romanizer: Romanizer | null,
 	word: string,

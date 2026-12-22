@@ -1,8 +1,6 @@
-//! What the cycle promises is not "it moves events" but what survives an
-//! interruption: a local event keeps its missing `seq` until the relay has
-//! answered for it, the cursor moves only behind an applied page, and every
-//! failure is a returned value. The store here is a fake that keeps a log; the
-//! merge rules behind a real one are `sapling-store`'s `tests/sync.rs`.
+//! What survives an interruption: an event keeps its missing `seq` until the
+//! relay answers for it, the cursor moves only behind an applied page, and
+//! every failure is a returned value.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;

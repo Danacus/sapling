@@ -2,16 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { openTauriBackend } from './tauri';
 
-/**
- * The one thing this transport has that the Worker's does not: an order.
- *
- * The Worker's message queue delivers first-in-first-out, so two backend calls
- * issued without awaiting run in the order they were made. Tauri's `async`
- * commands run on a thread pool and give no such promise, so `tauri.ts` chains
- * every `invoke` behind the previous one. These cases pin that chain — and that
- * a failure does not break it — with a fake `invoke` that answers out of order
- * on purpose.
- */
+/** Tauri runs commands in no promised order; these pin the chain that restores one. */
 
 /** Set per test; the mocked `invoke` calls it. */
 let answer: (method: string, args: unknown[]) => Promise<string | null>;
@@ -21,7 +12,6 @@ vi.mock('@tauri-apps/api/core', () => ({
 		answer(payload.method, JSON.parse(payload.args) as unknown[])
 }));
 
-/** A promise plus the handles to settle it later. */
 function deferred<T>() {
 	let resolve!: (value: T) => void;
 	let reject!: (reason: unknown) => void;
@@ -32,7 +22,6 @@ function deferred<T>() {
 	return { promise, resolve, reject };
 }
 
-/** Lets every already-queued microtask run. */
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
@@ -40,16 +29,16 @@ beforeEach(() => {
 });
 
 describe('openTauriBackend', () => {
-	it('probes with poolSize and parses the answer', async () => {
+	it('probes with a cheap read and parses the answer', async () => {
 		const seen: string[] = [];
 		answer = (method) => {
 			seen.push(method);
-			return Promise.resolve(method === 'poolSize' ? '7' : 'null');
+			return Promise.resolve(method === 'getPullCursor' ? '7' : 'null');
 		};
 
 		const backend = await openTauriBackend();
-		expect(seen).toEqual(['poolSize']);
-		await expect(backend.poolSize()).resolves.toBe(7);
+		expect(seen).toEqual(['getPullCursor']);
+		await expect(backend.getPullCursor()).resolves.toBe(7);
 	});
 
 	it('reads nothing back as undefined, not null', async () => {
@@ -61,7 +50,7 @@ describe('openTauriBackend', () => {
 	it('rejects with an Error carrying the command’s reason', async () => {
 		const backend = await openTauriBackend();
 		answer = () => Promise.reject('The database could not be opened: no such file');
-		await expect(backend.poolSize()).rejects.toThrow(
+		await expect(backend.getPullCursor()).rejects.toThrow(
 			'The database could not be opened: no such file'
 		);
 	});
@@ -80,24 +69,24 @@ describe('openTauriBackend', () => {
 
 		// Three calls, none awaited — what a component that fires a write and
 		// then reads does.
-		const results = [backend.poolSize(), backend.getPullCursor(), backend.getProfile()];
+		const results = [backend.getAllItems(), backend.getPullCursor(), backend.getProfile()];
 		await settle();
 
 		// Only the first is in flight: the second cannot start before it settles.
-		expect(entered).toEqual(['poolSize']);
+		expect(entered).toEqual(['getAllItems']);
 
 		// Answer them in the reverse of the order they will be issued in, so an
 		// unchained transport would visibly interleave.
-		gates.get('poolSize')!.resolve('1');
+		gates.get('getAllItems')!.resolve('[]');
 		await settle();
-		expect(entered).toEqual(['poolSize', 'getPullCursor']);
+		expect(entered).toEqual(['getAllItems', 'getPullCursor']);
 
 		gates.get('getPullCursor')!.resolve('"cursor"');
 		await settle();
-		expect(entered).toEqual(['poolSize', 'getPullCursor', 'getProfile']);
+		expect(entered).toEqual(['getAllItems', 'getPullCursor', 'getProfile']);
 
 		gates.get('getProfile')!.resolve('null');
-		await expect(Promise.all(results)).resolves.toEqual([1, 'cursor', null]);
+		await expect(Promise.all(results)).resolves.toEqual([[], 'cursor', null]);
 	});
 
 	it('does not wedge the queue when a call fails', async () => {
@@ -108,14 +97,14 @@ describe('openTauriBackend', () => {
 			entered.push(method);
 			return method === 'getPullCursor'
 				? Promise.reject('the database is closed')
-				: Promise.resolve('2');
+				: Promise.resolve('[]');
 		};
 
 		const failing = backend.getPullCursor();
-		const following = backend.poolSize();
+		const following = backend.getAllItems();
 
 		await expect(failing).rejects.toThrow('the database is closed');
-		await expect(following).resolves.toBe(2);
-		expect(entered).toEqual(['getPullCursor', 'poolSize']);
+		await expect(following).resolves.toEqual([]);
+		expect(entered).toEqual(['getPullCursor', 'getAllItems']);
 	});
 });

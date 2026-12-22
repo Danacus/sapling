@@ -1,15 +1,11 @@
 <!--
-  A list of words the learner might add, shared by a text's Words page and the
-  extension inbox: tick, Find meanings (one `glossWords` call, each word with
-  its sentence) into editable fields, then Add through `addWords`, the one route
-  by which vocabulary enters the collection. Nothing is ticked for the learner;
-  the page decides what a filed word means for its own list (`onadded`).
+  Words the learner might add: tick, find or type the meanings, add. Nothing is
+  ticked for them, and the page decides what a filed word means for its list.
 -->
 <script lang="ts" module>
 	export interface HarvestWord {
 		id: string;
 		term: string;
-		/** The romanizer's reading where it has one, filed as `romanization`. */
 		reading: string | null;
 		sentence: string;
 		tags?: string[];
@@ -24,28 +20,24 @@
 </script>
 
 <script lang="ts">
-	import { addWords, type NewWord } from '$lib/assistant';
-	import { isMockMode } from '$lib/llm';
-	import { glossWords } from '$lib/reading';
+	import { addWords } from '$lib/db';
+	import { glossWords, isMockMode, type NewWord } from '$lib/llm';
 	import { termKey } from '$lib/text';
-	import type { Profile } from '$lib/types';
+
+	import { errorMessage } from '$lib/errors';
+	import IconButton from './IconButton.svelte';
 
 	interface Props {
-		profile: Profile;
 		groups: HarvestGroup[];
-		/** The count line, e.g. "12 words you don't have yet". */
 		summary: string;
-		/** After a successful add, with the ids it filed and what `addWords` said. */
 		onadded: (ids: string[], summary: string) => void | Promise<void>;
-		/** When given, every word has a Dismiss button. */
 		ondismiss?: (id: string) => void;
 	}
 
-	let { profile, groups, summary, onadded, ondismiss }: Props = $props();
+	let { groups, summary, onadded, ondismiss }: Props = $props();
 
 	const words = $derived(groups.flatMap((group) => group.words));
 
-	/** Ticked words and typed or found meanings, by word id. */
 	let picked = $state<Record<string, boolean>>({});
 	let meanings = $state<Record<string, string>>({});
 	let finding = $state(false);
@@ -81,10 +73,6 @@
 		error = '';
 		try {
 			const glossed = await glossWords({
-				profile: {
-					nativeLanguage: profile.nativeLanguage,
-					targetLanguage: profile.targetLanguage
-				},
 				words: asked.map((word) => ({ term: word.term, sentence: word.sentence }))
 			});
 			const byTerm = new Map(glossed.map((gloss) => [termKey(gloss.term), gloss.meaning]));
@@ -95,7 +83,7 @@
 			}
 			meanings = filled;
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Could not find those meanings.';
+			error = errorMessage(cause, 'Could not find those meanings.');
 		} finally {
 			finding = false;
 		}
@@ -116,7 +104,7 @@
 				result.summary
 			);
 		} catch (cause) {
-			error = cause instanceof Error ? cause.message : 'Could not add those words.';
+			error = errorMessage(cause, 'Could not add those words.');
 		} finally {
 			adding = false;
 		}
@@ -128,7 +116,7 @@
 		{summary}{#if tickedCount}
 			· {tickedCount} ticked{/if}
 	</p>
-	<div class="bar-actions">
+	<div class="actions-row">
 		<button
 			type="button"
 			class="btn btn-ghost"
@@ -157,7 +145,7 @@
 	{#if error}
 		<p class="error" role="alert">{error}</p>
 	{:else if outcome}
-		<p class="outcome" aria-live="polite">{outcome}</p>
+		<p class="success" aria-live="polite">{outcome}</p>
 	{:else if needMeaning.length > 0 && !finding}
 		<p class="hint">
 			{needMeaning.length} ticked word{needMeaning.length === 1 ? ' needs' : 's need'} a meaning: type
@@ -181,7 +169,7 @@
 		{/if}
 		<ul class="words">
 			{#each group.words as word (word.id)}
-				<li class="word" class:is-on={picked[word.id]}>
+				<li class="word">
 					<div class="head">
 						<label class="pick">
 							<input type="checkbox" disabled={adding} bind:checked={picked[word.id]} />
@@ -192,13 +180,12 @@
 							</span>
 						</label>
 						{#if ondismiss}
-							<button
-								type="button"
-								class="dismiss"
-								aria-label={`Dismiss ${word.term}`}
+							<IconButton
+								icon="close"
+								label={`Dismiss ${word.term}`}
 								disabled={adding}
-								onclick={() => ondismiss(word.id)}>×</button
-							>
+								onclick={() => ondismiss(word.id)}
+							/>
 						{/if}
 					</div>
 					<input
@@ -220,7 +207,7 @@
 {/each}
 
 <style>
-	/* The actions stay in reach down a long list: a video's transcript can hold hundreds. */
+	/* In reach down a list of hundreds. */
 	.bar {
 		position: sticky;
 		top: 0;
@@ -236,35 +223,6 @@
 		font-size: 0.85rem;
 		color: var(--text-muted);
 		font-variant-numeric: tabular-nums;
-	}
-
-	.bar-actions {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.5rem;
-	}
-
-	.hint,
-	.outcome {
-		margin: 0.6rem 0 0;
-		font-size: 0.85rem;
-		color: var(--text-muted);
-	}
-
-	.outcome {
-		color: var(--primary-strong);
-		font-weight: 700;
-	}
-
-	.error {
-		margin: 0.6rem 0 0;
-		padding: 0.55rem 0.8rem;
-		border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
-		border-radius: var(--radius-sm);
-		background: color-mix(in srgb, var(--danger) 12%, transparent);
-		color: var(--danger);
-		font-size: 0.9rem;
-		font-weight: 700;
 	}
 
 	.group + .group {
@@ -338,22 +296,6 @@
 	.tag {
 		font-size: 0.85rem;
 		color: var(--text-muted);
-	}
-
-	.dismiss {
-		flex: none;
-		width: 2.75rem;
-		height: 2.75rem;
-		border: 0;
-		border-radius: var(--radius-sm);
-		background: transparent;
-		color: var(--text-muted);
-		font-size: 1.3rem;
-		cursor: pointer;
-	}
-
-	.dismiss:hover {
-		color: var(--text);
 	}
 
 	.sentence {

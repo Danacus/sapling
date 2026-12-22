@@ -1,13 +1,4 @@
-/**
- * `tts-model` — the one-time voice model download.
- *
- * Wraps `preloadVoice`, whose per-file progress events are folded into one bar
- * by `./model-download`, which is also what `asr-model` uses and where the
- * arithmetic is explained. Not cancellable: the download runs in the TTS worker
- * (or, on a Tauri host, in the Rust host), neither of which listens for an
- * abort, so cancelling only stops the tray waiting on it. Serial, though both
- * providers already coalesce concurrent starts onto one promise.
- */
+/** The voice model's download. Neither the worker nor the host listens for an abort. */
 
 import { preloadVoice, voiceInstallPasses } from '$lib/tts';
 import { installWithBar } from './model-download';

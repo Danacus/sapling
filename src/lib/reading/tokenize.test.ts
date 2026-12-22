@@ -1,21 +1,12 @@
-/**
- * The fallback tokenizer.
- *
- * Every case checks the concatenation invariant, because a caller renders these
- * tokens *instead of* the sentence and has no way to notice a lost character.
- */
-
 import { describe, expect, it } from 'vitest';
 
 import { termKey } from '$lib/text';
 import { tokenizeByTerms, wordKey } from './tokenize';
 
-/** `text` back out of the tokens, and the readings, in one go. */
 function texts(tokens: readonly { text: string }[]): string[] {
 	return tokens.map((token) => token.text);
 }
 
-/** Tokenizes and asserts the invariant, returning the token texts. */
 function cut(text: string, terms: string[] = []): string[] {
 	const tokens = tokenizeByTerms(text, terms);
 	expect(tokens.map((token) => token.text).join('')).toBe(text);
@@ -23,11 +14,6 @@ function cut(text: string, terms: string[] = []): string[] {
 	return texts(tokens);
 }
 
-/**
- * `wordKey` is `termKey` from `$lib/text` under this module's name for it, and
- * the rule itself is pinned in `$lib/text/keys.test.ts`. What is worth asserting
- * here is that the reader's own name still answers the reader's own question.
- */
 describe('wordKey', () => {
 	it('is the shared spelling key', () => {
 		expect(wordKey('  Por   Favor ')).toBe(termKey('por favor'));

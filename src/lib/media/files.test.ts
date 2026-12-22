@@ -1,19 +1,7 @@
-/**
- * The session cache. What it has to get right is small but load-bearing: the
- * open straight after an import finds the file, a second open in the same
- * session still finds it (the reader mounts more than once), and nothing about
- * it survives being forgotten.
- *
- * `objectUrl` is not exercised here — `URL.createObjectURL` is a browser API and
- * this suite is node — and it is two lines whose only job is to hand the revoke
- * back beside the url it belongs to.
- */
-
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { forgetFile, rememberFile, takeFile } from './files';
 
-/** A stand-in for the learner's recording; only its identity is ever checked. */
 function fake(name: string): File {
 	return new File(['not really a video'], name, { type: 'video/mp4' });
 }

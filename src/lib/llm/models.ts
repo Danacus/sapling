@@ -1,8 +1,6 @@
 /**
- * The endpoint's model list, for the model picker: `GET {baseUrl}/models`, the
- * OpenAI-compatible shape, read leniently so OpenRouter's extra fields (name,
- * context, pricing) show when present. A failure is an empty list — the picker
- * stays a free-text field — and the endpoint is passed in, never read here.
+ * The endpoint's `GET /models`, read leniently. A failure is an empty list, which leaves the
+ * picker a free-text field.
  */
 
 export const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
@@ -11,7 +9,6 @@ export interface ModelInfo {
 	id: string;
 	name?: string;
 	contextLength?: number;
-	/** USD per token, as the endpoint states it. */
 	promptPrice?: number;
 	completionPrice?: number;
 }
@@ -25,7 +22,6 @@ function number(value: unknown): number | undefined {
 	return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : undefined;
 }
 
-/** `data[]` of a `/models` reply; entries without a string id are skipped. */
 export function parseModels(body: unknown): ModelInfo[] {
 	const data = (body as { data?: unknown } | null)?.data;
 	if (!Array.isArray(data)) return [];
@@ -81,14 +77,12 @@ export function fetchModels(
 
 export interface ModelChoice {
 	id: string;
-	/** Absent for the typed id offered as-is. */
 	model?: ModelInfo;
 }
 
 /**
- * The listed models matching `query` (every whitespace token a substring of
- * the id or name), exact id first, then id prefixes, else list order — plus
- * the query itself, last, when no listed id is exactly it.
+ * The models matching every word of `query`: exact id, then id prefixes, then list order, and
+ * the query itself last.
  */
 export function searchModels(models: readonly ModelInfo[], query: string): ModelChoice[] {
 	const typed = query.trim();
@@ -121,7 +115,6 @@ function tokens(count: number): string {
 	return String(count);
 }
 
-/** "$0.10 / $0.40 per 1M · 128K context", whichever parts the endpoint stated. */
 export function modelDetail(model: ModelInfo): string {
 	const parts: string[] = [];
 	if (model.promptPrice !== undefined && model.completionPrice !== undefined) {

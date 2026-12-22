@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import { tokenizeMandarin, zhRomanizer } from './zh';
 
-/** `text` back out of the tokens — the invariant every case is checked against. */
 function rebuild(tokens: readonly { text: string }[]): string {
 	return tokens.map((token) => token.text).join('');
 }

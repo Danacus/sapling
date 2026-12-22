@@ -1,10 +1,5 @@
-//! The difficulty model's ratings are derived data: however the answers
-//! arrive — one by one in order, pulled in reverse, imported whole — a core
-//! ends up holding exactly what a pure replay of the log computes.
-//!
-//! The log is the simulated learner's, practised by the app's own planners
-//! (`sapling-challenges`' `research/closed_loop.rs`): hundreds of answers over
-//! dozens of words, with reviews, two-word rows and every help level.
+//! However the answers arrive, a core ends up with exactly what a pure replay
+//! of the log computes. The log is the simulated learner's.
 
 use std::collections::BTreeMap;
 
@@ -135,11 +130,8 @@ fn cards(core: &Core) -> BTreeMap<String, Value> {
         .collect()
 }
 
-/// An overturn is an answer accepted on the spot: each wrong word's `Again`
-/// is superseded by a `Good` at the answer's own instant, and the answer
-/// replays as `correct`. So a core lands — however the log arrives — exactly
-/// where a log that answered correctly in the first place does, cards and
-/// learned numbers alike.
+/// An overturned answer replays as `correct`, so a core lands exactly where a
+/// log that answered correctly in the first place does.
 #[test]
 fn an_overturned_answer_counts_as_answered_correctly_right_away() {
     let (_, events) = log();

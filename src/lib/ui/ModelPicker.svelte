@@ -1,7 +1,6 @@
 <!--
-  The model id, searched over what the endpoint lists. Any typed id stays
-  usable — offered as itself, and kept on blur — so an endpoint without a list
-  (or no network) leaves an ordinary text field.
+	The model id, searched over what the endpoint lists. Any typed id stays usable, so no list
+	leaves a plain text field.
 -->
 <script lang="ts">
 	import { DEFAULT_MODEL } from '$lib/db/settings';
@@ -22,7 +21,6 @@
 	}: {
 		value?: string;
 		label?: string;
-		/** The endpoint whose `/models` to list; blank is OpenRouter. */
 		baseUrl?: string;
 		apiKey?: string;
 	} = $props();

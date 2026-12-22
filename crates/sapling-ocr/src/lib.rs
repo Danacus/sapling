@@ -1,8 +1,5 @@
-//! OCR for a page image on a native host: PP-OCRv5 (detector + recognizer) on
-//! ONNX Runtime with all cores, behind `src/lib/ocr`'s `ocrPage`.
-//!
-//! [`pipeline`] is `src/lib/ocr/pipeline.ts` in Rust, [`models`] the same pins
-//! as `models.ts`. The runtime is the one sherpa-onnx links (see `Cargo.toml`).
+//! PP-OCRv5 (detector and recognizer) for a page image, on the ONNX Runtime
+//! sherpa-onnx links (`Cargo.toml`).
 
 #![forbid(unsafe_code)]
 
@@ -27,7 +24,7 @@ use sherpa_onnx_sys as _;
 
 /// rustc puts `sherpa-onnx-sys` before `ort` on the link line, and a
 /// single-pass linker would not go back for `ort`'s `OrtGetApiBase`; a
-/// reference from this crate, which comes first, pulls it in ahead of both.
+/// reference from this crate pulls it in first.
 fn link_runtime() {
     std::hint::black_box(ort_sys::OrtGetApiBase as *const ());
 }

@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 
-use sapling_db::clips::TIER_CAP;
+use sapling_db::TIER_CAP;
 use sapling_db::{Clip, Core};
 use sapling_domain::types::{KnowledgeItem, ReadingMedia, ReadingText};
 use sapling_domain::Utc;
@@ -363,10 +363,7 @@ fn a_cue_clozes_served_sentence_ranks_its_own_cue_first() {
     let cues = core.cues_for(&["dog".into()]).expect("cues_for");
     let words: Vec<Word> = ["dog", "cat", "house", "bread", "water", "table"]
         .iter()
-        .map(|term| {
-            serde_json::from_value(json!({ "id": term, "term": term, "meaning": "-" }))
-                .expect("a word")
-        })
+        .map(|term| Word::learnt(term, 0.9, 1.0, 0.1))
         .collect();
     let want = Want {
         item: WantItem {

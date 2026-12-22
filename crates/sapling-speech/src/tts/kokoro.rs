@@ -1,40 +1,7 @@
-//! The engine itself: Kokoro through k2-fsa's own Rust API.
+//! The engine: Kokoro through k2-fsa's Rust API.
 //!
-//! ## Whose wrapper this is
-//!
-//! sherpa-onnx publishes two crates from its own repository — `sherpa-onnx-sys`
-//! (pregenerated bindings to the C API) and `sherpa-onnx` (the safe wrapper over
-//! them) — and this module is a thin call into the second. It did not start
-//! that way. The first version of this host used the third-party `sherpa-rs`
-//! family and could not use *its* wrapper at all: `KokoroTts::new` built the
-//! rule-FST path as `raw.rule_fsts.map(|v| v.as_ptr()).unwrap_or(null())`, and
-//! `Option::map` *consumes* the `CString` — so the pointer handed to
-//! `SherpaOnnxCreateOfflineTts` dangled the moment the closure returned, and a
-//! non-empty `rule_fsts` (which is every configuration we want) got a null
-//! engine and a segfault on the next call. So this module hand-rolled the FFI,
-//! and it was the crate's only `unsafe`.
-//!
-//! The official wrapper does not have that bug: [`OfflineTts::create`] builds
-//! the config with `to_sys(&mut cstrings)` and every `CString` it makes lives
-//! in that `Vec` until after `SherpaOnnxCreateOfflineTts` has copied the
-//! strings. So the twenty lines of FFI are gone, and with them the crate's last
-//! `unsafe` — `lib.rs` **forbids** it now rather than denying it.
-//!
-//! The rule FSTs are not optional here, which is why any of this mattered:
-//! `date-zh.fst` and `number-zh.fst` are what turn "2026" into 二零二六 rather
-//! than letting an Arabic digit fall through to espeak and come out as English
-//! digits in the middle of a Chinese sentence. The browser worker passes them
-//! (`sherpa-worker.js`'s `ruleFsts`), so this host must too, or the same phrase
-//! is a different phrase depending on where the app is running.
-//!
-//! ## What is still this module's job
-//!
-//! Two things the wrapper does not do. It answers a bad configuration the way
-//! the C API does — with a log line and `None` — so the paths are checked here
-//! first and the failure says which file is missing. And `CString::new` panics
-//! on an interior NUL inside the wrapper, so text that came out of a lesson is
-//! checked here before it is handed over: a stray NUL is an `Err` and a
-//! fallback to the browser voice, never a dead process.
+//! The rule FSTs are not optional: without `date-zh.fst` and `number-zh.fst` an
+//! Arabic digit in a Chinese sentence is read in English.
 
 use std::ffi::CString;
 use std::path::Path;
@@ -69,24 +36,16 @@ pub struct Clip {
     pub sample_rate: u32,
 }
 
-/// A loaded Kokoro engine.
-///
-/// The wrapper's `OfflineTts` is `Send + Sync`, but this host keeps it behind a
-/// `Mutex` all the same ([`super::TtsHandle`]): sherpa-onnx makes no promise
-/// about two threads calling `Generate` on one engine, and one ONNX session on
-/// a shared CPU is what we want anyway.
+/// Kept behind a `Mutex` by [`super::TtsHandle`]: sherpa-onnx makes no promise
+/// about concurrent generation.
 pub struct Kokoro {
     tts: OfflineTts,
     silence_scale: f32,
 }
 
 impl Kokoro {
-    /// Loads the engine, or says why it could not.
-    ///
-    /// The paths are checked here rather than left to sherpa-onnx: the C API
-    /// answers a bad configuration with a log line and a null pointer, which
-    /// reaches us as `None`, and "no engine" is not something a caller should
-    /// have to diagnose from a log.
+    /// The paths are checked here because the C API answers a bad configuration
+    /// with a log line and a null pointer.
     pub fn load(config: &KokoroConfig) -> Result<Kokoro, String> {
         for path in [
             &config.model,
@@ -145,9 +104,6 @@ impl Kokoro {
     }
 
     /// Synthesizes one phrase. Seconds of CPU; never call it on a UI thread.
-    ///
-    /// `&mut self` because sherpa-onnx promises nothing about concurrent
-    /// generation, and a `&mut` is how that is said in Rust.
     pub fn generate(&mut self, text: &str, sid: i32, speed: f32) -> Result<Clip, String> {
         speakable(text)?;
 
@@ -174,11 +130,7 @@ impl Kokoro {
     }
 }
 
-/// Rejects text the wrapper would panic on.
-///
-/// `generate_with_config` builds its `CString` with `.unwrap()`, and the text
-/// being spoken came out of a lesson — so an interior NUL has to be an `Err`
-/// here, which `tts.ts` turns into the browser voice, rather than a dead host.
+/// Rejects an interior NUL, on which the wrapper's `CString` would panic.
 fn speakable(text: &str) -> Result<(), String> {
     CString::new(text)
         .map(|_| ())

@@ -1,60 +1,10 @@
-//! What a native host lends `sapling-db`, and where it keeps it.
+//! The native host: a SQLite file through [`rusqlite_sql`], the system clock
+//! and time zone, and UUID v4.
 //!
-//! The core owns no database, clock, calendar or id generator (see `core.md`);
-//! the browser lends those through `src/lib/db/host.ts`, and this crate is the
-//! same four facts read off an operating system instead: a SQLite *file* in a
-//! directory through [`rusqlite_sql`] (the only rusqlite adapter, and the only
-//! crate that links rusqlite), the system clock, the system time zone, and
-//! UUID v4.
-//!
-//! It is its own crate, and free of Tauri, so that anything native opens the
-//! database the same way: `sapling-desktop` hands it Tauri's app-data
-//! directory, and a command-line tool pointed at that directory would open the
-//! very same file. It knows nothing about who is calling — no command, no
-//! window, no event — and speaks no protocol: [`CoreHandle::run`] hands a
-//! closure the [`Core`] itself, and the desktop's JSON `dispatch` is
-//! `sapling-protocol` called inside one such closure.
-//!
-//! ## Why a thread and not a `Mutex`
-//!
-//! [`Core`] is `!Send`: its `Sql`, clock, ids and calendar are plain boxed
-//! trait objects, and they have to stay that way — the wasm host's `JsSql`
-//! holds `js_sys::Function`, which can never be `Send`. So a `Mutex<Core>` in
-//! Tauri's managed state does not compile, and the fix is the other way round:
-//! one thread owns the core for its whole life and every call is a closure
-//! posted to it. That also gives what the mutex was wanted for — calls arrive
-//! from Tauri's command pool and are served strictly one at a time — plus a
-//! deterministic close, since dropping the handle joins the thread and the
-//! `Connection` is gone before [`CoreHandle::open`] can be called again on the
-//! same file.
-//!
-//! What this thread does *not* decide is the order two calls arrive in. The
-//! desktop's persistence commands are `async` and wait on `spawn_blocking` (see
-//! `sapling-desktop`'s crate root), so several pool threads can be inside
-//! [`CoreHandle::run`] at once and
-//! whichever reaches the channel first is served first. The core thread then
-//! runs them one at a time in that arrival order. Ordering a window cares about
-//! — a read that must see the write before it — is the window's to keep, and
-//! `src/lib/db/tauri.ts` keeps it by chaining every `invoke` behind the
-//! previous one.
-//!
-//! ## A database that will not open is a screen, not a crash
-//!
-//! The browser's Worker answers its boot with `ready` or `bootError`, and the
-//! layout turns the latter into a message the learner can read (`+layout.svelte`).
-//! This host has no boot message — the window's first `dispatch` is its first
-//! word — so the failure is kept instead: [`Database`] is what Tauri manages,
-//! and it holds either the open core or the reason there is none. Every
-//! command answers that reason as its `Err`, so the same layout shows the same
-//! screen, and `setup` never returns an error that would end the process
-//! before a window exists to say why.
-//!
-//! ## The device id is a file, not a row
-//!
-//! It is half of a review's identity (`reviews` is keyed `(itemId, at,
-//! device)`), so it has to outlive every restart *and* `resetData`, which
-//! empties the whole database including `meta`. A sibling file next to
-//! `sapling.db` survives both, and keeps the host out of the core's tables.
+//! [`Core`] is `!Send`, so one thread owns it and every call is a closure
+//! posted to it, served in arrival order. A database that will not open is kept
+//! as a message ([`Database`]), for the window's boot-error screen. The device
+//! id is a file beside the database, because it must outlive `resetData`.
 
 #![forbid(unsafe_code)]
 
@@ -150,13 +100,9 @@ fn open_core(dir: &Path) -> Result<Core, String> {
     sql.connection()
         .pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get::<_, String>(0))
         .map_err(|e| format!("could not switch the database to WAL: {e}"))?;
-    // NORMAL beside it, which is what makes WAL worth having: at FULL — SQLite's
-    // default — every commit fsyncs the WAL, and a session's Check writes three
-    // or more of them back to back while the window waits. Under WAL, NORMAL is
-    // still durable against an application crash (the WAL is a file, not a
-    // buffer); what it gives up is the last transaction on a power cut or a
-    // kernel panic, which is one answered challenge. Unlike `journal_mode` this
-    // is a property of the *connection*, so it is set on every open.
+    // Under WAL, NORMAL survives a crash and risks only the last transaction on
+    // a power cut; FULL would fsync every commit while the window waits. A
+    // property of the connection, so it is set on every open.
     sql.connection()
         .pragma_update(None, "synchronous", "NORMAL")
         .map_err(|e| format!("could not set the database to synchronous=NORMAL: {e}"))?;
@@ -191,11 +137,8 @@ pub struct CoreHandle {
 }
 
 impl CoreHandle {
-    /// Opens the database under `dir` and hands back a handle to it.
-    ///
-    /// Returns once the schema has been applied (and the log replayed, if the
-    /// read tables were stale), so a caller that gets a handle has a core that
-    /// is ready to answer.
+    /// Opens the database under `dir`; the schema is applied, and the log
+    /// replayed if stale, before this returns.
     pub fn open(dir: &Path) -> Result<CoreHandle, String> {
         let dir: PathBuf = dir.to_path_buf();
         let (tasks, incoming) = channel::<Task>();
@@ -233,9 +176,7 @@ impl CoreHandle {
     }
 
     /// Runs one closure against the core, on the core's thread, and waits for
-    /// its answer. This is the whole surface: a caller speaks to [`Core`]
-    /// directly, in whatever shape it wants — the desktop's JSON protocol, or a
-    /// command-line tool's typed calls.
+    /// its answer.
     pub fn run<T: Send + 'static>(
         &self,
         task: impl FnOnce(&Core) -> T + Send + 'static,
@@ -262,11 +203,7 @@ impl Drop for CoreHandle {
     }
 }
 
-/// What the window can reach: the core, or the reason it could not be opened.
-///
-/// This is the state Tauri manages. Holding the failure rather than
-/// propagating it out of `setup` is what turns "the app does not start" into
-/// the boot-error screen every host shows; see the module header.
+/// What a host manages: the core, or the reason it could not be opened.
 pub struct Database(Result<CoreHandle, String>);
 
 impl Database {

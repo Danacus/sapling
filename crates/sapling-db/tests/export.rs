@@ -1,14 +1,10 @@
-//! Export v4 against a real SQLite (`docs/content-objects.md` §6): the file
-//! carries the objects its events reference, an import stores them with the
-//! events, and one object that does not match its name refuses the whole file.
-//!
-//! An integration test because it needs `sapling-store`'s rusqlite adapter,
-//! which a unit test under `src/` would link as a second copy of the crate.
+//! Export v4 (`docs/sync.md`): the file carries the objects its events
+//! reference, and one that does not match its name refuses the whole file.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
-use sapling_db::core::EXPORT_VERSION;
+use sapling_db::export::EXPORT_VERSION;
 use sapling_db::Core;
 use sapling_domain::types::{ReadingText, Segment, TextSource};
 use sapling_domain::Utc;

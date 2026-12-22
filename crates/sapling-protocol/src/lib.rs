@@ -1,37 +1,7 @@
-//! The `Backend` protocol, by name: one call in as `(method, args)`, one JSON
-//! answer out.
-//!
-//! `backend!` below is **the** method table: each entry names a method, its
-//! typed arguments, its return type, and the call on `sapling-db`'s [`Core`]
-//! that answers it. The same list expands into [`dispatch`] and, under `cargo
-//! test`, into the TypeScript `Backend` interface and `BACKEND_METHODS` in
-//! `src/lib/db/generated/backend.ts` (`pnpm core:types` writes it at build
-//! time; it is never committed). So a method, its
-//! arguments and its answer are declared once, and the argument and return
-//! types are checked by the compiler against the `Core` call they describe.
-//!
-//! A host (the wasm build inside the database Worker, a native shell, a server)
-//! parses nothing itself — it hands the method name and the argument array here
-//! as JSON and gets JSON back, so every transport shares one argument
-//! convention and one formatting of the answer (serde_json's compact form).
-//!
-//! `None` is JavaScript's `undefined`: what a `void` method answers, and what a
-//! read answers for a row that is not there (`-> T | undefined` in the table).
-//! JSON has no `undefined`, so an argument the caller left out arrives as
-//! `null` and is read as absent; the arguments after a `;` are the optional
-//! ones, `name?: T` in TypeScript and `Option<T>` in the body.
-//!
-//! A method may also answer without the database: `importSource` is
-//! `sapling-import`'s, and ignores `core`. The model calls are a second,
-//! async table in [`llm`], run on the window thread rather than in the Worker,
-//! the challenge decisions a third, synchronous one in [`challenges`], and the
-//! sync client a fourth, async one in [`sync`], over a store the host lends,
-//! a video's captions a fifth, async one in [`captions`], and the Taal client
-//! a sixth, async one in [`taal`], over the host's study-time read.
-//!
-//! Where Rust treats a value as opaque JSON because TypeScript owns its shape —
-//! a challenge, a pool row, a raw pulled event — the entry says which
-//! TypeScript type it is with `as "..."`.
+//! The core's calls by name: `(method, args)` in, one JSON answer out.
+//! `backend!` is the method table; it expands into [`dispatch`] and the
+//! TypeScript `Backend` interface. `None` is `undefined`, arguments after a `;`
+//! are optional, and `as "..."` names the TypeScript type of opaque JSON.
 
 #![forbid(unsafe_code)]
 
@@ -40,34 +10,24 @@ use std::collections::BTreeMap;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use sapling_challenges::local::CueCandidate;
-use sapling_challenges::ratings::StoredRating;
+use sapling_challenges::brief::{Dispute, Learner, ReadingStyle, RefillPlan, TextBrief};
+use sapling_challenges::vocabulary::{NewWord, WordsAdded};
+use sapling_challenges::{Challenge, ChallengeAnswer, Graded};
 use sapling_db::cards::{DeckSummary, ReviewFiled, ReviewQueue};
-use sapling_db::core::LanguageProfile;
-use sapling_db::writing::{WritingCard, WritingCharacter, WritingPractice};
+use sapling_db::practice::{PracticeConditions, PracticeDevice, PracticeStep, PracticeSummary};
+use sapling_db::profiles::LanguageProfile;
+use sapling_db::screens::{Activity, Home};
+use sapling_db::writing::{WritingCard, WritingPractice};
 use sapling_db::{Clip, Core, Error, Result};
 use sapling_domain::cards::{CardStatus, ReviewSettings};
-use sapling_domain::events::{parse_payload, EventType, Payload, RawEvent, ResultOverturned};
+use sapling_domain::events::{parse_payload, EventType, Payload, RawEvent};
 use sapling_domain::objects::ContentObject;
 use sapling_domain::types::{
-    ChallengeResult, Conversation, ConversationDetail, ConversationExchange, ConversationSummary,
-    DailyActivity, DeckDay, KnowledgeItem, Profile, ReadingMedia, ReadingText, StudySession,
+    ConversationDetail, ConversationExchange, ConversationLearnerTurn, ConversationScenario,
+    ConversationSummary, ConversationTeacherTurn, KnowledgeItem, Profile, ReadingMedia,
+    ReadingText, Segment, StudySession,
 };
 use sapling_import::{ImportedSource, MergedTranscript, TranscriptInput};
-
-pub mod captions;
-pub mod challenges;
-pub mod llm;
-pub mod sync;
-pub mod taal;
-#[cfg(test)]
-mod typescript;
-
-pub use captions::{dispatch_captions, dispatch_captions_json};
-pub use challenges::{dispatch_challenges, dispatch_challenges_json};
-pub use llm::{dispatch_llm, dispatch_llm_json, LlmFailure};
-pub use sync::{dispatch_sync, dispatch_sync_json};
-pub use taal::{dispatch_taal, dispatch_taal_json};
 
 /// The `i`th argument, `null` when the caller passed fewer.
 fn arg(args: &[Value], i: usize) -> &Value {
@@ -92,9 +52,81 @@ fn optional<T: DeserializeOwned>(method: &str, args: &[Value], i: usize) -> Resu
     }
 }
 
-/// A method's answer as JSON: `-> T` is the value, `-> T | undefined` is
-/// `None` for a missing row, and no arrow is `void`. The `let` pins the body's
-/// type to the one the table declares.
+/// The argument array off the wire.
+fn arguments(method: &str, json: &str) -> std::result::Result<Vec<Value>, String> {
+    serde_json::from_str(json).map_err(|e| format!("{method}: arguments are not a JSON array: {e}"))
+}
+
+/// A table of the window's own calls, one argument object each: the dispatch,
+/// and under test the same metadata `backend!` gives. `[async]` awaits.
+macro_rules! calls {
+    (
+        [$($asyncness:tt)?] $name:literal $dispatch:ident $methods:ident $visit:ident
+        [$($generics:tt)*]($($env:ident: $env_ty:ty),*) -> $err:ty {
+            $(
+                $(#[doc = $doc:literal])*
+                $method:ident($arg:ident: $ty:ty) -> $ret:ty $body:block
+            )*
+        }
+    ) => {
+        /// Runs one call by name; a malformed one is an `Err`.
+        #[allow(non_snake_case)]
+        pub $($asyncness)? fn $dispatch<$($generics)*>(
+            $($env: $env_ty,)*
+            method: &str,
+            args: &[Value],
+        ) -> Result<Value, $err> {
+            match method {
+                $(
+                    stringify!($method) => {
+                        let $arg: $ty = crate::required(method, args, 0).map_err(|e| e.0)?;
+                        let value: $ret = $body;
+                        Ok(serde_json::to_value(value).map_err(|e| e.to_string())?)
+                    }
+                )*
+                _ => Err(format!("Unknown {} method {method}", $name).into()),
+            }
+        }
+
+        #[cfg(test)]
+        pub(crate) fn $methods(cfg: &ts_rs::Config) -> Vec<crate::typescript::Method> {
+            vec![$(
+                crate::typescript::Method {
+                    name: stringify!($method),
+                    docs: &[$($doc),*],
+                    params: vec![(stringify!($arg), false, <$ty as ts_rs::TS>::name(cfg))],
+                    returns: <$ret as ts_rs::TS>::name(cfg),
+                },
+            )*]
+        }
+
+        #[cfg(test)]
+        pub(crate) fn $visit(visitor: &mut impl ts_rs::TypeVisitor) {
+            $(
+                visitor.visit::<$ty>();
+                visitor.visit::<$ret>();
+            )*
+        }
+    };
+}
+
+pub mod captions;
+pub mod challenges;
+pub mod llm;
+pub mod sync;
+pub mod taal;
+#[cfg(test)]
+mod typescript;
+
+pub use captions::{dispatch_captions, dispatch_captions_json};
+pub use challenges::{dispatch_challenges, dispatch_challenges_json};
+pub use llm::{dispatch_llm, dispatch_llm_json};
+pub use sync::{dispatch_sync, dispatch_sync_json};
+pub use taal::{dispatch_taal, dispatch_taal_json};
+
+/// `-> T` is the value, `-> T
+/// undefined` is `None` for a missing row, and no arrow is `void`. The `let`
+/// pins the body to the type the table declares.
 macro_rules! answer {
     ($body:block;) => {{
         let () = $body?;
@@ -150,7 +182,6 @@ macro_rules! ts_returns {
 
 macro_rules! backend {
     (
-        $(#[doc = $interface_doc:literal])*
         |$core:ident| {
             $(
                 $(#[doc = $doc:literal])*
@@ -183,10 +214,6 @@ macro_rules! backend {
             }
         }
 
-        /// The `Backend` interface's own doc comment.
-        #[cfg(test)]
-        pub(crate) const INTERFACE_DOCS: &[&str] = &[$($interface_doc),*];
-
         /// Every method as TypeScript sees it, in table order.
         #[cfg(test)]
         pub(crate) fn methods(cfg: &ts_rs::Config) -> Vec<typescript::Method> {
@@ -216,35 +243,10 @@ macro_rules! backend {
 }
 
 backend! {
-    /// Everything persistence can be asked to do.
-    ///
-    /// ## Every write is an event
-    ///
-    /// There is no "write the row, then also append the event" pair to keep in
-    /// agreement — the event *is* the write, and the read tables are what the
-    /// materializer makes of the log. Reads never touch `events`.
-    ///
-    /// ## Memory lives in cards
-    ///
-    /// A word holds no memory; each of its cards (`read`, `recall`, `listen`)
-    /// does, folded by the materializer from its own reviews, and only the
-    /// Review tab and the writing screen grade them (`docs/cards.md`).
-    ///
-    /// ## Items carry their cards
-    ///
-    /// Every read that returns items attaches `cards` — each card's state,
-    /// due, retrievability, stability, strength, counts, status and whether it
-    /// has entered — computed by the core against its clock as the row is
-    /// fetched. The window thread has no FSRS to derive them with, which is the
-    /// point; the cost is that they are a snapshot, so a view must refetch to
-    /// see the schedule move.
-    ///
-    /// Every argument is plain JSON-shaped data: it crosses `postMessage` in the
-    /// browser, so there is no place for a function or a `$state` proxy here.
     |core| {
-        /* ---- Profile ---------------------------------------------------- */
+        // Profile
 
-        /// The stored profile, or `undefined` before onboarding completes.
+        /// The active profile, or `undefined` before onboarding.
         getProfile() -> Profile | undefined {
             core.get_profile()
         }
@@ -252,403 +254,295 @@ backend! {
         listProfiles() -> Vec<LanguageProfile> {
             core.list_profiles()
         }
-        /// Creates a separate language library, selects it, and returns its id.
+        /// Creates a language library, selects it and answers its id.
         createProfile(profile: Profile) -> String {
             core.create_profile(&profile)
         }
-        /// Selects a language library on this device.
+        /// Selects a language library on this device only.
         setActiveProfile(id: String) {
             core.set_active_profile(&id)
         }
-        /// Creates or replaces the profile.
+        /// Creates or replaces the active profile.
         saveProfile(profile: Profile) {
             core.save_profile(&profile)
         }
 
-        /* ---- Knowledge items -------------------------------------------- */
+        // Knowledge items
 
-        /// Every knowledge item the learner has met so far, its cards
-        /// attached. The hot read: one `SELECT` over `items` and one over
-        /// `cards`.
+        /// Every word with its cards attached, as of now.
         getAllItems() -> Vec<KnowledgeItem> {
             core.get_all_items()
         }
-        /// One item, its cards attached.
+        /// One word with its cards attached.
         getItem(id: String) -> KnowledgeItem | undefined {
             core.get_item(&id)
         }
-        /// Inserts or replaces items by `id`.
-        ///
-        /// An id the table has never seen emits `itemAdded` (full content); a known
-        /// one emits `itemUpdated` (the mutable fields only). That distinction is
-        /// what lets another device tell "the learner met a new word" from "the
-        /// learner edited a note". Cards on the passed items are ignored: a
-        /// card's memory follows from its reviews alone.
+        /// Adds or edits words by `id`; their `cards` are ignored.
         upsertItems(items: Vec<KnowledgeItem>) {
             core.upsert_items(&items)
         }
-        /// Forgets one word entirely — the item, its cards and their reviews.
-        ///
-        /// Safe to call mid-session: pooled challenges keep pointing at the id,
-        /// and a challenge about a word that is gone is never served.
+        /// Forgets a word, its cards and their reviews.
         deleteItem(id: String) {
             core.delete_item(&id)
         }
 
-        /* ---- Cards ------------------------------------------------------ */
+        /// Adds the words the library does not have; the same spelling with another reading is another word.
+        addWords(words: Vec<NewWord>) -> WordsAdded {
+            core.add_words(&words)
+        }
+        /// Who a model call is written for.
+        learner() -> Learner | undefined {
+            core.learner()
+        }
 
-        /// Grades one word card (`read:<itemId>`, `recall:…`, `listen:…`)
-        /// Again to Easy (1–4), `durationMs` from front shown to grade (capped
-        /// at a minute). Answers the review's id, which `undoCardReview` names.
-        /// A `write` card is graded by `recordWriting`, never here.
+        // Cards
+
+        /// Grades a word card Again to Easy (1 to 4); `durationMs` runs from front shown to grade.
         reviewCard(card: String, grade: f64, durationMs: f64) -> ReviewFiled {
             core.review_card(&card, grade, durationMs)
         }
-        /// Takes one review out of its card's fold, wherever it is.
+        /// Takes one review out of its card's fold.
         undoCardReview(reviewId: String) {
             core.undo_card_review(&reviewId)
         }
-        /// Sets a card's status: `auto` (its template's rule decides),
-        /// `active` (entered now) or `suspended` (never shown).
+        /// Sets a card to `auto` (its rule decides), `active` or `suspended`.
         setCardStatus(card: String, status: CardStatus) {
             core.set_card_status(&card, status)
         }
-        /// The review settings, every template and deck at its value or
-        /// default.
+        /// The review settings, defaults filled in.
         getReviewSettings() -> ReviewSettings {
             core.get_review_settings()
         }
-        /// Replaces the review settings whole. A retention that moved refolds
-        /// that template's cards.
+        /// Replaces the review settings whole.
         setReviewSettings(settings: ReviewSettings) {
             core.set_review_settings(&settings)
         }
-        /// The Words deck now: learning steps due, then reviews due (lowest
-        /// retrievability first), then new cards up to the daily limit — a
-        /// word reviewed today burying its other cards — with the deck's counts
-        /// and each card's next due per grade.
+        /// The Words deck now: learning, reviews, then new cards to the day's limit.
         reviewQueue() -> ReviewQueue {
             core.review_queue()
         }
-        /// Both decks' due and new counts.
+        /// Each deck's counts; Writing only where the target is Chinese.
         reviewDecks() -> Vec<DeckSummary> {
             core.review_decks()
         }
 
-        /* ---- Challenge pool --------------------------------------------- */
+        // Practice
 
-        /// Adds a freshly generated batch to the pool.
-        ///
-        /// `generatedAt` is offset by the index so a batch keeps the order it was
-        /// written in even when every row lands in the same millisecond — the
-        /// planner's "newest first" freshness fill leans on that ordering being
-        /// total.
-        addToPool(challenges: Vec<Value> as "Array<Challenge>"; now: f64, topic: String) {
-            core.add_to_pool(&challenges, now, topic.as_deref())
+        /// Starts a practice session, which every method below acts on.
+        startPractice(device: PracticeDevice) {
+            core.start_practice(device, None);
+            Ok::<_, Error>(())
         }
-        /// Every challenge the learner could still be shown, in no particular
-        /// order.
-        ///
-        /// Reported rows are dropped here rather than at the planner, so "flagged"
-        /// means gone everywhere at once. Everything else — eligibility, recycling
-        /// gaps, fit, ordering — is `streamHead`'s business, working in memory
-        /// over this array.
-        getPool() -> Vec<Value> as "Array<ChallengeRow>" {
-            core.get_pool()
+        /// The next challenge, a wait for a batch, or why practice ended; calling again after `ended` retries.
+        nextChallenge(conditions: PracticeConditions) -> PracticeStep {
+            core.next_challenge(conditions)
         }
-        /// How many challenges `getPool` would return.
-        poolSize() -> f64 {
-            core.pool_size()
+        /// Grades and files the answer to the current challenge.
+        answerChallenge(answer: ChallengeAnswer) -> Graded {
+            core.answer_challenge(&answer)
         }
-        /// Stamps a challenge as served: one more play, at `now`.
-        ///
-        /// Called when an answer is *committed*, not when a challenge is planned,
-        /// which is what makes an early quit self-cleaning. A missing id is a
-        /// no-op: locally built match-pairs rounds are never pooled.
-        recordServe(id: String; now: f64) {
-            core.record_serve(&id, now)
+        /// Files the current challenge as a miss, answering what was right.
+        skipChallenge() -> Graded {
+            core.skip_challenge()
         }
-        /// Flags a challenge as broken. The row stays; `getPool` never hands it
-        /// out again.
-        reportChallenge(id: String) {
-            core.report_challenge(&id)
+        /// The current challenge and the answer just given, for `escalate`.
+        dispute() -> Dispute | undefined {
+            core.dispute()
         }
-        /// Looks challenges up by id, reported ones included. Ids that no longer
-        /// exist are absent.
-        getChallengesByIds(ids: Vec<String>) -> Vec<Value> as "Array<Challenge>" {
-            core.get_challenges_by_ids(&ids)
+        /// Counts a wrong answer of this session after all; answers whether anything changed.
+        overturnAnswer(challengeId: String, answeredAt: f64) -> bool {
+            core.overturn_answer(&challengeId, answeredAt)
         }
-
-        /* ---- Results ---------------------------------------------------- */
-
-        /// Files one answered challenge in one transaction: the result row,
-        /// and the pool's serve stamp when the pool holds the challenge.
-        /// Practice files no review: card memory is only read here.
-        ///
-        /// The stamp lands at *answer* time, which is what makes an early quit
-        /// self-cleaning: a challenge shown but never answered was never
-        /// stamped.
-        recordAnswer(result: ChallengeResult) {
-            core.record_answer(&result)
+        /// Flags the current challenge as broken, never to be served again.
+        reportChallenge() {
+            core.report_challenge()
         }
-        /// Logs one answered challenge's result row alone — `recordAnswer` is
-        /// how play files an answer; this is for seeding a log.
-        addResult(result: ChallengeResult) {
-            core.add_result(&result)
+        /// One of the current challenge's words heard in an imported video.
+        practiceClip() -> Clip | undefined {
+            core.practice_clip()
         }
-        /// An escalation overturned an answered challenge: the difficulty
-        /// model replays it at `overturn.verdict`, as if accepted on the spot.
-        overturnResult(overturn: ResultOverturned) {
-            core.overturn_result(&overturn)
+        /// The session so far.
+        practiceSummary() -> PracticeSummary {
+            core.practice_summary()
         }
-        /// The most recent results, newest first.
-        recentResults(limit: f64) -> Vec<ChallengeResult> {
-            core.recent_results(limit as i64)
+        /// What a top-up should ask the model for; settle it with `storeRefill` or `abandonRefill`.
+        planRefill() -> RefillPlan | undefined {
+            core.plan_refill()
         }
-        /// The difficulty model's ratings — each kind and help level's, the
-        /// stability scale and base every word shares, each kind's length
-        /// slope — as learned from every answer; one not listed is at its start.
-        getRatings() -> Vec<StoredRating> {
-            core.get_ratings()
+        /// Stores what a refill wrote; answers how many challenges it added.
+        storeRefill(id: String, challenges: Vec<Challenge>) -> usize {
+            core.store_refill(&id, &challenges)
         }
-        /// What the learner did on each local calendar day, oldest day first — a
-        /// day is present when anything at all happened on it. Folded from the
-        /// base tables at read time; there is no aggregate behind it.
-        getDailyActivity() -> Vec<DailyActivity> {
-            core.get_daily_activity()
-        }
-        /// The deck at the end of each local day from the first card review to
-        /// today, oldest first — cards due (the review backlog), cards reviewed
-        /// at all, cards mature; a day no count moved on is absent. Replayed
-        /// from the reviews at read time; a card suspended now is left out of
-        /// every day.
-        deckHistory() -> Vec<DeckDay> {
-            core.deck_history()
+        /// A refill failed or was cancelled; `message` is shown to the learner.
+        abandonRefill(id: String, message: String) {
+            core.abandon_refill(&id, &message);
+            Ok::<_, Error>(())
         }
 
-        /* ---- Reading texts, word marks and lookups ---------------------- */
+        // Whole screens
 
-        /// Stores one reading text, whole: its body as a content object and a
-        /// `textAdded` naming it, in one transaction (with a `textMediaSet`
-        /// beside it when there are two recordings). Title and source are
-        /// fixed once written; a deleted id never comes back. Refuses a body
-        /// over 1 MiB, and more than one recording of a kind.
+        /// Everything Home shows, or `undefined` before onboarding.
+        home(canGenerate: bool) -> Home | undefined {
+            core.home(canGenerate)
+        }
+        /// Everything Activity shows.
+        activity() -> Activity {
+            core.activity()
+        }
+
+        // Reading texts, word marks and lookups
+
+        /// Stores a text; refuses a body over 1 MiB or two recordings of a kind.
         addText(text: ReadingText) {
             core.add_text(&text)
         }
-        /// Replaces a text's recordings with `media` — at most one YouTube
-        /// link and one file, empty for none. Refuses a list with two of a kind.
+        /// What a generated text in this style is written from.
+        textBrief(style: ReadingStyle) -> TextBrief | undefined {
+            core.text_brief(style)
+        }
+        /// Stores a text the model wrote; answers its id.
+        addGeneratedText(title: String, segments: Vec<Segment>; topic: String) -> String {
+            core.add_generated_text(title, segments, topic)
+        }
+        /// Replaces a text's recordings: at most one YouTube link and one file.
         setTextMedia(id: String, media: Vec<ReadingMedia>) {
             core.set_text_media(&id, &media)
         }
-        /// Every stored text whose body this device holds, newest first; a
-        /// text whose content object has not arrived yet is left out.
+        /// Every text whose body this device holds, newest first.
         getTexts() -> Vec<ReadingText> {
             core.get_texts()
         }
-        /// One text by id, or `undefined` when it was deleted (here or on another
-        /// device) or its body has not arrived yet.
+        /// One text, or `undefined` when deleted or its body has not arrived.
         getText(id: String) -> ReadingText | undefined {
             core.get_text(&id)
         }
-        /// A word heard in a video: the best tier of timed YouTube cues holding
-        /// one of `terms` as a word (case-insensitive), best first, at most five;
-        /// empty when none does. `sentence` is the challenge's target-language
-        /// text as served: a cue that is that sentence ranks first, and closeness
-        /// to it counts. Deterministic — the caller picks among them.
-        clipsFor(terms: Vec<String>; sentence: String) -> Vec<Clip> {
-            core.clips_for(&terms, sentence.as_deref())
+        /// The best YouTube cues to hear one of `terms` in, best first, at most five.
+        clipsFor(terms: Vec<String>) -> Vec<Clip> {
+            core.clips_for(&terms, None)
         }
-        /// For each of these words, the timed cues of any imported text that
-        /// hold its term as a word, newest text first, at most thirty each:
-        /// what a locally built cue challenge (`writeLocal`) is cut from.
-        cuesFor(itemIds: Vec<String>) -> Vec<CueCandidate> {
-            core.cues_for(&itemIds)
-        }
-        /// Forgets one text. Tombstoned, so a late copy from another device stays
-        /// gone.
+        /// Forgets one text for good.
         deleteText(id: String) {
             core.delete_text(&id)
         }
 
         /// Marks a word known, or takes the mark back.
-        ///
-        /// Not a knowledge item: a marked word is one the learner does not need
-        /// help with. Terms are stored trimmed and otherwise verbatim.
         markWord(term: String, known: bool) {
             core.mark_word(&term, known)
         }
-        /// The terms currently marked known.
+        /// The terms marked known.
         getKnownTerms() -> Vec<String> {
             core.get_known_terms()
         }
-        /// Records that the learner opened a word's card — "I don't understand
-        /// this". Write-only for now; pass `itemId` when the word is tracked.
+        /// Records that the learner opened a word's card.
         recordLookup(term: String, textId: String; itemId: String) {
             core.record_lookup(&term, &textId, itemId.as_deref())
         }
-        /// Records one closed span of active study on a text — reading it or
-        /// following its recording — that began at `at` and was active for
-        /// `ms` milliseconds. A span with no positive length is logged and
-        /// counts for nothing.
+        /// Records `ms` of active study on a text, begun at `at`.
         recordStudy(textId: String, at: f64, ms: f64) {
             core.record_study(&textId, at, ms)
         }
-        /// `recordStudy` for a span in the textbook page viewer, which names
-        /// no document.
+        /// `recordStudy` for the textbook page viewer.
         recordTextbookStudy(at: f64, ms: f64) {
             core.record_textbook_study(at, ms)
         }
-        /// Study time per mode (`input`: texts and recordings, `output`:
-        /// conversations, `practice`: answers, `textbook`: the page viewer,
-        /// `words`: words added, `writing`: characters written, `review`: word
-        /// card reviews' durations) and whole local hour, for every
-        /// hour starting at or after `since`, oldest first. Each `id` is
-        /// `{mode}-{hour start}`, the same on every synced device, and every
-        /// number is the hour's total. Folded from the base tables at read time.
+        /// Study per mode and whole local hour from `since`, oldest first; ids agree on every device.
         studySessions(since: f64) -> Vec<StudySession> {
             core.study_sessions(since)
         }
 
-        /// Recognises an imported text and cuts it into the segments it is
-        /// stored as: subtitles (SRT, VTT, json3, a copied transcript panel)
-        /// are cleaned into cues, one timed segment each; anything else is
-        /// prose, one untimed segment per paragraph. A pure function of `text`
-        /// — it touches no table.
+        /// Cuts pasted or uploaded text into segments: one per subtitle cue or paragraph.
         importSource(text: String) -> ImportedSource {
             Ok::<_, Error>(sapling_import::import_source(&text))
         }
 
-        /// A recording's subtitles from what was heard and what was read off
-        /// sampled frames: each heard span keeps its timing and takes the
-        /// screen's text where a line read during it overlaps what was heard.
-        /// Answers an SRT file for `importSource`. Touches no table.
+        /// Merges speech and on-screen text into one SRT file for `importSource`.
         mergeTranscript(input: TranscriptInput) -> MergedTranscript {
             Ok::<_, Error>(sapling_import::merged_transcript(&input))
         }
 
-        /* ---- Character writing ------------------------------------------ */
+        // Character writing
 
-        /// Files one character written as a `write` card review, its grade
-        /// computed from the facts, and answers the review's id. Refuses
-        /// anything but one Han character at a level from 0 to 3.
+        /// Files one written character as a `write` review; the core grades it.
         recordWriting(practice: WritingPractice) -> ReviewFiled {
             core.record_writing(&practice)
         }
-        /// Every written character, by character, each with its ladder level
-        /// and card memory as of now.
-        getCharacters() -> Vec<WritingCharacter> {
-            core.get_characters()
-        }
-        /// The Writing deck now: every owed `write` card (learning steps,
-        /// then reviews lowest retrievability first), then new characters up
-        /// to the deck's daily limit and `newLimit` (five by default), from
-        /// words whose `read` card is stable enough, strongest word first —
-        /// each asked inside the strongest word holding it.
+        /// The Writing deck now: owed characters, then up to `newLimit` new ones.
         writingSession(; newLimit: usize) -> Vec<WritingCard> {
             core.writing_session(newLimit)
         }
 
-        /* ---- Conversations ---------------------------------------------- */
+        // Conversations
 
-        /// Opens a conversation: the scene, and nothing else. Immutable once
-        /// written.
-        addConversation(conversation: Conversation) {
-            core.add_conversation(&conversation)
+        /// Stores a scene, its opener as the first exchange; answers its id.
+        addConversation(scenario: ConversationScenario; topic: String) -> String {
+            core.start_conversation(scenario, topic)
         }
-        /// Appends one exchange — a learner message and the teacher turn that
-        /// answered it, or at index 0 the scenario's opener alone. A stored
-        /// transcript always ends on a teacher line.
-        addExchange(exchange: ConversationExchange) {
-            core.add_exchange(&exchange)
+        /// Appends a learner message and its answer; answers the exchange with its place.
+        addExchange(
+            conversationId: String,
+            learner: ConversationLearnerTurn,
+            teacher: ConversationTeacherTurn
+        ) -> ConversationExchange {
+            core.add_exchange(&conversationId, learner, teacher)
         }
-        /// Every conversation, newest first, each with its turn count and last
-        /// activity.
+        /// Every conversation, newest first, with its turn count and last activity.
         getConversations() -> Vec<ConversationSummary> {
             core.get_conversations()
         }
-        /// One conversation and its whole transcript in `index` order, or
-        /// `undefined` when deleted.
+        /// One conversation and its transcript, or `undefined` when deleted.
         getConversation(id: String) -> ConversationDetail | undefined {
             core.get_conversation(&id)
         }
-        /// Forgets one conversation. Tombstoned.
+        /// Forgets one conversation for good.
         deleteConversation(id: String) {
             core.delete_conversation(&id)
         }
 
-        /* ---- Export / import -------------------------------------------- */
+        // Export / import
 
-        /// Empties the whole database, log included — Settings' "reset my
-        /// progress".
+        /// Empties the whole database, log included.
         resetData() {
             core.reset_data()
         }
-        /// Serializes the whole log as JSON (an `ExportEnvelope`, v4), in log
-        /// order, with every content object its events reference. The log
-        /// *is* the data, so the file is complete. Excludes only the API key,
-        /// which lives in `localStorage`.
+        /// The whole log and the objects it references, as an `ExportEnvelope` in JSON.
         exportData() -> String {
             core.export_data()
         }
-        /// Restores a dump.
-        ///
-        /// A v3 or v4 file is the log itself: its events are unioned in by id
-        /// and the read model is rebuilt, so an import is idempotent and
-        /// order-free. A v4 file's objects are verified first — one that does
-        /// not match its hash refuses the whole file, writing nothing — and
-        /// stored with the events. A v1/v2 file predates the log and replaces
-        /// the item list wholesale.
+        /// Merges a v3 or v4 export into the log; a v1 or v2 one replaces the word list.
         importData(json: String) {
             core.import_data(&json)
         }
 
-        /* ---- Content objects -------------------------------------------- */
+        // Content objects
 
-        /// Stores objects that arrived from outside (a sync fetch), each
-        /// verified against its hash and refused on a mismatch. Not events:
-        /// a text naming one is simply readable from now on. Answers how many
-        /// were accepted.
+        /// Stores objects whose bytes match their hash; answers how many were accepted.
         putObjects(objects: Vec<ContentObject>) -> usize {
             core.put_objects(&objects)
         }
-        /// The objects among `hashes` this device holds — what a push uploads.
+        /// The objects among `hashes` this device holds.
         getObjects(hashes: Vec<String>) -> Vec<ContentObject> {
             core.get_objects(&hashes)
         }
-        /// Every object hash a text's current body names that this device
-        /// lacks — what a sync cycle fetches after pulling.
+        /// Every object a text's current body names that this device lacks.
         missingObjects() -> Vec<String> {
             core.missing_objects()
         }
 
-        /* ---- Sync ------------------------------------------------------- */
+        // Sync
 
-        /// Up to `limit` events the server has not acknowledged, in log order.
-        ///
-        /// Exactly the first `limit` unpushed rows, with no gaps — a row this build
-        /// cannot read is pushed verbatim like any other, so nothing behind it can
-        /// starve behind a page that never empties.
+        /// The first `limit` events the server has not acknowledged, in log order.
         pendingEvents(limit: f64) -> Vec<RawEvent> {
             core.pending_events(limit as i64)
         }
-        /// Stamps the `seq` the server assigned each id. Returns how many were
-        /// stamped.
+        /// Stamps the `seq` the server gave each id; answers how many.
         markPushed(seqs: BTreeMap<String, f64>) -> usize {
             core.mark_pushed(&seqs.into_iter().collect::<Vec<_>>())
         }
-        /// Applies a page pulled from the server, in arrival order.
-        ///
-        /// Rows are raw: one that is not an envelope at all, or carries no `seq`,
-        /// is skipped. Returns how many reached the log — this device's own echoes
-        /// included, which only stamp their `seq`. A payload this build cannot read
-        /// costs its merge rule and nothing else: the row is logged, pushed on and
-        /// exported, and a build that knows the kind materialises it.
+        /// Applies a pulled page in arrival order; answers how many rows reached the log.
         applyRemote(events: Vec<Value> as "Array<unknown>") -> usize {
             core.apply_remote(&events)
         }
-        /// The pull cursor: the highest `seq` whose page has been applied, `0`
-        /// before the first.
+        /// The highest `seq` applied, `0` before the first.
         getPullCursor() -> f64 {
             core.get_pull_cursor()
         }
@@ -656,11 +550,7 @@ backend! {
         setPullCursor(cursor: f64) {
             core.set_pull_cursor(cursor)
         }
-        /// Makes `room` — `sapling-sync`'s key for a relay and a phrase — the
-        /// room the push stamps and the pull cursor describe. When they
-        /// described another (or none is recorded), both are cleared first, so
-        /// the next cycle sends the whole log and pulls from zero. Answers
-        /// whether anything was cleared.
+        /// Clears the push stamps and pull cursor when `room` is not theirs; answers whether it did.
         followSyncRoom(room: String) -> bool {
             core.follow_sync_room(&room)
         }
@@ -670,8 +560,7 @@ backend! {
 /// [`dispatch`] over the wire: `args_json` is the argument array, the answer
 /// is the result as JSON, or `None` for `undefined`.
 pub fn dispatch_json(core: &Core, method: &str, args_json: &str) -> Result<Option<String>> {
-    let args: Vec<Value> = serde_json::from_str(args_json)
-        .map_err(|e| Error(format!("{method}: arguments are not a JSON array: {e}")))?;
+    let args = arguments(method, args_json).map_err(Error)?;
     Ok(dispatch(core, method, &args)?
         .as_ref()
         .map(Value::to_string))
@@ -739,8 +628,6 @@ mod tests {
             Some("[]".to_owned())
         );
         assert_eq!(dispatch_json(&core, "getProfile", "[]").unwrap(), None);
-        let pool_size = dispatch_json(&core, "poolSize", "[]").unwrap().unwrap();
-        assert_eq!(serde_json::from_str::<f64>(&pool_size).unwrap(), 0.0);
     }
 
     #[test]
@@ -758,7 +645,8 @@ mod tests {
         assert!(dispatch_json(&core, "getAllItems", "[]").is_ok());
         assert!(dispatch_json(&core, "getAllItems", "[null]").is_ok());
         assert!(dispatch_json(&core, "getAllItems", "[{\"withRecentGrades\": true}]").is_ok());
-        assert!(dispatch_json(&core, "recordServe", "[\"c\", null]").is_ok());
+        assert!(dispatch_json(&core, "writingSession", "[]").is_ok());
+        assert!(dispatch_json(&core, "writingSession", "[null]").is_ok());
     }
 
     #[test]

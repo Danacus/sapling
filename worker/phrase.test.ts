@@ -1,9 +1,3 @@
-/**
- * The Worker's phrase rules against the shared fixture — the file
- * `crates/sapling-sync`'s own tests run — and against the client's wasm build
- * itself, so the room a phrase names cannot drift from the phrase a device
- * sends.
- */
 import { describe, expect, it } from 'vitest';
 
 import fixture from '../crates/sapling-sync/fixtures/phrases.json';

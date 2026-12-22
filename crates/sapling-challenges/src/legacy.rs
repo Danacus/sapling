@@ -1,13 +1,8 @@
 //! What an answer logged before `shown` existed was shown at, reconstructed
-//! once, during replay, from its weakest word's strength at the time — through
-//! the serve ladders as they stood when those answers were given.
+//! during replay from its weakest word's strength at the time.
 //!
-//! These numbers are **frozen**: they describe screens already shown, so they
-//! never change with serving again, and they stay here after serving stopped
-//! reading ladders at all. Listening was a per-device preference nobody
-//! recorded, so an old answer is taken as read, not heard; and the reading roll
-//! was random, so an old answer's reading counts as hidden where the roll was
-//! more likely to hide it than not.
+//! These ladders are frozen: they describe screens already shown, whatever
+//! serving does now.
 
 use crate::help::{HelpLevel, Step};
 use crate::Challenge;

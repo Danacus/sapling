@@ -1,21 +1,12 @@
 /**
- * Which language a profile means, as a BCP-47 tag — what voice, dictation and
- * the romanizer route on. The picker stores the tag beside the name; a profile
- * typed as free text before the picker, or saved since by an older build
- * (whose struct strips the tag), has only the name, which
- * {@link legacyLanguageTag} reads instead. Nothing here guesses English: an
- * unresolved language is no tag, and every consumer then does nothing
- * language-specific.
+ * A profile's language as a BCP-47 tag. Older profiles hold only a name. Never guesses: with no
+ * tag, consumers do nothing language-specific.
  */
 import type { Profile } from '$lib/types';
 
 import { canonicalTag, englishName, languageOptions, searchKey } from './language-options';
 
-/**
- * Migration only: names learners typed before the picker existed. Anything a
- * CLDR name or endonym already covers is matched through `languageOptions`
- * instead. Keys are normalized (see {@link normalizeName}).
- */
+/** Names learners typed before the picker existed and CLDR does not know. */
 const LEGACY_NAMES: Readonly<Record<string, string>> = {
 	norwegian: 'nb',
 	'mandarin chinese': 'zh-CN',
@@ -39,18 +30,13 @@ const LEGACY_NAMES: Readonly<Record<string, string>> = {
 /** Longest keys first, so "mandarin chinese" wins over "chinese". */
 const LEGACY_KEYS_BY_LENGTH = Object.keys(LEGACY_NAMES).sort((a, b) => b.length - a.length);
 
-/** A tag typed directly, e.g. `nl`, `pt-BR`, `zh-Hans`. */
 const TAG_PATTERN = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i;
 
 function normalizeName(language: string): string {
 	return searchKey(language.replace(/[(),./]/g, ' ').replace(/\s+/g, ' '));
 }
 
-/**
- * A free-text language name → a tag, or `undefined` when it names nothing we
- * know: a legacy alias, a tag typed as such, then any offered language's CLDR
- * name or endonym, then a known name inside a longer one.
- */
+/** A typed language name as a tag, or `undefined` when it names nothing we know. */
 export function legacyLanguageTag(language: string | undefined): string | undefined {
 	const name = normalizeName(language ?? '');
 	if (!name) return undefined;
@@ -79,14 +65,12 @@ export function legacyLanguageTag(language: string | undefined): string | undefi
 	return contained?.tag;
 }
 
-/** The target language's tag: the stored one, else the name read once more. */
 export function targetTagOf(
 	profile: Pick<Profile, 'targetLanguage' | 'targetLanguageTag'> | undefined
 ): string | undefined {
 	return canonicalTag(profile?.targetLanguageTag) ?? legacyLanguageTag(profile?.targetLanguage);
 }
 
-/** The native language's tag, resolved like {@link targetTagOf}. */
 export function nativeTagOf(
 	profile: Pick<Profile, 'nativeLanguage' | 'nativeLanguageTag'> | undefined
 ): string | undefined {

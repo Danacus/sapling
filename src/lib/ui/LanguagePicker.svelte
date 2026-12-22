@@ -1,8 +1,3 @@
-<!--
-  One searchable combobox for every language choice: names, endonyms and flags
-  come from the runtime's CLDR (`$lib/text`'s `languageOptions`), and what it
-  binds is the canonical BCP-47 tag.
--->
 <script lang="ts">
 	import { languageOption, searchLanguages, type LanguageOption } from '$lib/text';
 	import Combobox from './Combobox.svelte';
@@ -14,7 +9,6 @@
 		disabled = false,
 		onchange
 	}: {
-		/** The chosen tag; `undefined` until one is picked. */
 		value?: string;
 		label: string;
 		placeholder?: string;

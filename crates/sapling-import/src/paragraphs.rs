@@ -1,13 +1,5 @@
-//! Prose as an import format: a pasted or uploaded text, one segment per
-//! paragraph.
-//!
-//! A paragraph is the unit its writer chose, so it is the unit that is stored.
-//! Sentences are not cut here: the reader splits a paragraph too long for one
-//! page at the sentence boundaries ICU finds, on screen and never in the store,
-//! so no rule about abbreviations or decimals lives in the data.
-//!
-//! A paragraph is kept verbatim apart from trimming — its own line breaks
-//! included, because a song or a poem is laid out in them.
+//! Prose: one segment per paragraph, kept verbatim, its own line breaks
+//! included. Sentences are cut on screen, never in the store.
 
 use crate::subtitles::normalize_newlines;
 
@@ -16,9 +8,8 @@ fn is_blank(line: &str) -> bool {
     line.trim().is_empty()
 }
 
-/// The paragraphs of `text`: runs of lines separated by one or more blank
-/// lines, each trimmed, empty ones dropped. A byte-order mark and CRLF/CR line
-/// endings are normalised first, so a file saved on any system cuts the same.
+/// Runs of lines separated by blank ones, each trimmed. A byte-order mark and
+/// CRLF/CR endings are normalised first.
 pub fn split_paragraphs(text: &str) -> Vec<String> {
     let normalized = normalize_newlines(text);
     let mut out = Vec::new();

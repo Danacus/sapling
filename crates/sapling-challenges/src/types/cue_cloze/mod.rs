@@ -1,7 +1,5 @@
-//! A cloze cut from one of the learner's own imported subtitle cues, built on
-//! this device (`local.rs`), never written by the model. Only the blanked term
-//! is graded, so a caption's mis-hearings elsewhere in the line are context,
-//! not answers.
+//! A cloze cut from one of the learner's imported subtitle cues, built locally.
+//! Only the blanked term is graded, so a caption's other mistakes are context.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;

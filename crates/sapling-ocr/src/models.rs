@@ -1,6 +1,5 @@
-//! The OCR model sets, pinned: the same Hugging Face files and revisions as
-//! `src/lib/ocr/models.ts`, by the same set ids, with their sizes and hashes.
-//! The two Chinese dictionaries are one file (identical bytes), so it is one pin.
+//! The OCR model sets, pinned: the same files, revisions and set ids as
+//! `src/lib/ocr/models.ts`.
 
 use sapling_models::ModelFile;
 

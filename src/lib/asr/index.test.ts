@@ -1,31 +1,13 @@
-/**
- * Which backend dictates, and for whom.
- *
- * There are two engines now and the choice between them is not a platform
- * question: a Tauri host recognizes exactly the languages its own model covers,
- * a browser has Web Speech or has nothing, and a shell built without the
- * feature has no `asr_status` at all. All three are the same shape of mistake
- * to get wrong — a microphone button that does nothing, or one that is missing
- * where it would have worked — and none of them would fail loudly.
- *
- * `listen` is synchronous by contract, so the whole routing question is
- * answered off a *settled* probe that `dictationAvailable` warmed. That
- * ordering is the other thing pinned here: it is invisible until the day
- * someone calls `listen` without ever having asked whether to draw the button.
- */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const native = {
 	nativeAsrStatus: vi.fn(async () => NATIVE_STATUS),
 	dictateNatively: vi.fn((_handlers: unknown) => ({ stop: vi.fn(), abort: vi.fn() })),
-	installAsrModel: vi.fn(async () => {}),
-	onAsrProgress: vi.fn(() => () => {})
+	installAsrModel: vi.fn(async (_onProgress?: unknown) => {})
 };
 
 vi.mock('./native', () => native);
 
-/** What a host with the model downloaded answers. */
 const NATIVE_STATUS = {
 	model: 'sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17',
 	installed: true,
@@ -35,10 +17,8 @@ const NATIVE_STATUS = {
 	languages: ['zh', 'en', 'ja', 'ko', 'yue']
 };
 
-/** The same host before the learner has downloaded anything. */
 const NOT_DOWNLOADED = { ...NATIVE_STATUS, installed: false, bytes: 0 };
 
-/** A minimal `SpeechRecognition`, enough to be detected and started. */
 class FakeRecognition {
 	static built = 0;
 	lang = '';
@@ -58,10 +38,6 @@ class FakeRecognition {
 	abort(): void {}
 }
 
-/**
- * A window with Tauri's marker on it, which is the only thing `inTauri()` looks
- * at. Node has no `window` at all, so its absence is the web case.
- */
 function pretendTauri(): void {
 	Object.defineProperty(globalThis, 'window', {
 		value: { __TAURI_INTERNALS__: {} },
@@ -79,7 +55,6 @@ function pretendWebSpeech(): void {
 	});
 }
 
-/** A fresh copy of the router, since the host probe is memoised. */
 async function loadAsr(): Promise<typeof import('./index')> {
 	vi.resetModules();
 	return import('./index');
@@ -133,7 +108,6 @@ describe('a browser', () => {
 		const { dictationAvailable, listen } = await loadAsr();
 
 		await expect(dictationAvailable('zh-CN')).resolves.toBe(false);
-		// `undefined` is the whole of the failure: no handler will ever fire.
 		expect(listen('zh-CN', handlers)).toBeUndefined();
 	});
 
@@ -239,37 +213,26 @@ describe('a Tauri host that has not downloaded the model', () => {
 		expect(native.nativeAsrStatus).toHaveBeenCalledTimes(1);
 	});
 
-	it('subscribes a progress listener for the length of the install and no longer', async () => {
+	it('hands the progress listener to the install', async () => {
 		pretendTauri();
-		const unsubscribe = vi.fn();
-		native.onAsrProgress.mockReturnValue(unsubscribe);
 		const { preloadDictationModel } = await loadAsr();
-
-		await preloadDictationModel(() => {});
-
-		expect(native.onAsrProgress).toHaveBeenCalledTimes(1);
-		expect(unsubscribe).toHaveBeenCalledTimes(1);
+		const onProgress = () => {};
+		await preloadDictationModel(onProgress);
+		expect(native.installAsrModel).toHaveBeenCalledWith(onProgress);
 	});
 
-	it('unsubscribes even when the install fails', async () => {
+	it('stays unavailable when the install fails', async () => {
 		pretendTauri();
-		const unsubscribe = vi.fn();
-		native.onAsrProgress.mockReturnValue(unsubscribe);
+		native.nativeAsrStatus.mockResolvedValue({ ...NOT_DOWNLOADED });
 		native.installAsrModel.mockRejectedValueOnce(new Error('the download stopped early'));
-		const { preloadDictationModel } = await loadAsr();
-
-		await expect(preloadDictationModel(() => {})).rejects.toThrow('stopped early');
-		expect(unsubscribe).toHaveBeenCalledTimes(1);
+		const { dictationAvailable, preloadDictationModel } = await loadAsr();
+		await expect(preloadDictationModel()).rejects.toThrow('stopped early');
+		await expect(dictationAvailable('zh-CN')).resolves.toBe(false);
 	});
 });
 
 describe('a Tauri host with no recognizer at all', () => {
-	/**
-	 * A shell built with its `speech` feature off: `asr_status` is not a
-	 * registered command, so the `invoke` rejects the way Tauri rejects any
-	 * unknown one. A fact about the build, not about the platform — which is why
-	 * it is asked of the host.
-	 */
+	/** A shell built without the `speech` feature: `asr_status` is not a registered command. */
 	function recognizerlessHost(): void {
 		pretendTauri();
 		native.nativeAsrStatus.mockRejectedValue(new Error('Command asr_status not found'));
@@ -325,10 +288,7 @@ describe('listen without the probe', () => {
 	});
 
 	it('starts nothing on a Tauri host, even one whose webview advertises Web Speech', async () => {
-		// Android's WebView exposes `webkitSpeechRecognition` with no service
-		// behind it: a session that starts, hears nothing and ends silently. The
-		// first phone spent an afternoon on that looking like a native dictation
-		// that never ran. On a Tauri host the recognizer is the host's or none.
+		// Android's WebView exposes `webkitSpeechRecognition` with no service behind it.
 		pretendTauri();
 		pretendWebSpeech();
 		const { listen } = await loadAsr();

@@ -1,11 +1,5 @@
-//! The free round, built locally from words the learner already has: no model
-//! call, never pooled, never reviewed.
-//!
-//! Every tile label is unique — two tiles reading the same make the round a
-//! guess — so the first of a colliding group (after the shuffle) is kept. A
-//! round is a fixed size, [`ROUND_PAIRS`], and a smaller one down to
-//! [`MIN_ROUND_PAIRS`] rather than none when words run short: it is pacing
-//! between challenges, not a difficulty of its own.
+//! The free round, built from words the learner has: never pooled, never
+//! reviewed. Every tile label is unique, or the round is a guess.
 
 use crate::rng::shuffled;
 use crate::text::{js_trim, label_key};

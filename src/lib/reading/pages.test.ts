@@ -1,11 +1,3 @@
-/**
- * The page packer. What matters is that the pages tile the text exactly — no
- * segment lost, none read twice, and the same cut every time — because the
- * grading is scoped to a page and the page number is only ever a URL parameter.
- * And that a long segment is cut only where it has to be, into pieces that
- * give it back character for character.
- */
-
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -24,7 +16,6 @@ function segments(n: number, words: number): { text: string }[] {
 	}));
 }
 
-/** The pages, as the ranges alone. */
 function pages(input: { text: string }[], budget?: number) {
 	return paginate(input, budget).pages;
 }
@@ -131,9 +122,6 @@ describe('paginate', () => {
 	});
 
 	it('pages Chinese by words, so a page is a paragraph and not a wall', () => {
-		// Twelve characters, about six words, per segment: 30 words is five
-		// segments (60 characters), where a character budget would have packed
-		// ten times as many.
 		const text = Array.from({ length: 20 }, () => ({ text: '我每天骑自行车去学校。' }));
 		const { pieces, pages } = paginate(text);
 

@@ -1,39 +1,8 @@
-//! The event model: immutable facts, and the only thing sync moves.
+//! The event model: immutable facts, and the only thing sync moves. Merge rules
+//! are `sapling-db`'s.
 //!
-//! The envelope `id` is the set-union key — an id already in `events` is never
-//! materialised twice — so no payload carries an id of its own. `at` is when
-//! the learner did the thing, and doubles as the last-write-wins input for the
-//! overwrites (`profileUpdated`, `wordMarked`, `textRevised`, `textMediaSet`,
-//! `cardStatusSet`, `reviewSettingsSet`), the per-field fold of `itemUpdated`
-//! and the per-card fold of its reviews (`cardReviewed`, and the legacy
-//! `itemReviewed` and `characterPracticed`, `docs/cards.md`); every other rule
-//! is order-independent by construction.
-//!
-//! A text's body is content, not a fact: a new `textAdded` names it by hash
-//! (`content`, an object — `objects.rs`) rather than carrying it, and
-//! `textRevised` points the text at another one. The inline `segments` every
-//! older `textAdded` carries still read exactly as they always did.
-//! Payload shapes are what v3 export files on disk contain.
-//!
-//! These structs are the schemas, with serde standing in for zod, and the
-//! source of `src/lib/db/events.ts`'s types (`pnpm core:types`; a payload is
-//! `<Name>Payload` there). The envelope is `{ id, type, at, device, payload }`, unknown fields
-//! inside a payload are stripped, and an optional field that is present must
-//! have a value — `null` is not `undefined`. [`parse_event`] is the gate every
-//! row off sync or out of a backup file passes *into the merge rules*; a local
-//! commit never goes through it.
-//!
-//! **An unknown type or a payload that will not parse costs the rule, not the
-//! row.** [`parse_envelope`] reads the envelope alone and keeps the payload as
-//! it arrived, so the log stores what a newer build wrote and push and export
-//! ship it back verbatim; [`typed_event`] is the second half, and only the
-//! materializer needs it.
-//!
-//! **A payload struct must name every optional field of the type it carries.**
-//! Serde drops what a struct does not declare exactly as zod does, and the
-//! field then works on the device that wrote it and vanishes on the one it
-//! arrives at. `parse_event(raw) == raw`, field for field, is the test; the
-//! TypeScript type follows the struct because it is generated from it.
+//! A payload struct must name every optional field its type carries, or serde
+//! drops it on the device the event arrives at.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -48,117 +17,95 @@ use crate::types::{
 };
 use crate::writing::{single_han, WRITING_LEVELS};
 
-/// Every kind of fact the log holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub enum EventType {
-    ItemAdded,
-    ItemReviewed,
-    ReviewAmended,
-    ItemUpdated,
-    ItemDeleted,
-    ChallengeAdded,
-    ChallengeServed,
-    ChallengeReported,
-    ResultLogged,
-    ProfileUpdated,
-    TextAdded,
-    TextDeleted,
-    WordMarked,
-    WordLookedUp,
-    ConversationStarted,
-    TurnAdded,
-    ConversationDeleted,
-    ResultOverturned,
-    Studied,
-    TextRevised,
-    TextbookAdded,
-    TextbookDeleted,
-    TextMediaSet,
-    CharacterPracticed,
-    CardReviewed,
-    CardReviewUndone,
-    CardStatusSet,
-    ReviewSettingsSet,
+/// Hands each event type to `visit` with its payload type.
+pub trait PayloadVisitor {
+    fn visit<T: TS + 'static>(&mut self, kind: EventType);
 }
 
-impl EventType {
-    pub const ALL: [EventType; 28] = [
-        EventType::ItemAdded,
-        EventType::ItemReviewed,
-        EventType::ReviewAmended,
-        EventType::ItemUpdated,
-        EventType::ItemDeleted,
-        EventType::ChallengeAdded,
-        EventType::ChallengeServed,
-        EventType::ChallengeReported,
-        EventType::ResultLogged,
-        EventType::ProfileUpdated,
-        EventType::TextAdded,
-        EventType::TextDeleted,
-        EventType::WordMarked,
-        EventType::WordLookedUp,
-        EventType::ConversationStarted,
-        EventType::TurnAdded,
-        EventType::ConversationDeleted,
-        EventType::ResultOverturned,
-        EventType::Studied,
-        EventType::TextRevised,
-        EventType::TextbookAdded,
-        EventType::TextbookDeleted,
-        EventType::TextMediaSet,
-        EventType::CharacterPracticed,
-        EventType::CardReviewed,
-        EventType::CardReviewUndone,
-        EventType::CardStatusSet,
-        EventType::ReviewSettingsSet,
-    ];
-
-    /// The wire name — the `type` column.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            EventType::ItemAdded => "itemAdded",
-            EventType::ItemReviewed => "itemReviewed",
-            EventType::ReviewAmended => "reviewAmended",
-            EventType::ItemUpdated => "itemUpdated",
-            EventType::ItemDeleted => "itemDeleted",
-            EventType::ChallengeAdded => "challengeAdded",
-            EventType::ChallengeServed => "challengeServed",
-            EventType::ChallengeReported => "challengeReported",
-            EventType::ResultLogged => "resultLogged",
-            EventType::ProfileUpdated => "profileUpdated",
-            EventType::TextAdded => "textAdded",
-            EventType::TextDeleted => "textDeleted",
-            EventType::WordMarked => "wordMarked",
-            EventType::WordLookedUp => "wordLookedUp",
-            EventType::ConversationStarted => "conversationStarted",
-            EventType::TurnAdded => "turnAdded",
-            EventType::ConversationDeleted => "conversationDeleted",
-            EventType::ResultOverturned => "resultOverturned",
-            EventType::Studied => "studied",
-            EventType::TextRevised => "textRevised",
-            EventType::TextbookAdded => "textbookAdded",
-            EventType::TextbookDeleted => "textbookDeleted",
-            EventType::TextMediaSet => "textMediaSet",
-            EventType::CharacterPracticed => "characterPracticed",
-            EventType::CardReviewed => "cardReviewed",
-            EventType::CardReviewUndone => "cardReviewUndone",
-            EventType::CardStatusSet => "cardStatusSet",
-            EventType::ReviewSettingsSet => "reviewSettingsSet",
+/// Declares every event: its wire name, its payload and, after `=>`, what a
+/// payload that parses must also satisfy.
+macro_rules! events {
+    ($($event:ident $name:literal $payload:ty $(=> $valid:expr)?;)+) => {
+        /// Every kind of fact the log holds.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+        #[serde(rename_all = "camelCase")]
+        pub enum EventType {
+            $($event),+
         }
-    }
 
-    /// The type for a wire name, or `None` for one this build does not know.
-    pub fn from_name(name: &str) -> Option<EventType> {
-        EventType::ALL.into_iter().find(|t| t.as_str() == name)
-    }
+        names!(EventType { $($event => $name),+ });
+
+        /// One parsed payload; the variant is the event type.
+        #[derive(Debug, Clone, PartialEq, Serialize)]
+        #[serde(untagged)]
+        pub enum Payload {
+            $($event($payload)),+
+        }
+
+        impl Payload {
+            pub fn kind(&self) -> EventType {
+                match self {
+                    $(Payload::$event(_) => EventType::$event),+
+                }
+            }
+        }
+
+        /// Parses one payload as the shape its type names.
+        pub fn parse_payload(kind: EventType, raw: &Value) -> Option<Payload> {
+            match kind {
+                $(EventType::$event => {
+                    let payload: $payload = serde_json::from_value(raw.clone()).ok()?;
+                    $(
+                        let valid: fn(&$payload) -> bool = $valid;
+                        if !valid(&payload) {
+                            return None;
+                        }
+                    )?
+                    Some(Payload::$event(payload))
+                })+
+            }
+        }
+
+        pub fn visit_payloads(visitor: &mut impl PayloadVisitor) {
+            $(visitor.visit::<$payload>(EventType::$event);)+
+        }
+    };
 }
 
-/* -------------------------------------------------------------------------- */
-/* Payloads                                                                    */
-/* -------------------------------------------------------------------------- */
+events! {
+    ItemAdded "itemAdded" ItemAdded;
+    ItemReviewed "itemReviewed" ItemReviewed;
+    ReviewAmended "reviewAmended" ReviewAmended;
+    ItemUpdated "itemUpdated" ItemUpdated;
+    ItemDeleted "itemDeleted" ItemDeleted;
+    ChallengeAdded "challengeAdded" ChallengeAdded;
+    ChallengeServed "challengeServed" ChallengeServed;
+    ChallengeReported "challengeReported" ChallengeReported;
+    ResultLogged "resultLogged" ChallengeResult;
+    ProfileUpdated "profileUpdated" Profile;
+    TextAdded "textAdded" TextAdded => TextAdded::is_valid;
+    TextDeleted "textDeleted" TextDeleted;
+    WordMarked "wordMarked" WordMarked;
+    WordLookedUp "wordLookedUp" WordLookedUp;
+    ConversationStarted "conversationStarted" Conversation;
+    TurnAdded "turnAdded" ConversationExchange;
+    ConversationDeleted "conversationDeleted" ConversationDeleted;
+    ResultOverturned "resultOverturned" ResultOverturned;
+    Studied "studied" Studied;
+    TextRevised "textRevised" TextRevised => |p| is_object_hash(&p.content);
+    TextbookAdded "textbookAdded" TextbookAdded => |p| is_object_hash(&p.content);
+    TextbookDeleted "textbookDeleted" TextbookDeleted;
+    TextMediaSet "textMediaSet" TextMediaSet => |p| valid_media(&p.media);
+    CharacterPracticed "characterPracticed" CharacterPracticed => CharacterPracticed::is_valid;
+    CardReviewed "cardReviewed" CardReviewed => CardReviewed::is_valid;
+    CardReviewUndone "cardReviewUndone" CardReviewUndone;
+    CardStatusSet "cardStatusSet" CardStatusSet => |p| CardId::parse(&p.card).is_some();
+    ReviewSettingsSet "reviewSettingsSet" ReviewSettings => ReviewSettings::is_valid;
+}
 
-/// Item content only. The card is computed from the reviews that follow.
+/* ---- Payloads ------------------------------------------------------------- */
+
+/// A word or grammar point, content only.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "ItemAddedPayload")]
 #[serde(rename_all = "camelCase")]
@@ -167,25 +114,16 @@ pub struct ItemAdded {
     pub kind: ItemKind,
     pub term: String,
     pub meaning: String,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub romanization: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub notes: Option<String>,
     pub introduced_at: f64,
 }
 
-/// A legacy review: no device writes one any more. It folds as a `read` card
-/// review marked legacy (`docs/cards.md`). Identity is `(itemId, at, device)`.
+/// Legacy, no longer written: folds as a `read` card review.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "ItemReviewedPayload")]
 #[serde(rename_all = "camelCase")]
@@ -196,10 +134,7 @@ pub struct ItemReviewed {
     pub grade: f64,
 }
 
-/// A legacy re-grade, no longer written: it replaces the `itemReviewed` whose
-/// `at` `replaces` names. `replaces` names the `at` of the review it displaced.
-///
-/// The same fields as `ItemReviewed`, and so the same identity.
+/// Legacy, no longer written: replaces the `itemReviewed` whose `at` it names.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "ReviewAmendedPayload")]
 #[serde(rename_all = "camelCase")]
@@ -208,52 +143,29 @@ pub struct ReviewAmended {
     pub at: f64,
     pub item_id: String,
     pub grade: f64,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub replaces: Option<f64>,
 }
 
-/// The mutable fields of an item; identity and birth date are not among them.
-/// A patch names only the fields it sets.
+/// The mutable fields of an item; a patch names only those it sets.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
 pub struct ItemFields {
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub term: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub meaning: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub romanization: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub notes: Option<String>,
 }
 
-/// The item columns a patch can touch, in application order. `refold_patches`
-/// in `materialize.rs` rewrites the same columns from a fresh `itemAdded`, so
-/// this is the one place the list lives rather than two that can drift apart.
+/// The item columns a patch can touch, in the order of `ItemFields::set`.
 pub const PATCHABLE_COLUMNS: [&str; 4] = ["term", "meaning", "romanization", "notes"];
 
 impl ItemFields {
@@ -278,7 +190,7 @@ pub struct ItemUpdated {
     pub fields: ItemFields,
 }
 
-/// Tombstone. The item and its reviews go, and the id can never come back.
+/// Tombstone: the item, its cards and their reviews go, and the id never returns.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "ItemDeletedPayload")]
 #[serde(rename_all = "camelCase")]
@@ -286,35 +198,23 @@ pub struct ItemDeleted {
     pub item_id: String,
 }
 
-/// Immutable challenge content plus its pool metadata.
-///
-/// `challenge` is unvalidated on purpose, as `z.unknown()` is: the producer
-/// validated it at generation time, and a schema here would strip the fields it
-/// did not know. `z.unknown()` also accepts an absent key, which is why this is
-/// an `Option` rather than a required `Value`.
+/// Immutable challenge content and its pool metadata.
+/// `challenge` is unvalidated, since a schema would strip fields it does not know.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "ChallengeAddedPayload")]
 #[serde(rename_all = "camelCase")]
 pub struct ChallengeAdded {
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     #[ts(type = "unknown")]
     pub challenge: Option<Value>,
     pub generated_at: f64,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub topic: Option<String>,
 }
 
-/// One serve. `timesServed` counts distinct such events.
+/// One serve; `timesServed` counts these.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "ChallengeServedPayload")]
 #[serde(rename_all = "camelCase")]
@@ -323,7 +223,7 @@ pub struct ChallengeServed {
     pub at: f64,
 }
 
-/// Permanent exclusion. A sticky boolean, so it needs no ordering data.
+/// The challenge is never served again.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "ChallengeReportedPayload")]
 #[serde(rename_all = "camelCase")]
@@ -331,18 +231,7 @@ pub struct ChallengeReported {
     pub challenge_id: String,
 }
 
-/// A text arrives: its title, source and media, and its body — **exactly one**
-/// of `segments` (the body inline, as every `textAdded` written before
-/// content objects carries it) or `content` (the hash of a [`TextContent`]
-/// object, which every new text is written with).
-///
-/// Both are optional to serde so either shape parses; [`TextAdded::is_valid`]
-/// is what refuses both and neither, and [`parse_payload`] applies it, so a
-/// payload with both costs its rule like any other that will not parse. The
-/// legacy `sentences` alias reads as `segments`, exactly as it did on
-/// [`ReadingText`].
-///
-/// [`TextContent`]: crate::objects::TextContent
+/// A text arrives, with exactly one of `segments` (inline, legacy) and `content`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "TextAddedPayload")]
 #[serde(rename_all = "camelCase")]
@@ -350,11 +239,7 @@ pub struct TextAdded {
     pub id: String,
     pub title: String,
     pub source: TextSource,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub topic: Option<String>,
     /// The body inline: one segment per cue or per paragraph.
@@ -367,18 +252,10 @@ pub struct TextAdded {
     #[ts(optional)]
     pub segments: Option<Vec<Segment>>,
     /// The body as an object: `sha256:<64 lowercase hex>`.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub content: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub media: Option<ReadingMedia>,
     pub created_at: f64,
@@ -386,6 +263,7 @@ pub struct TextAdded {
 
 impl TextAdded {
     /// One body, inline or by a well-formed hash — never both, never neither.
+    /// One body, inline or by a well-formed hash: never both, never neither.
     pub fn is_valid(&self) -> bool {
         match (&self.segments, &self.content) {
             (Some(_), None) => true,
@@ -394,8 +272,8 @@ impl TextAdded {
         }
     }
 
-    /// The one recording a `textAdded` names: YouTube where there is one,
-    /// since it plays on every device. The rest goes in a `textMediaSet`.
+    /// The one recording a `textAdded` names: YouTube if any, since it plays on
+    /// every device. The rest goes in a `textMediaSet`.
     pub fn first_media(media: &[ReadingMedia]) -> Option<ReadingMedia> {
         media
             .iter()
@@ -419,11 +297,7 @@ impl TextAdded {
     }
 }
 
-/// A text's body replaced by another object. Last write by `(at, device,
-/// event id)` wins — the envelope `at`, then the device as `itemUpdated`
-/// breaks a tie, then the event id so two revisions in one millisecond on one
-/// device still agree everywhere. A revision of a text that was deleted, or
-/// that this device never saw added, is inert and stays in the log.
+/// A text's body replaced by another object; the last writer wins.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "TextRevisedPayload")]
 #[serde(rename_all = "camelCase")]
@@ -433,12 +307,7 @@ pub struct TextRevised {
     pub content: String,
 }
 
-/// A text's recordings replaced whole: the list a read shows from now on, at
-/// most one of each kind ([`valid_media`]; a list that breaks it will not
-/// parse), empty for none. Last write wins by `(at, device, event id)` as
-/// `textRevised` breaks ties; a set on a deleted or unknown text is inert and
-/// stays in the log. A build that predates the type shows the `textAdded`
-/// media.
+/// A text's recordings replaced whole; the last writer wins.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "TextMediaSetPayload")]
 #[serde(rename_all = "camelCase")]
@@ -447,7 +316,7 @@ pub struct TextMediaSet {
     pub media: Vec<ReadingMedia>,
 }
 
-/// Tombstone. The text goes, and the id can never come back.
+/// Tombstone: the text goes, and the id never returns.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "TextDeletedPayload")]
 #[serde(rename_all = "camelCase")]
@@ -455,20 +324,14 @@ pub struct TextDeleted {
     pub text_id: String,
 }
 
-/// A textbook, its chapters the object `content` names. Nothing writes or
-/// materializes one; it stays typed so a logged row syncs and the relay learns
-/// its object's owner (`object_refs`).
+/// Legacy, no longer written or shown; typed so the relay learns its object's owner.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "TextbookAddedPayload")]
 #[serde(rename_all = "camelCase")]
 pub struct TextbookAdded {
     pub id: String,
     pub title: String,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub file_name: Option<String>,
     /// The chapters as an object: `sha256:<64 lowercase hex>`.
@@ -476,7 +339,7 @@ pub struct TextbookAdded {
     pub created_at: f64,
 }
 
-/// A textbook's tombstone, kept typed so the relay retires its object.
+/// A textbook's tombstone, typed so the relay retires its object.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "TextbookDeletedPayload")]
 #[serde(rename_all = "camelCase")]
@@ -484,7 +347,7 @@ pub struct TextbookDeleted {
     pub textbook_id: String,
 }
 
-/// "I know this word" / "I don't". Last write by the envelope `at` wins, per term.
+/// "I know this word", or the mark taken back; the last writer wins per term.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "WordMarkedPayload")]
 pub struct WordMarked {
@@ -492,28 +355,19 @@ pub struct WordMarked {
     pub known: bool,
 }
 
-/// The learner opened a word's card in a text — "I don't understand this".
-///
-/// Recorded although nothing reads it yet: a lookup on a *tracked* word is FSRS
-/// evidence, and it is the one thing about a reading session that cannot be
-/// reconstructed afterwards. `itemId` is present when the word was already in
-/// the garden.
+/// The learner opened a word's card in a text. `itemId` is set when it was tracked.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "WordLookedUpPayload")]
 #[serde(rename_all = "camelCase")]
 pub struct WordLookedUp {
     pub term: String,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub item_id: Option<String>,
     pub text_id: String,
 }
 
-/// Tombstone. The conversation and its turns go, and the id can never come back.
+/// Tombstone: the conversation and its turns go, and the id never returns.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "ConversationDeletedPayload")]
 #[serde(rename_all = "camelCase")]
@@ -521,14 +375,8 @@ pub struct ConversationDeleted {
     pub conversation_id: String,
 }
 
-/// An answer an escalation overturned: graded `wrong`, disputed, and the
-/// model agreed it should have counted. It names the `resultLogged` it
-/// overturns by content — its challenge and the `at` it was answered at — so
-/// it can arrive before that answer and still find it, and says what the
-/// answer counts as instead: `correct`, or `almost` where a gap the overturn
-/// left alone was only almost. The difficulty model replays the answer at that
-/// verdict, as if it had been accepted on the spot; the result row keeps what
-/// was answered. A device whose build predates the type logs and skips it.
+/// A wrong answer that should have counted, named by its challenge and `at`, so
+/// it can arrive first. The difficulty model replays the answer at `verdict`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "ResultOverturnedPayload")]
 #[serde(rename_all = "camelCase")]
@@ -539,23 +387,13 @@ pub struct ResultOverturned {
     pub verdict: Verdict,
 }
 
-/// One continuous span of active study — reading a text or following its
-/// recording, or reading in the textbook page viewer. The envelope `at` is
-/// when the span *started*, and `ms` is how long it was active, so the span is
-/// `[at, at + ms]` on the wall clock. Written once the span closes (idle,
-/// paused, hidden, left, or capped), never while it runs, so a span is one
-/// immutable fact and every device folds the same minutes out of it. A
-/// textbook span names no document: the page viewer stores nothing. A device
-/// whose build predates the type logs and skips it.
+/// One closed span of active study, `[at, at + ms]` by the envelope's `at`.
+/// A textbook span names no text.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "StudiedPayload")]
 #[serde(rename_all = "camelCase")]
 pub struct Studied {
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub text_id: Option<String>,
     /// Absent is a text, as every span written before textbooks counted.
@@ -566,13 +404,7 @@ pub struct Studied {
     pub ms: f64,
 }
 
-/// Legacy, no longer written: folds as a `write` card review graded from its
-/// facts (`cardReviewed` carries them now). One character written: the level it was shown at,
-/// the strokes missed, whether a hint (or the answer) was shown, and the word
-/// it was asked inside. The character's own card and level are folded from
-/// these in `(at, event id)` order; nothing about a word reads them. A
-/// `character` that is not one Han ideograph, or a level off the ladder, will
-/// not parse.
+/// Legacy, no longer written: folds as a `write` card review.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "CharacterPracticedPayload")]
 #[serde(rename_all = "camelCase")]
@@ -591,10 +423,8 @@ impl CharacterPracticed {
     }
 }
 
-/// One graded review of one card (`docs/cards.md`). `durationMs` is from the
-/// front shown to the grade, capped at a minute. A `write` card adds the
-/// writer's facts, from which its grade was computed; `legacy` marks a review
-/// imported from an old export's history, which parameter fitting skips.
+/// One graded review of one card. A `write` card adds the writer's facts;
+/// `legacy` marks a review from an old export.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "CardReviewedPayload")]
 #[serde(rename_all = "camelCase")]
@@ -602,51 +432,42 @@ pub struct CardReviewed {
     pub card: String,
     pub grade: f64,
     pub duration_ms: f64,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub legacy: Option<bool>,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub level: Option<u8>,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub mistakes: Option<u32>,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub hinted: Option<bool>,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub item_id: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub word: Option<String>,
 }
 
 impl CardReviewed {
+    /// A review with no writer's facts.
+    pub fn of(card: &CardId, grade: f64, duration_ms: f64) -> CardReviewed {
+        CardReviewed {
+            card: card.id(),
+            grade,
+            duration_ms,
+            legacy: None,
+            level: None,
+            mistakes: None,
+            hinted: None,
+            item_id: None,
+            word: None,
+        }
+    }
+
     pub fn card_id(&self) -> Option<CardId> {
         CardId::parse(&self.card)
     }
@@ -660,8 +481,8 @@ impl CardReviewed {
         })
     }
 
-    /// A known card, a grade 1–4, a finite duration, and for `write` every
-    /// fact with the level on the ladder.
+    /// A known card, a grade 1 to 4, a finite duration, and for `write` every
+    /// fact.
     pub fn is_valid(&self) -> bool {
         let Some(card) = self.card_id() else {
             return false;
@@ -699,156 +520,10 @@ pub struct CardStatusSet {
     pub status: CardStatus,
 }
 
-/// One parsed payload; the variant is the event type.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(untagged)]
-pub enum Payload {
-    ItemAdded(ItemAdded),
-    ItemReviewed(ItemReviewed),
-    ReviewAmended(ReviewAmended),
-    ItemUpdated(ItemUpdated),
-    ItemDeleted(ItemDeleted),
-    ChallengeAdded(ChallengeAdded),
-    ChallengeServed(ChallengeServed),
-    ChallengeReported(ChallengeReported),
-    ResultLogged(ChallengeResult),
-    ProfileUpdated(Profile),
-    TextAdded(TextAdded),
-    TextDeleted(TextDeleted),
-    WordMarked(WordMarked),
-    WordLookedUp(WordLookedUp),
-    ConversationStarted(Conversation),
-    TurnAdded(ConversationExchange),
-    ConversationDeleted(ConversationDeleted),
-    ResultOverturned(ResultOverturned),
-    Studied(Studied),
-    TextRevised(TextRevised),
-    TextbookAdded(TextbookAdded),
-    TextbookDeleted(TextbookDeleted),
-    TextMediaSet(TextMediaSet),
-    CharacterPracticed(CharacterPracticed),
-    CardReviewed(CardReviewed),
-    CardReviewUndone(CardReviewUndone),
-    CardStatusSet(CardStatusSet),
-    ReviewSettingsSet(ReviewSettings),
-}
+/* ---- Envelope ------------------------------------------------------------- */
 
-impl Payload {
-    pub fn kind(&self) -> EventType {
-        match self {
-            Payload::ItemAdded(_) => EventType::ItemAdded,
-            Payload::ItemReviewed(_) => EventType::ItemReviewed,
-            Payload::ReviewAmended(_) => EventType::ReviewAmended,
-            Payload::ItemUpdated(_) => EventType::ItemUpdated,
-            Payload::ItemDeleted(_) => EventType::ItemDeleted,
-            Payload::ChallengeAdded(_) => EventType::ChallengeAdded,
-            Payload::ChallengeServed(_) => EventType::ChallengeServed,
-            Payload::ChallengeReported(_) => EventType::ChallengeReported,
-            Payload::ResultLogged(_) => EventType::ResultLogged,
-            Payload::ProfileUpdated(_) => EventType::ProfileUpdated,
-            Payload::TextAdded(_) => EventType::TextAdded,
-            Payload::TextDeleted(_) => EventType::TextDeleted,
-            Payload::WordMarked(_) => EventType::WordMarked,
-            Payload::WordLookedUp(_) => EventType::WordLookedUp,
-            Payload::ConversationStarted(_) => EventType::ConversationStarted,
-            Payload::TurnAdded(_) => EventType::TurnAdded,
-            Payload::ConversationDeleted(_) => EventType::ConversationDeleted,
-            Payload::ResultOverturned(_) => EventType::ResultOverturned,
-            Payload::Studied(_) => EventType::Studied,
-            Payload::TextRevised(_) => EventType::TextRevised,
-            Payload::TextbookAdded(_) => EventType::TextbookAdded,
-            Payload::TextbookDeleted(_) => EventType::TextbookDeleted,
-            Payload::TextMediaSet(_) => EventType::TextMediaSet,
-            Payload::CharacterPracticed(_) => EventType::CharacterPracticed,
-            Payload::CardReviewed(_) => EventType::CardReviewed,
-            Payload::CardReviewUndone(_) => EventType::CardReviewUndone,
-            Payload::CardStatusSet(_) => EventType::CardStatusSet,
-            Payload::ReviewSettingsSet(_) => EventType::ReviewSettingsSet,
-        }
-    }
-
-    /// The payload as the log stores it.
-    pub fn to_json(&self) -> String {
-        serde_json::to_string(self).expect("payloads serialise")
-    }
-}
-
-/// Parses one payload against the schema its type names — `payloadSchemas[type].safeParse`.
-pub fn parse_payload(kind: EventType, raw: &Value) -> Option<Payload> {
-    fn typed<T: for<'de> Deserialize<'de>>(raw: &Value, wrap: fn(T) -> Payload) -> Option<Payload> {
-        serde_json::from_value::<T>(raw.clone()).ok().map(wrap)
-    }
-    match kind {
-        EventType::ItemAdded => typed(raw, Payload::ItemAdded),
-        EventType::ItemReviewed => typed(raw, Payload::ItemReviewed),
-        EventType::ReviewAmended => typed(raw, Payload::ReviewAmended),
-        EventType::ItemUpdated => typed(raw, Payload::ItemUpdated),
-        EventType::ItemDeleted => typed(raw, Payload::ItemDeleted),
-        EventType::ChallengeAdded => typed(raw, Payload::ChallengeAdded),
-        EventType::ChallengeServed => typed(raw, Payload::ChallengeServed),
-        EventType::ChallengeReported => typed(raw, Payload::ChallengeReported),
-        EventType::ResultLogged => typed(raw, Payload::ResultLogged),
-        EventType::ProfileUpdated => typed(raw, Payload::ProfileUpdated),
-        // Both bodies, or neither, is a payload that will not parse.
-        EventType::TextAdded => serde_json::from_value::<TextAdded>(raw.clone())
-            .ok()
-            .filter(TextAdded::is_valid)
-            .map(Payload::TextAdded),
-        EventType::TextDeleted => typed(raw, Payload::TextDeleted),
-        EventType::WordMarked => typed(raw, Payload::WordMarked),
-        EventType::WordLookedUp => typed(raw, Payload::WordLookedUp),
-        EventType::ConversationStarted => typed(raw, Payload::ConversationStarted),
-        EventType::TurnAdded => typed(raw, Payload::TurnAdded),
-        EventType::ConversationDeleted => typed(raw, Payload::ConversationDeleted),
-        EventType::ResultOverturned => typed(raw, Payload::ResultOverturned),
-        EventType::Studied => typed(raw, Payload::Studied),
-        EventType::TextRevised => serde_json::from_value::<TextRevised>(raw.clone())
-            .ok()
-            .filter(|p| is_object_hash(&p.content))
-            .map(Payload::TextRevised),
-        // A book is always by reference, and the reference must be a name.
-        EventType::TextbookAdded => serde_json::from_value::<TextbookAdded>(raw.clone())
-            .ok()
-            .filter(|p| is_object_hash(&p.content))
-            .map(Payload::TextbookAdded),
-        EventType::TextbookDeleted => typed(raw, Payload::TextbookDeleted),
-        EventType::TextMediaSet => serde_json::from_value::<TextMediaSet>(raw.clone())
-            .ok()
-            .filter(|p| valid_media(&p.media))
-            .map(Payload::TextMediaSet),
-        EventType::CharacterPracticed => serde_json::from_value::<CharacterPracticed>(raw.clone())
-            .ok()
-            .filter(CharacterPracticed::is_valid)
-            .map(Payload::CharacterPracticed),
-        EventType::CardReviewed => serde_json::from_value::<CardReviewed>(raw.clone())
-            .ok()
-            .filter(CardReviewed::is_valid)
-            .map(Payload::CardReviewed),
-        EventType::CardReviewUndone => typed(raw, Payload::CardReviewUndone),
-        EventType::CardStatusSet => serde_json::from_value::<CardStatusSet>(raw.clone())
-            .ok()
-            .filter(|p| CardId::parse(&p.card).is_some())
-            .map(Payload::CardStatusSet),
-        EventType::ReviewSettingsSet => serde_json::from_value::<ReviewSettings>(raw.clone())
-            .ok()
-            .filter(ReviewSettings::is_valid)
-            .map(Payload::ReviewSettingsSet),
-    }
-}
-
-/* -------------------------------------------------------------------------- */
-/* Envelope                                                                    */
-/* -------------------------------------------------------------------------- */
-
-/// One row as the log holds it and as push and export ship it: the envelope
-/// read, the payload untouched.
-///
-/// Neither sync nor export may require that *this* build understands a row. A
-/// kind a newer build writes, or a payload whose schema has since widened, has
-/// to survive a round trip through an older device rather than be dropped on
-/// the floor — so `type` is a plain string here, not an `EventType`, and
-/// `payload` is opaque. Only `typed_event`, and the merge rules behind it, ever
-/// interpret one.
+/// One row as the log, push and export hold it: the payload uninterpreted, so a
+/// newer build's event survives a round trip through this one.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(rename = "LogRow")]
 pub struct RawEvent {
@@ -861,8 +536,7 @@ pub struct RawEvent {
     pub payload: Value,
 }
 
-/// One event this build understands: a known type and a payload its schema
-/// accepts, ready for a merge rule.
+/// One event this build understands, ready for a merge rule.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SyncEvent {
     pub id: String,
@@ -870,29 +544,20 @@ pub struct SyncEvent {
     pub kind: EventType,
     pub at: f64,
     pub device: String,
-    /// The language library this fact belongs to. Legacy events all belong to
-    /// the reserved singleton library.
+    /// The language library this fact belongs to.
     #[serde(skip)]
     pub profile_id: String,
     pub payload: Payload,
 }
 
-/// Wire wrapper for profile-scoped facts. Keeping the scope inside a new event
-/// kind means an older client preserves the row but does not accidentally
-/// materialise it into its one legacy library.
+/// Wraps a fact of any library but the first. Its own type, so a build from
+/// before profiles keeps the row without merging it into its one library.
 pub const SCOPED_EVENT_TYPE: &str = "profileEvent";
 
-/// The profile an unscoped event belongs to: every event from before profiles
-/// existed, and the key the `profile` table's one legacy row is stored under.
+/// The library of every unscoped event.
 pub const PROFILE_ID: &str = "singleton";
 
-/// Reads one row off the wire or out of an export file as far as the envelope,
-/// and no further.
-///
-/// `None` only for something that is not an envelope at all — no `id`, a type
-/// that is not a string, an `at` that is not a number. The payload is carried
-/// exactly as it arrived, because a row this build cannot type is still a row
-/// the log has to keep and push.
+/// Reads one row as far as the envelope. `None` only when it is not one.
 pub fn parse_envelope(raw: &Value) -> Option<RawEvent> {
     let outer = raw.as_object()?;
     Some(RawEvent {
@@ -900,15 +565,13 @@ pub fn parse_envelope(raw: &Value) -> Option<RawEvent> {
         kind: outer.get("type")?.as_str()?.to_owned(),
         at: outer.get("at")?.as_f64()?,
         device: outer.get("device")?.as_str()?.to_owned(),
-        // `z.unknown()` lets the key be absent; what stands in for it is `null`,
-        // which no payload schema accepts.
+        // No payload accepts `null`, so a missing key never types.
         payload: outer.get("payload").cloned().unwrap_or(Value::Null),
     })
 }
 
-/// The typed event a merge rule can be applied from, or `None` for a row whose
-/// type or payload shape this build does not know — which is a row to skip,
-/// never one to drop from the log.
+/// The typed event, or `None` for a type or payload this build does not know:
+/// a row to skip, never one to drop from the log.
 pub fn typed_event(raw: &RawEvent) -> Option<SyncEvent> {
     let (profile_id, kind, payload) = if raw.kind == SCOPED_EVENT_TYPE {
         let wrapper = raw.payload.as_object()?;
@@ -933,10 +596,7 @@ pub fn typed_event(raw: &RawEvent) -> Option<SyncEvent> {
     })
 }
 
-/// Validates one event off the wire or out of an export file: the envelope and
-/// the schema its type names, in one step.
-///
-/// `None` for anything else — the caller skips the *rule*, not the row.
+/// [`parse_envelope`] and [`typed_event`] in one step.
 pub fn parse_event(raw: &Value) -> Option<SyncEvent> {
     typed_event(&parse_envelope(raw)?)
 }
@@ -1016,9 +676,8 @@ mod tests {
         );
     }
 
-    /// One raw payload per type with **every** optional field present: the
-    /// `parseEvent(raw) == raw` test, which is what catches a struct that forgot
-    /// a field. Add a field to a type, add it here, or this is the test that fails.
+    /// One raw payload per type with every optional field present. Add a field
+    /// to a type, add it here.
     fn full_payloads() -> Vec<(EventType, Value)> {
         let line = json!({ "text": "你好", "reading": "nǐ hǎo" });
         vec![
@@ -1290,9 +949,8 @@ mod tests {
         }
     }
 
-    /// `value` with every whole-valued number as an integer. serde_json keeps
-    /// `1` and `1.0` apart and an `f64` field writes the second; the round trip
-    /// is about fields and values, not about how a number prints.
+    /// `value` with every whole-valued number as an integer: an `f64` field
+    /// writes `1.0`.
     fn integral(value: Value) -> Value {
         match value {
             Value::Number(n) => match n.as_f64() {

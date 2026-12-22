@@ -1,26 +1,7 @@
-//! The one thing the desktop host adds that no other host has: a file.
-//!
-//! The merge rules are already proven twice over — `crates/sapling-db`'s
-//! `tests/golden.rs` runs every fixture natively and `src/lib/db/golden.test.ts`
-//! runs the same files through the wasm build. What is new here is that the
-//! database outlives the process, so this test proves exactly that and nothing
-//! else: apply the `broad` fixture's log, close the core, reopen the *same
-//! file*, and read the same answers back.
-//!
-//! Everything goes through `CoreHandle::run`, which is what every host call
-//! rides on, and calls `Core` directly inside it — the JSON protocol is
-//! `sapling-protocol`'s to test, not this crate's. There is no webview here and
-//! there does not need to be: what the desktop adds — `spawn_blocking`, so the
-//! main thread is not the one waiting — is what the second test covers, since
-//! it means several pool threads can be inside the handle at once.
-//!
-//! One field of an item cannot be compared against `expected.json` here and is
-//! stripped: `cards`, the memory the core derives from each card **at read
-//! time**. The fixtures pin a clock (`meta.now`) and this host owns the system
-//! one — as a host should — so the forgetting curve read on the day the suite
-//! runs is not the one blessed in 2024. What is checked instead is the fact
-//! that belongs to this test: the derived field is there, and it says the same
-//! thing before and after the process ended.
+//! What the native host adds: a file that outlives the process. Applies a
+//! fixture's log, reopens the same file and reads the same answers. `cards` is
+//! compared across the reopen only, since this host's clock is not the
+//! fixture's.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -53,9 +34,8 @@ fn on<T: serde::Serialize>(
     integral(answer)
 }
 
-/// `value` with every whole-valued number as an integer. The core prints an
-/// `f64` field as `1.0` and `expected.json` (written by JavaScript) as `1`;
-/// the comparison is about values, the way `tests/golden.rs` makes it.
+/// `value` with every whole-valued number as an integer: `expected.json` was
+/// written by JavaScript.
 fn integral(value: Value) -> Value {
     match value {
         Value::Number(n) => match n.as_f64() {
@@ -88,9 +68,7 @@ fn all_items(core: &CoreHandle) -> Value {
     Value::Array(rows)
 }
 
-/// The same read with every item's clock-dependent `cards` taken off — see the
-/// module note for why it cannot be compared against a blessed file. Applied to
-/// both sides, since `expected.json` records the fixture clock's answer.
+/// Items without their clock-dependent `cards`.
 fn without_derived(mut items: Value) -> Value {
     for row in items.as_array_mut().expect("an array of items") {
         row.as_object_mut().expect("an item").remove("cards");
@@ -182,22 +160,9 @@ fn the_database_outlives_the_process() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// The persistence commands are `async` and wait on `spawn_blocking`, so calls
-/// no longer arrive one at a time from the main thread: several pool threads
-/// can be inside the handle at once. Two things have to hold for that to be
-/// safe, and neither is visible from a single-threaded test.
-///
-/// The first is that the handle can be shared at all — `Arc<Database>` is what
-/// Tauri manages and what the command clones into its blocking closure, which
-/// needs `Send + Sync`. The second is that concurrent callers are *serialised*
-/// rather than racing: one thread owns the core, so sixteen writes issued at
-/// once must all land, none lost to a half-applied transaction.
-///
-/// What is deliberately not asserted is which of two concurrent calls wins.
-/// Nothing here decides that — the pool does — and it is the window that keeps
-/// the order it meant, by chaining its `invoke`s (`src/lib/db/tauri.ts`). The
-/// host's own guarantee is the weaker, sequential one, and it is checked at the
-/// end: a read issued after a write sees it.
+/// Concurrent callers are serialised: one thread owns the core, so every write
+/// lands, and a read issued after a write sees it. Which of two concurrent
+/// calls wins is the pool's.
 #[test]
 fn concurrent_calls_are_serialised_and_none_is_lost() {
     use std::sync::Arc;
@@ -263,9 +228,7 @@ fn concurrent_calls_are_serialised_and_none_is_lost() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// A file that will not open is a message, not a crash: `Database` keeps the
-/// reason and answers it to every call, which is what the window turns into
-/// the boot-error screen.
+/// A file that will not open is a message, not a crash.
 #[test]
 fn a_database_that_will_not_open_answers_why() {
     use sapling_store::Database;

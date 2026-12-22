@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { bestTranscript, micErrorMessage } from './webspeech';
 import type { ResultListLike } from './webspeech';
 
-/** Builds the array-like shape the browser hands `onresult`. */
 function results(...parts: { transcript: string; isFinal: boolean }[]): ResultListLike {
 	return Object.assign(
 		parts.map((part) =>

@@ -18,16 +18,7 @@ const FILLED: ReviewSettings = {
 	}
 };
 
-function parsed(form: ReviewForm, writing = false): ReviewSettings {
-	const result = settingsOf(form, FILLED, writing);
-	if (!result.ok) throw new Error(result.error);
-	return result.settings;
-}
-
-function errorOf(form: ReviewForm): string {
-	const result = settingsOf(form, FILLED, false);
-	return result.ok ? '' : result.error;
-}
+const parsed = (form: ReviewForm, writing = false) => settingsOf(form, FILLED, writing);
 
 describe('the review options form', () => {
 	it('shows the defaults with no review limit', () => {
@@ -81,23 +72,23 @@ describe('the review options form', () => {
 		expect(parsed(form).templates.recall?.retention).toBeCloseTo(0.85);
 		for (const bad of ['69', '100', '', 'high']) {
 			form.templates.recall.retention = bad;
-			expect(errorOf(form)).toMatch(/Recall: retention/);
+			expect(() => parsed(form)).toThrow(/Recall: retention/);
 		}
 	});
 
 	it('refuses counts that are not whole numbers', () => {
 		const form = formOf(FILLED);
 		form.newPerDay = '-1';
-		expect(errorOf(form)).toMatch(/New cards/);
+		expect(() => parsed(form)).toThrow(/New cards/);
 		form.newPerDay = '10';
 		form.reviewsPerDay = '2.5';
-		expect(errorOf(form)).toMatch(/Reviews per day/);
+		expect(() => parsed(form)).toThrow(/reviews per day/);
 		form.reviewsPerDay = '';
 		form.templates.recall.days = '';
-		expect(errorOf(form)).toMatch(/Recall: the threshold/);
+		expect(() => parsed(form)).toThrow(/Recall: the threshold/);
 		form.templates.recall.on = false;
 		// An off template needs no days.
-		expect(errorOf(form)).toBe('');
+		expect(parsed(form).templates.recall).toEqual({ entry: 'off', retention: 0.9 });
 	});
 
 	it('changes the Writing deck only where its field is shown', () => {

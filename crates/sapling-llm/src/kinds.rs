@@ -1,7 +1,5 @@
-//! What the model is told about each wire type — its field list, rules, the
-//! key its length travels under, retry line, escalation gloss — and the mock's
-//! examples, in `lessons/<type>.json`. The kinds themselves (stored shape,
-//! length range) are `sapling-challenges`'.
+//! What the model is told about each wire type, and the mock's examples:
+//! `lessons/<type>.json`.
 
 use std::sync::OnceLock;
 
@@ -70,9 +68,7 @@ impl Lesson for WireType {
     }
 }
 
-/// A multi-cloze passage's gaps for its length: two up to eleven words, three
-/// up to fifteen, four beyond — a gap every four or five words, as the old
-/// rung table paired them (8–10 words with two, 14 with three, 18 with four).
+/// A multi-cloze passage's gaps for its length: one every four or five words.
 pub fn gaps_for(length: u8) -> u8 {
     match length {
         0..=11 => 2,

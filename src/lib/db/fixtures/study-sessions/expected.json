@@ -1,43 +1,132 @@
 {
 	"getAllItems": [],
 	"getItem": {},
-	"getPool": [],
-	"poolSize": 0,
-	"getChallengesByIds": [],
-	"recentResults": [
-		{
-			"challengeId": "ch-1",
-			"verdict": "almost",
-			"answerGiven": "c",
-			"at": 1710068520000
-		},
-		{
-			"challengeId": "ch-1",
-			"verdict": "wrong",
-			"answerGiven": "b",
-			"at": 1710066060000
-		},
-		{
-			"challengeId": "ch-1",
-			"verdict": "correct",
-			"answerGiven": "a",
-			"at": 1710066000000
-		}
-	],
-	"getRatings": [],
-	"getDailyActivity": [
-		{
-			"day": "2024-03-10",
-			"count": 3,
-			"correct": 1,
-			"almost": 1,
-			"wrong": 1,
-			"reviewed": 0,
-			"lookups": 0,
-			"added": 0
-		}
-	],
-	"deckHistory": [],
+	"tables": {
+		"challenges": [],
+		"results": [
+			{
+				"id": "ev-result-1",
+				"challengeId": "ch-1",
+				"verdict": "correct",
+				"answerGiven": "a",
+				"at": 1710066000000,
+				"shown": null
+			},
+			{
+				"id": "ev-result-2",
+				"challengeId": "ch-1",
+				"verdict": "wrong",
+				"answerGiven": "b",
+				"at": 1710066060000,
+				"shown": null
+			},
+			{
+				"id": "ev-result-3",
+				"challengeId": "ch-1",
+				"verdict": "almost",
+				"answerGiven": "c",
+				"at": 1710068520000,
+				"shown": null
+			}
+		],
+		"ratings": [],
+		"writeCards": []
+	},
+	"activity": {
+		"today": "2024-03-10",
+		"streak": 1,
+		"longestStreak": 1,
+		"activeDays": 1,
+		"answers": 3,
+		"days": [
+			{
+				"day": "2024-03-10",
+				"answers": 3,
+				"correct": 1,
+				"almost": 1,
+				"wrong": 1,
+				"reviewed": 0,
+				"lookups": 0,
+				"added": 0,
+				"total": 3,
+				"shade": 4,
+				"minutes": 28.5,
+				"sessions": [
+					{
+						"id": "input-1710064800000",
+						"at": 1710065100000,
+						"mode": "input",
+						"minutes": 11.5,
+						"answers": 0,
+						"words": 0,
+						"characters": 0,
+						"reviews": 0
+					},
+					{
+						"id": "practice-1710064800000",
+						"at": 1710066000000,
+						"mode": "practice",
+						"minutes": 0,
+						"answers": 2,
+						"words": 0,
+						"characters": 0,
+						"reviews": 0
+					},
+					{
+						"id": "input-1710068400000",
+						"at": 1710068400000,
+						"mode": "input",
+						"minutes": 10,
+						"answers": 0,
+						"words": 0,
+						"characters": 0,
+						"reviews": 0
+					},
+					{
+						"id": "practice-1710068400000",
+						"at": 1710068520000,
+						"mode": "practice",
+						"minutes": 0,
+						"answers": 1,
+						"words": 0,
+						"characters": 0,
+						"reviews": 0
+					},
+					{
+						"id": "output-1710068400000",
+						"at": 1710071760000,
+						"mode": "output",
+						"minutes": 4,
+						"answers": 0,
+						"words": 0,
+						"characters": 0,
+						"reviews": 0
+					},
+					{
+						"id": "output-1710072000000",
+						"at": 1710072000000,
+						"mode": "output",
+						"minutes": 3,
+						"answers": 0,
+						"words": 0,
+						"characters": 0,
+						"reviews": 0
+					}
+				]
+			}
+		],
+		"months": [
+			{
+				"month": "2024-03",
+				"activeDays": 1,
+				"answers": 3,
+				"accepted": 2,
+				"reviewed": 0,
+				"lookups": 0,
+				"added": 0
+			}
+		]
+	},
 	"studySessions": [
 		{
 			"id": "input-1710064800000",
@@ -105,7 +194,6 @@
 		"text-1": null
 	},
 	"missingObjects": [],
-	"getCharacters": [],
 	"writingSession": [],
 	"getReviewSettings": {
 		"templates": {
@@ -145,12 +233,6 @@
 	"reviewDecks": [
 		{
 			"deck": "words",
-			"due": 0,
-			"owed": 0,
-			"new": 0
-		},
-		{
-			"deck": "writing",
 			"due": 0,
 			"owed": 0,
 			"new": 0

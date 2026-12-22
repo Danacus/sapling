@@ -1,29 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getOcrModelSize, getThemeMode, setOcrModelSize, setThemeMode } from './prefs';
-
-function fakeStorage() {
-	const map = new Map<string, string>();
-	return {
-		getItem: (key: string) => map.get(key) ?? null,
-		setItem: (key: string, value: string) => void map.set(key, value),
-		removeItem: (key: string) => void map.delete(key),
-		clear: () => map.clear(),
-		key: (index: number) => [...map.keys()][index] ?? null,
-		get length() {
-			return map.size;
-		}
-	} as unknown as Storage;
-}
-
-const globals = globalThis as { localStorage?: Storage };
+import { fakeStorage } from './storage.testing';
 
 beforeEach(() => {
-	globals.localStorage = fakeStorage();
+	vi.stubGlobal('localStorage', fakeStorage());
 });
 
 afterEach(() => {
-	delete globals.localStorage;
+	vi.unstubAllGlobals();
 });
 
 describe('theme preference', () => {
@@ -47,7 +32,7 @@ describe('theme preference', () => {
 	});
 
 	it('is safe when storage is unavailable', () => {
-		delete globals.localStorage;
+		vi.unstubAllGlobals();
 		expect(getThemeMode()).toBe('system');
 		expect(() => setThemeMode('dark')).not.toThrow();
 	});
@@ -82,7 +67,7 @@ describe('OCR model size preference', () => {
 		expect(getOcrModelSize()).toBe('mobile');
 		setOcrModelSize('huge' as never);
 		expect(localStorage.getItem('ll.ocrModelSize')).toBe('huge');
-		delete globals.localStorage;
+		vi.unstubAllGlobals();
 		expect(getOcrModelSize()).toBe('mobile');
 		expect(() => setOcrModelSize('server')).not.toThrow();
 	});

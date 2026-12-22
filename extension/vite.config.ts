@@ -1,13 +1,6 @@
 /**
- * The companion extension's build, a third small Vite project beside the app
- * and `embed/`. Each script is built on its own as one IIFE file, because a
- * content script and an injected script cannot be modules or share a chunk —
- * so `pnpm extension:build` runs this once per entry, named by
- * `SAPLING_EXTENSION_ENTRY`, and the background run writes the manifest.
- *
- * The app's origins are the deployed app and the dev server. `$lib` is the app's own source,
- * so the tokenizer, the romanizer and the bridge protocol are the app's, not
- * copies.
+ * Built once per script, each as one IIFE: a content script and an injected script cannot be
+ * modules or share a chunk. The background run writes the manifest.
  */
 
 import { defineConfig, loadEnv, type Plugin } from 'vite';

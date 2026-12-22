@@ -1,18 +1,10 @@
-//! A video's caption tracks straight from YouTube, over an injected HTTP
-//! transport.
+//! A video's caption tracks from YouTube's InnerTube `player`, asked as the
+//! ANDROID client: the WEB client's caption URLs answer an empty body without a
+//! PO token.
 //!
-//! One route works without a PO token: InnerTube's `player` endpoint asked as
-//! the ANDROID client, whose caption `baseUrl`s are not in the `exp=xpe`
-//! experiment that answers the WEB client's timedtext with an empty body. The
-//! same `baseUrl` with `fmt=json3` is the file yt-dlp writes, so it goes to
-//! `sapling-import` unchanged. The WEB transcript panel (`get_transcript`)
-//! answers `FAILED_PRECONDITION` to a client that is not a real browser session.
-//!
-//! The `player` POST answers 403 to any `Origin` but none, YouTube's own or
-//! `null`, so a page cannot ask it from its own origin: the browser relays both
-//! requests through an opaque-origin frame. That is why a [`Request`] carries
-//! no headers at all — a POST body goes as `text/plain`, which keeps both
-//! requests "simple" (no CORS preflight) — and every transport must send it so.
+//! `player` answers 403 to any `Origin` but none, YouTube's own or `null`, so a
+//! browser relays through an opaque-origin frame. A [`Request`] therefore
+//! carries no headers, and a POST body must go as `text/plain`.
 
 use std::future::Future;
 

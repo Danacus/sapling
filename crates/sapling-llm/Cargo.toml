@@ -2,7 +2,7 @@
 name = "sapling-llm"
 version = "0.1.0"
 edition = "2021"
-description = "Sapling's model calls: the OpenRouter chat client over an injected transport, the prompts, the reply schemas and parsers, and mock mode."
+description = "Sapling's use cases around a model call: the OpenRouter client over an injected transport, the prompts, parsers and mock mode, reading and writing the core through an injected store."
 publish = false
 
 [dependencies]
@@ -12,10 +12,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 schemars = "1"
 ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
-# `buffered`: a lesson's requests run a few at a time, in order, on one thread.
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
-# NFC keys and diacritic folding, as the TypeScript side normalizes.
-unicode-normalization = "0.1"
 
 [dev-dependencies]
 pollster = "0.4"
+sapling-db = { path = "../sapling-db" }
+sapling-protocol = { path = "../sapling-protocol" }
+sapling-store = { path = "../sapling-store" }

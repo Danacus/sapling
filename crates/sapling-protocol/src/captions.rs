@@ -1,7 +1,4 @@
-//! A YouTube video's captions by name, like the `sync!` table: async, one
-//! argument object each, over the host's [`Transport`]. A failure is the
-//! learner-facing text as `Err`. The table also generates the TypeScript
-//! `Captions` interface and `CAPTION_METHODS` (`captions.ts`).
+//! A YouTube video's captions by name. A failure is learner-facing text.
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -10,7 +7,7 @@ use ts_rs::TS;
 use sapling_captions::innertube::{self, Transport};
 use sapling_captions::{CaptionTrack, CaptionsListing};
 
-use crate::required;
+use crate::arguments;
 
 /// The video asked about.
 #[derive(Debug, Deserialize, TS)]
@@ -27,80 +24,29 @@ pub struct TrackArgs {
     pub track: CaptionTrack,
 }
 
-macro_rules! captions {
-    (
-        |$transport:ident| {
-            $(
-                $(#[doc = $doc:literal])*
-                $method:ident($arg:ident: $ty:ty) -> $ret:ty $body:block
-            )*
-        }
-    ) => {
-        /// Runs one captions call by name.
-        #[allow(non_snake_case)]
-        pub async fn dispatch_captions<T: Transport>(
-            $transport: &T,
-            method: &str,
-            args: &[Value],
-        ) -> Result<Value, String> {
-            match method {
-                $(
-                    stringify!($method) => {
-                        let $arg: $ty = required(method, args, 0).map_err(|e| e.0)?;
-                        let value: $ret = $body.await?;
-                        serde_json::to_value(value).map_err(|e| e.to_string())
-                    }
-                )*
-                _ => Err(format!("Unknown captions method {method}")),
-            }
-        }
-
-        #[cfg(test)]
-        pub(crate) fn caption_methods(cfg: &ts_rs::Config) -> Vec<crate::typescript::Method> {
-            vec![$(
-                crate::typescript::Method {
-                    name: stringify!($method),
-                    docs: &[$($doc),*],
-                    params: vec![(stringify!($arg), false, <$ty as ts_rs::TS>::name(cfg))],
-                    returns: <$ret as ts_rs::TS>::name(cfg),
-                },
-            )*]
-        }
-
-        #[cfg(test)]
-        pub(crate) fn visit_caption_types(visitor: &mut impl ts_rs::TypeVisitor) {
-            $(
-                visitor.visit::<$ty>();
-                visitor.visit::<$ret>();
-            )*
-        }
-    };
-}
-
-captions! {
-    |transport| {
+calls! {
+    [async] "captions" dispatch_captions caption_methods visit_caption_types
+    [T: Transport](transport: &T) -> String {
         /// Every caption track the video has, manual ones first.
         listCaptions(args: VideoArgs) -> CaptionsListing {
-            innertube::list_tracks(transport, &args.video_id)
+            innertube::list_tracks(transport, &args.video_id).await?
         }
         /// One track as raw `json3`, for `importSource` to read.
         fetchCaptions(args: TrackArgs) -> String {
-            innertube::fetch_track(transport, &args.video_id, &args.track)
+            innertube::fetch_track(transport, &args.video_id, &args.track).await?
         }
     }
 }
 
-/// [`dispatch_captions`] over the wire: the answer as JSON, or plain text.
+/// [`dispatch_captions`] over the wire: JSON in and out, an `Err` as plain text.
 pub async fn dispatch_captions_json<T: Transport>(
     transport: &T,
     method: &str,
     args_json: &str,
 ) -> Result<String, String> {
-    let args: Vec<Value> = serde_json::from_str(args_json)
-        .map_err(|e| format!("{method}: arguments are not a JSON array: {e}"))?;
-    dispatch_captions(transport, method, &args)
-        .await
-        .map(|answer| answer.to_string())
+    let args = arguments(method, args_json)?;
+    let answer = dispatch_captions(transport, method, &args).await?;
+    Ok(answer.to_string())
 }
 
 #[cfg(test)]

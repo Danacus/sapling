@@ -1,10 +1,7 @@
 //! What the model writes (content only) and how it becomes a stored challenge.
-//! The resolver decides everything positional — option order, the blank, the
-//! tile tray, which readings are safe to show — so the model cannot get it wrong.
-//! A defect that leaves nothing to play drops the challenge; a cosmetic one
-//! (a partial reading, a bank that dedupes away) only drops that part. What
-//! comes out must read as `sapling-challenges`' stored union and pass its
-//! `check_shape`, or it is dropped too.
+//! The resolver decides everything positional: option order, the blank, the tile
+//! tray, which readings are safe to show. A defect that leaves nothing to play
+//! drops the challenge; a cosmetic one drops only that part.
 
 use std::collections::HashSet;
 
@@ -41,10 +38,40 @@ pub struct TargetText {
     pub reading: Option<String>,
 }
 
-/// One entry of a reply, tagged with its wire type.
-#[derive(Debug, Deserialize)]
-#[serde(tag = "type", rename_all = "kebab-case")]
-pub enum Generated {
+/// The kinds the model writes: `Generated` is one entry of a reply, tagged with
+/// its wire type.
+macro_rules! generated {
+    ($($kind:ident($wire:ident)),* $(,)?) => {
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "kebab-case")]
+        pub enum Generated {
+            $($kind($wire)),*
+        }
+
+        impl Generated {
+            pub fn kind(&self) -> WireType {
+                match self {
+                    $(Generated::$kind(_) => WireType::$kind),*
+                }
+            }
+
+            fn base(&self) -> (&[String], Option<&str>) {
+                match self {
+                    $(Generated::$kind(g) => (&g.item_ids, g.explanation.as_deref())),*
+                }
+            }
+        }
+
+        fn wire_schema(kind: WireType) -> Value {
+            match kind {
+                $(WireType::$kind => inline_schema::<$wire>(),)*
+                WireType::CueCloze => unreachable!("a local kind is never asked of the model"),
+            }
+        }
+    };
+}
+
+generated! {
     RecognizeMc(RecognizeMcWire),
     ProduceMc(ProduceMcWire),
     ContextMc(ContextMcWire),
@@ -56,53 +83,13 @@ pub enum Generated {
     TranslateToTarget(TranslateToTargetWire),
 }
 
-impl Generated {
-    pub fn kind(&self) -> WireType {
-        match self {
-            Generated::RecognizeMc(_) => WireType::RecognizeMc,
-            Generated::ProduceMc(_) => WireType::ProduceMc,
-            Generated::ContextMc(_) => WireType::ContextMc,
-            Generated::TranslateToNative(_) => WireType::TranslateToNative,
-            Generated::SpotError(_) => WireType::SpotError,
-            Generated::WordOrder(_) => WireType::WordOrder,
-            Generated::Cloze(_) => WireType::Cloze,
-            Generated::MultiCloze(_) => WireType::MultiCloze,
-            Generated::TranslateToTarget(_) => WireType::TranslateToTarget,
-        }
-    }
-
-    fn base(&self) -> (&[String], Option<&str>) {
-        match self {
-            Generated::RecognizeMc(g) => (&g.item_ids, g.explanation.as_deref()),
-            Generated::ProduceMc(g) => (&g.item_ids, g.explanation.as_deref()),
-            Generated::ContextMc(g) => (&g.item_ids, g.explanation.as_deref()),
-            Generated::TranslateToNative(g) => (&g.item_ids, g.explanation.as_deref()),
-            Generated::SpotError(g) => (&g.item_ids, g.explanation.as_deref()),
-            Generated::WordOrder(g) => (&g.item_ids, g.explanation.as_deref()),
-            Generated::Cloze(g) => (&g.item_ids, g.explanation.as_deref()),
-            Generated::MultiCloze(g) => (&g.item_ids, g.explanation.as_deref()),
-            Generated::TranslateToTarget(g) => (&g.item_ids, g.explanation.as_deref()),
-        }
-    }
-}
-
 /// The member schema for one wire type, `type` pinned, before sealing.
 fn member_schema(kind: WireType) -> Value {
-    let mut schema = match kind {
-        WireType::RecognizeMc => inline_schema::<RecognizeMcWire>(),
-        WireType::ProduceMc => inline_schema::<ProduceMcWire>(),
-        WireType::ContextMc => inline_schema::<ContextMcWire>(),
-        WireType::TranslateToNative => inline_schema::<TranslateToNativeWire>(),
-        WireType::SpotError => inline_schema::<SpotErrorWire>(),
-        WireType::WordOrder => inline_schema::<WordOrderWire>(),
-        WireType::Cloze => inline_schema::<ClozeWire>(),
-        WireType::MultiCloze => inline_schema::<MultiClozeWire>(),
-        WireType::TranslateToTarget => inline_schema::<TranslateToTargetWire>(),
-        WireType::CueCloze => unreachable!("a local kind is never asked of the model"),
-    };
+    let mut schema = wire_schema(kind);
     let mut properties = Map::new();
-    properties.insert(
-        "type".into(),
+    put(
+        &mut properties,
+        "type",
         json!({ "type": "string", "const": kind.as_str() }),
     );
     if let Some(Value::Object(fields)) = schema.get("properties") {
@@ -155,13 +142,39 @@ fn put(map: &mut Map<String, Value>, key: &str, value: impl Into<Value>) {
 
 fn put_opt(map: &mut Map<String, Value>, key: &str, value: Option<impl Into<Value>>) {
     if let Some(value) = value {
-        map.insert(key.into(), value.into());
+        put(map, key, value);
     }
 }
 
-/// Every reading, or none: a half-annotated row reads worse than a bare one.
-fn all_readings<'a>(readings: impl IntoIterator<Item = &'a Option<String>>) -> Option<Vec<String>> {
-    readings.into_iter().cloned().collect()
+/// The texts of `row` under `key`, and their readings beside them if each has one: a
+/// half-annotated row reads worse than a bare one.
+fn put_row(map: &mut Map<String, Value>, key: &str, row: &[Token]) {
+    put(
+        map,
+        key,
+        row.iter().map(|t| t.text.clone()).collect::<Vec<_>>(),
+    );
+    put_opt(map, &format!("{key}Romanization"), all_readings(row));
+}
+
+fn all_readings(row: &[Token]) -> Option<Vec<String>> {
+    row.iter().map(|t| t.reading.clone()).collect()
+}
+
+fn token(value: &TargetText) -> Token {
+    Token {
+        text: value.text.trim().to_owned(),
+        reading: reading(value),
+    }
+}
+
+fn tokens(words: &[TargetText]) -> Option<Vec<Token>> {
+    let tokens: Vec<Token> = words.iter().map(token).collect();
+    tokens.iter().all(|t| !t.text.is_empty()).then_some(tokens)
+}
+
+fn collapsed(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Trimmed, blanks and exact repeats dropped, order kept.
@@ -193,46 +206,42 @@ fn native_in_target_script(native: &str, target: &str) -> bool {
     !uses_inter_word_spaces(native) && !uses_inter_word_spaces(target)
 }
 
-struct Choice {
-    text: String,
-    reading: Option<String>,
-    correct: bool,
-}
-
-/// Four options shuffled, `correctIndex` wherever the right one landed.
-fn choices(mut choices: Vec<Choice>, rng: &mut Rng, out: &mut Map<String, Value>) {
-    rng.shuffle(&mut choices);
-    let index = choices.iter().position(|c| c.correct).unwrap_or(0);
-    put(
-        out,
-        "options",
-        choices.iter().map(|c| c.text.clone()).collect::<Vec<_>>(),
-    );
-    put(out, "correctIndex", index);
-    put_opt(
-        out,
-        "optionsRomanization",
-        all_readings(choices.iter().map(|c| &c.reading)),
-    );
-}
-
-fn target_choice(value: &TargetText, correct: bool) -> Choice {
-    Choice {
-        text: value.text.trim().to_owned(),
-        reading: reading(value),
-        correct,
+/// A multiple choice: the correct option (first) and three wrong ones shuffled,
+/// `correctIndex` wherever the right one landed.
+fn choices(options: Vec<Token>, rng: &mut Rng, out: &mut Map<String, Value>) -> Option<()> {
+    if options.len() != 4 || options.iter().any(|o| o.text.is_empty()) {
+        return None;
     }
+    let mut options: Vec<(bool, Token)> = options
+        .into_iter()
+        .enumerate()
+        .map(|(i, option)| (i == 0, option))
+        .collect();
+    rng.shuffle(&mut options);
+    let index = options.iter().position(|(correct, _)| *correct);
+    let options: Vec<Token> = options.into_iter().map(|(_, option)| option).collect();
+    put(out, "type", "multiple-choice");
+    put_row(out, "options", &options);
+    put_opt(out, "correctIndex", index);
+    Some(())
 }
 
-fn tokens(words: &[TargetText]) -> Option<Vec<Token>> {
-    let tokens: Vec<Token> = words
-        .iter()
-        .map(|word| Token {
-            text: word.text.trim().to_owned(),
-            reading: reading(word),
-        })
-        .collect();
-    tokens.iter().all(|t| !t.text.is_empty()).then_some(tokens)
+fn target_options(correct: &TargetText, distractors: &[TargetText]) -> Vec<Token> {
+    std::iter::once(correct)
+        .chain(distractors)
+        .map(token)
+        .collect()
+}
+
+/// The distractors that collide with none of `seen`, nor with each other.
+fn fresh<'a>(
+    distractors: &'a [TargetText],
+    seen: &'a mut HashSet<String>,
+) -> impl Iterator<Item = Token> + 'a {
+    distractors.iter().map(token).filter(|t| {
+        let key = label_key(&t.text);
+        !key.is_empty() && seen.insert(key)
+    })
 }
 
 /// The stored challenge, or `None` to drop it.
@@ -262,59 +271,49 @@ fn resolve_json(generated: Generated, ctx: &mut Resolver) -> Option<Value> {
     let rng = &mut *ctx.rng;
     match generated {
         Generated::RecognizeMc(g) => {
-            let options: Vec<&str> = std::iter::once(g.correct_meaning.as_str())
-                .chain(g.distractors.iter().map(String::as_str))
-                .collect();
             let shown = g.shown.text.trim();
-            if g.distractors.len() != 3
-                || shown.is_empty()
+            let options: Vec<Token> = std::iter::once(&g.correct_meaning)
+                .chain(&g.distractors)
+                .map(|text| Token {
+                    text: text.trim().to_owned(),
+                    reading: None,
+                })
+                .collect();
+            if shown.is_empty()
                 || options
                     .iter()
-                    .any(|o| o.trim().is_empty() || native_in_target_script(o, shown))
+                    .any(|o| native_in_target_script(&o.text, shown))
             {
                 return None;
             }
-            put(&mut out, "type", "multiple-choice");
             put(&mut out, "direction", "toNative");
             put(&mut out, "prompt", shown);
             put_opt(&mut out, "promptRomanization", reading(&g.shown));
-            let list = options
-                .iter()
-                .enumerate()
-                .map(|(i, text)| Choice {
-                    text: text.trim().to_owned(),
-                    reading: None,
-                    correct: i == 0,
-                })
-                .collect();
-            choices(list, rng, &mut out);
+            choices(options, rng, &mut out)?;
             put_opt(&mut out, "instruction", non_blank(g.instruction.as_deref()));
         }
         Generated::ProduceMc(g) => {
             let prompt = g.prompt_native.trim();
-            if g.distractors.len() != 3
-                || prompt.is_empty()
-                || native_in_target_script(prompt, &g.correct.text)
-            {
+            if prompt.is_empty() || native_in_target_script(prompt, &g.correct.text) {
                 return None;
             }
-            put(&mut out, "type", "multiple-choice");
             put(&mut out, "direction", "toTarget");
             put(&mut out, "prompt", prompt);
-            mc_options(&g.correct, &g.distractors, rng, &mut out)?;
+            let options = target_options(&g.correct, &g.distractors);
+            choices(options, rng, &mut out)?;
             put_opt(&mut out, "instruction", non_blank(g.instruction.as_deref()));
         }
         Generated::ContextMc(g) => {
             let prompt = g.prompt.text.trim();
-            if g.distractors.len() != 3 || prompt.is_empty() {
+            if prompt.is_empty() {
                 return None;
             }
-            put(&mut out, "type", "multiple-choice");
             put(&mut out, "direction", "toTarget");
             put(&mut out, "promptIsTarget", true);
             put(&mut out, "prompt", prompt);
             put_opt(&mut out, "promptRomanization", reading(&g.prompt));
-            mc_options(&g.correct, &g.distractors, rng, &mut out)?;
+            let options = target_options(&g.correct, &g.distractors);
+            choices(options, rng, &mut out)?;
             put_opt(&mut out, "instruction", non_blank(g.instruction.as_deref()));
         }
         Generated::TranslateToNative(g) => {
@@ -367,7 +366,12 @@ fn resolve_json(generated: Generated, ctx: &mut Resolver) -> Option<Value> {
             put_opt(&mut out, "sentenceRomanization", cloze_reading(&g));
             put(&mut out, "acceptedAnswers", answer_variants(&g.answer));
             put_opt(&mut out, "answerRomanization", reading(&g.answer));
-            cloze_bank(&g.answer, g.distractor_words.as_deref(), rng, &mut out);
+            cloze_bank(
+                &g.answer,
+                g.distractor_words.as_deref().unwrap_or_default(),
+                rng,
+                &mut out,
+            );
             put(&mut out, "translationHint", hint);
         }
         Generated::MultiCloze(g) => multi_cloze(g, ctx.item_ref, rng, &mut out)?,
@@ -377,83 +381,47 @@ fn resolve_json(generated: Generated, ctx: &mut Resolver) -> Option<Value> {
     Some(Value::Object(out))
 }
 
-fn mc_options(
-    correct: &TargetText,
-    distractors: &[TargetText],
-    rng: &mut Rng,
-    out: &mut Map<String, Value>,
-) -> Option<()> {
-    let list: Vec<Choice> = std::iter::once(target_choice(correct, true))
-        .chain(distractors.iter().map(|d| target_choice(d, false)))
-        .collect();
-    if list.iter().any(|c| c.text.is_empty()) {
-        return None;
-    }
-    choices(list, rng, out);
-    Some(())
-}
-
 /// The sentence's reading around the blank, never through it: the answer's
 /// reading is not in it, so it cannot spell the answer out.
 fn cloze_reading(g: &ClozeWire) -> Option<String> {
     reading(&g.answer)?;
-    for part in [&g.before, &g.after] {
-        if !part.text.trim().is_empty() && reading(part).is_none() {
-            return None;
-        }
-    }
-    let head = reading(&g.before).unwrap_or_default();
-    let tail = reading(&g.after).unwrap_or_default();
+    let head = part_reading(&g.before)?;
+    let tail = part_reading(&g.after)?;
     if head.is_empty() && tail.is_empty() {
         return None;
     }
-    let gap_tail = if tail.chars().next().is_some_and(char::is_alphanumeric) {
+    let space = if tail.starts_with(char::is_alphanumeric) {
         " "
     } else {
         ""
     };
-    let head_space = if head.is_empty() { "" } else { " " };
-    let line = format!("{head}{head_space}{CLOZE_GAP}{gap_tail}{tail}");
-    Some(line.split_whitespace().collect::<Vec<_>>().join(" "))
+    Some(collapsed(&format!("{head} {CLOZE_GAP}{space}{tail}")))
 }
 
-/// The answer shuffled in among the distractors that do not collide with it;
-/// fewer than two chips is no choice, and the learner types instead.
+/// The reading of the text around a gap: empty beside no text, `None` where it
+/// is missing.
+fn part_reading(part: &TargetText) -> Option<String> {
+    match reading(part) {
+        None if !part.text.trim().is_empty() => None,
+        reading => Some(reading.unwrap_or_default()),
+    }
+}
+
+/// The answer shuffled in among the distractors; fewer than two chips is no
+/// choice, and the learner types instead.
 fn cloze_bank(
     answer: &TargetText,
-    distractors: Option<&[TargetText]>,
+    distractors: &[TargetText],
     rng: &mut Rng,
     out: &mut Map<String, Value>,
 ) {
-    let Some(distractors) = distractors.filter(|d| !d.is_empty()) else {
-        return;
-    };
-    let mut entries = vec![(answer.text.trim().to_owned(), reading(answer))];
-    let mut seen = HashSet::from([label_key(&entries[0].0)]);
-    for distractor in distractors {
-        let text = distractor.text.trim();
-        let key = label_key(text);
-        if !key.is_empty() && seen.insert(key) {
-            entries.push((text.to_owned(), reading(distractor)));
-        }
+    let mut bank = vec![token(answer)];
+    let mut seen = HashSet::from([label_key(&bank[0].text)]);
+    bank.extend(fresh(distractors, &mut seen));
+    if bank.len() >= 2 {
+        rng.shuffle(&mut bank);
+        put_row(out, "wordBank", &bank);
     }
-    if entries.len() < 2 {
-        return;
-    }
-    rng.shuffle(&mut entries);
-    put_opt(
-        out,
-        "wordBankRomanization",
-        all_readings(entries.iter().map(|(_, r)| r)),
-    );
-    out.insert(
-        "wordBank".into(),
-        entries
-            .into_iter()
-            .map(|(t, _)| t)
-            .collect::<Vec<_>>()
-            .into(),
-    );
 }
 
 fn multi_cloze(
@@ -475,29 +443,20 @@ fn multi_cloze(
     }
 
     // Every answer is a chip of its own, and at least two plausible extras.
-    let mut entries: Vec<(String, Option<String>)> = g
-        .gaps
-        .iter()
-        .map(|gap| (gap.answer.text.trim().to_owned(), reading(&gap.answer)))
-        .collect();
+    let mut bank: Vec<Token> = g.gaps.iter().map(|gap| token(&gap.answer)).collect();
     let mut seen = HashSet::new();
-    if entries
+    if bank
         .iter()
-        .any(|(text, _)| text.is_empty() || !seen.insert(label_key(text)))
+        .any(|chip| chip.text.is_empty() || !seen.insert(label_key(&chip.text)))
     {
         return None;
     }
-    for distractor in &g.distractor_words {
-        let text = distractor.text.trim();
-        let key = label_key(text);
-        if !key.is_empty() && seen.insert(key) {
-            entries.push((text.to_owned(), reading(distractor)));
-        }
-    }
-    if entries.len() < g.gaps.len() + 2 {
+    let romanized = bank.iter().all(|chip| chip.reading.is_some());
+    bank.extend(fresh(&g.distractor_words, &mut seen));
+    if bank.len() < g.gaps.len() + 2 {
         return None;
     }
-    rng.shuffle(&mut entries);
+    rng.shuffle(&mut bank);
 
     let mut passage = String::new();
     for (index, part) in g.parts.iter().enumerate() {
@@ -506,31 +465,10 @@ fn multi_cloze(
             passage.push_str(&format!("___{}___", index + 1));
         }
     }
-    let romanized = g.gaps.iter().all(|gap| reading(&gap.answer).is_some())
-        && g.parts
-            .iter()
-            .all(|part| part.text.trim().is_empty() || reading(part).is_some());
-    let passage_reading = romanized
-        .then(|| {
-            let mut pieces = Vec::new();
-            for (index, part) in g.parts.iter().enumerate() {
-                pieces.push(reading(part).unwrap_or_default());
-                if index < g.gaps.len() {
-                    pieces.push(CLOZE_GAP.to_owned());
-                }
-            }
-            pieces
-                .join(" ")
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-        })
-        .filter(|line| !line.is_empty());
-
-    put(out, "type", "multi-cloze");
-    put(out, "direction", "toTarget");
-    put(out, "passage", passage);
-    put_opt(out, "passageRomanization", passage_reading);
+    let readings: Option<Vec<String>> = g.parts.iter().map(part_reading).collect();
+    let passage_reading = readings
+        .filter(|_| romanized)
+        .map(|parts| collapsed(&parts.join(&format!(" {CLOZE_GAP} "))));
     let gaps: Vec<Value> = g
         .gaps
         .iter()
@@ -543,17 +481,13 @@ fn multi_cloze(
             Value::Object(entry)
         })
         .collect();
+
+    put(out, "type", "multi-cloze");
+    put(out, "direction", "toTarget");
+    put(out, "passage", passage);
+    put_opt(out, "passageRomanization", passage_reading);
     put(out, "gaps", gaps);
-    put_opt(
-        out,
-        "wordBankRomanization",
-        all_readings(entries.iter().map(|(_, r)| r)),
-    );
-    put(
-        out,
-        "wordBank",
-        entries.into_iter().map(|(t, _)| t).collect::<Vec<_>>(),
-    );
+    put_row(out, "wordBank", &bank);
     put(out, "itemIds", item_ids);
     Some(())
 }
@@ -570,42 +504,24 @@ fn word_order(g: WordOrderWire, rng: &mut Rng, out: &mut Map<String, Value>) -> 
         MAX_WORD_ORDER_DISTRACTORS.min(MAX_WORD_ORDER_TILES.saturating_sub(words.len()));
     let mut seen: HashSet<String> = words.iter().map(|w| label_key(&w.text)).collect();
     let mut tiles = words.clone();
-    for candidate in g.distractor_words.iter().flatten() {
-        if tiles.len() - words.len() >= allowance {
-            break;
-        }
-        let text = candidate.text.trim();
-        let key = label_key(text);
-        if key.is_empty() || is_punctuation_only(text) || !seen.insert(key) {
-            continue;
-        }
-        tiles.push(Token {
-            text: text.to_owned(),
-            reading: reading(candidate),
-        });
-    }
+    tiles.extend(
+        fresh(g.distractor_words.as_deref().unwrap_or_default(), &mut seen)
+            .filter(|tile| !is_punctuation_only(&tile.text))
+            .take(allowance),
+    );
     rng.shuffle(&mut tiles);
     let answer: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
 
     put(out, "type", "word-order");
     put(out, "direction", "toTarget");
     put(out, "prompt", prompt);
-    put(
-        out,
-        "tiles",
-        tiles.iter().map(|t| t.text.clone()).collect::<Vec<_>>(),
-    );
-    put_opt(
-        out,
-        "tilesRomanization",
-        all_readings(tiles.iter().map(|t| &t.reading)),
-    );
+    put_row(out, "tiles", &tiles);
     put(out, "answerTokens", answer.clone());
     put(out, "answer", join_tokens(&answer));
     put_opt(
         out,
         "answerRomanization",
-        all_readings(words.iter().map(|w| &w.reading)).map(|r| r.join(" ")),
+        all_readings(&words).map(|r| r.join(" ")),
     );
     put_opt(out, "instruction", non_blank(g.instruction.as_deref()));
     Some(())
@@ -614,10 +530,7 @@ fn word_order(g: WordOrderWire, rng: &mut Rng, out: &mut Map<String, Value>) -> 
 fn spot_error(g: SpotErrorWire, out: &mut Map<String, Value>) -> Option<()> {
     let words = tokens(&g.words)?;
     let at = g.wrong_position as usize;
-    let wrong = Token {
-        text: g.wrong_word.text.trim().to_owned(),
-        reading: reading(&g.wrong_word),
-    };
+    let wrong = token(&g.wrong_word);
     let meaning = g.meaning_native.trim();
     if words.len() < 3
         || at >= words.len()
@@ -632,16 +545,7 @@ fn spot_error(g: SpotErrorWire, out: &mut Map<String, Value>) -> Option<()> {
 
     put(out, "type", "spot-error");
     put(out, "direction", "toNative");
-    put(
-        out,
-        "tokens",
-        shown.iter().map(|t| t.text.clone()).collect::<Vec<_>>(),
-    );
-    put_opt(
-        out,
-        "tokensRomanization",
-        all_readings(shown.iter().map(|t| &t.reading)),
-    );
+    put_row(out, "tokens", &shown);
     put(out, "correctIndex", at);
     put(out, "intendedWord", words[at].text.as_str());
     put_opt(out, "intendedWordRomanization", words[at].reading.clone());

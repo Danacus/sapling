@@ -1,32 +1,12 @@
-//! Sapling's Taal client: sends the learner's study time to their Taal
-//! challenge (a friends' leaderboard of minutes studied), the way sync sends
-//! the log to the relay — an optional, external service the app never waits on.
+//! Sends the learner's study time to their Taal challenge, a friends'
+//! leaderboard of minutes studied.
 //!
-//! Taal's contract is its `sendToTaal()` (`connect/README.md` on Taal's site):
-//! one Firestore REST `:commit` with two writes — the code's secret into
-//! `appInbox/{linkId}` and the sessions into `appSources/{linkId}` as one map
-//! field each — both stamped with the server's time. Taal's security rules
-//! accept exactly that shape, so [`commit_request`] reproduces it field for
-//! field rather than re-deriving it. We do not use Taal's tracker: the core
-//! already folds study time per mode and local hour (`studySessions`), and
-//! what is sent here is that read, mapped — the read stays neutral, and every
-//! weight a leaderboard puts on it ([`CARDS_PER_ANSWER`], [`SECONDS_PER_WORD`])
-//! lives here.
-//!
-//! Host-agnostic like `sapling-sync`. The HTTP request is a [`Transport`] and
-//! the study-time read a [`TaalStore`], both injected; the code, the profile,
-//! the clock and the watermark are arguments, so the crate reads no
-//! configuration and keeps no state. Three properties are load-bearing:
-//!
-//! - **It never fails.** Every failure comes back as a [`TaalOutcome`].
-//! - **Resending is free.** A session id is stable and its numbers are totals,
-//!   so Taal replaces rather than adds; a push therefore re-sends a margin
-//!   behind the watermark ([`RESEND_MS`]) to pick up hours still running and
-//!   events that reached this device late through sync, and the watermark only
-//!   moves once every batch landed.
-//! - **A refusal is not a latch.** Firestore answers 403 for any rule
-//!   rejection, a mistyped code and a removed app alike; the host shows it and
-//!   the next trigger simply tries again.
+//! One Firestore `:commit` with two writes: Taal's security rules accept
+//! exactly that shape, so keep it field for field. Resending is free, since a
+//! session id is stable and its numbers are totals: each push repeats a margin
+//! ([`RESEND_MS`]), and the watermark moves only once every batch landed. Every
+//! failure is a [`TaalOutcome`]; a 403 covers any rule rejection, so it is
+//! shown and tried again.
 
 #![forbid(unsafe_code)]
 
@@ -37,6 +17,7 @@ use serde_json::{json, Map, Value};
 use ts_rs::TS;
 
 use sapling_domain::types::{StudyMode, StudySession};
+use sapling_domain::Store;
 
 /// Taal's Firebase project.
 pub const PROJECT: &str = "language-81ef3";
@@ -50,17 +31,12 @@ pub const BACKFILL_MS: f64 = 120.0 * 24.0 * 3_600_000.0;
 /// progress at the last push, and another device's events that arrived since.
 pub const RESEND_MS: f64 = 48.0 * 3_600_000.0;
 
-/// Taal cards per practice answer. Taal counts flashcards as cards and turns
-/// five of them into one review minute, so this is how much one answered
-/// challenge weighs on the leaderboard: at `1.0` five answers are a minute.
-/// Fractions are fine — Taal accepts any number — so it can be tuned freely;
-/// a changed value reaches Taal on the next push for every hour inside the
-/// re-send window, and older hours keep the value they were sent with.
+/// Taal cards per practice answer; Taal turns five cards into one review
+/// minute. Free to tune: a change reaches hours still inside the re-send
+/// window.
 pub const CARDS_PER_ANSWER: f64 = 1.0;
 
-/// Taal `study` seconds per word added to the vocabulary: choosing a word and
-/// what it means is study the clock never saw. Tunable like
-/// [`CARDS_PER_ANSWER`], and a changed value reaches Taal the same way.
+/// Taal `study` seconds per word added, which no clock saw.
 pub const SECONDS_PER_WORD: f64 = 30.0;
 
 /// The text a code that does not look like one answers.
@@ -90,6 +66,13 @@ pub trait Transport {
 pub trait TaalStore {
     fn study_sessions(&self, since: f64)
         -> impl Future<Output = Result<Vec<StudySession>, String>>;
+}
+
+impl<S: Store> TaalStore for S {
+    async fn study_sessions(&self, since: f64) -> Result<Vec<StudySession>, String> {
+        let answer = self.ask("studySessions", json!([since])).await;
+        answer.map_err(|error| error.0)
+    }
 }
 
 /// A connect code, split. Taal shows it as `{linkId}.{secret}`.
@@ -127,21 +110,11 @@ pub struct TaalSession {
     pub cards: f64,
 }
 
-/// Maps one of the core's sessions onto Taal's modes, by Taal's own rule:
-/// time on a screen goes as minutes, anything graded one item at a time as
-/// cards, which Taal turns into `review` minutes itself (five cards a minute).
+/// Maps one of the core's sessions onto Taal's modes: time on a screen as
+/// minutes, anything graded one item at a time as cards. Never both, or a card
+/// screen's time would count twice.
 ///
-/// - Minutes: reading and following a recording are `input`, a conversation
-///   `output`, the textbook page viewer `study`.
-/// - Cards: a word card reviewed is one card, a character written is one
-///   card, a practice answer [`CARDS_PER_ANSWER`] cards. Never Taal's
-///   `review` minutes as well — a card screen's time would then count twice —
-///   so a `review` session's own minutes stay on the activity page.
-/// - Words added are `study` at [`SECONDS_PER_WORD`] each: no clock saw them
-///   and they are not a review.
-///
-/// The id is prefixed with `profile`: the core's ids are per profile, and two
-/// languages studied in the same hour must stay two sessions at Taal.
+/// The id is prefixed with `profile`, as the core's ids are per profile.
 pub fn to_taal(profile: &str, session: &StudySession) -> TaalSession {
     let (mut input, mut output, mut study, mut cards) = (0.0, 0.0, 0.0, 0.0);
     match session.mode {
@@ -163,9 +136,8 @@ pub fn to_taal(profile: &str, session: &StudySession) -> TaalSession {
     }
 }
 
-/// A number as Firestore's REST API types it — `Number.isInteger` decides, as
-/// in Taal's own client: whole numbers are an `integerValue` written as a
-/// string, everything else a `doubleValue`.
+/// A number as Firestore's REST API types it, as Taal's own client does: a
+/// whole one is an `integerValue` written as a string.
 fn number(value: f64) -> Value {
     if value.is_finite() && value.fract() == 0.0 && value.abs() < 9_007_199_254_740_992.0 {
         json!({ "integerValue": (value as i64).to_string() })

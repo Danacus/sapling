@@ -1,7 +1,6 @@
 //! Cards (`docs/cards.md`): one template on one subject, each with its own
-//! memory. The templates are a registry, one module each; this module is the
-//! generic half — the card id, the settings, the memory view a read attaches.
-//! How a card folds and which cards a deck serves is `sapling-db`'s `cards.rs`.
+//! memory. The card id, the settings and the memory view; each template is a
+//! module.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -49,10 +48,9 @@ pub enum Face {
     Meaning,
     Notes,
     Audio,
-    /// A subtitle cue from an imported video holding the word, with its recording.
-    /// On a front it is the cue's line alone, the word marked; the back adds the
-    /// recording and the line's reading. Only `read` has it on the front: on
-    /// `recall` or `listen` the line would hold the answer.
+    /// A subtitle cue holding the word, with its recording. On a front it is
+    /// the line alone, the word marked. Only `read` has it there: elsewhere the
+    /// line would hold the answer.
     Context,
 }
 
@@ -90,14 +88,9 @@ pub struct TemplateSpec {
     pub back: &'static [Face],
 }
 
-impl Template {
-    pub const ALL: [Template; 4] = [
-        Template::Read,
-        Template::Recall,
-        Template::Listen,
-        Template::Write,
-    ];
+names!(Template { Read => "read", Recall => "recall", Listen => "listen", Write => "write" });
 
+impl Template {
     /// The word templates, in the order a word's cards are shown.
     pub const WORD: [Template; 3] = [Template::Read, Template::Recall, Template::Listen];
 
@@ -110,32 +103,14 @@ impl Template {
         }
     }
 
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Template::Read => "read",
-            Template::Recall => "recall",
-            Template::Listen => "listen",
-            Template::Write => "write",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<Template> {
-        Template::ALL.into_iter().find(|t| t.as_str() == name)
-    }
-
     pub fn deck(self) -> Deck {
         self.spec().deck
     }
 }
 
-impl Deck {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Deck::Words => "words",
-            Deck::Writing => "writing",
-        }
-    }
+names!(Deck { Words => "words", Writing => "writing" });
 
+impl Deck {
     pub fn templates(self) -> Vec<Template> {
         Template::ALL
             .into_iter()
@@ -189,21 +164,7 @@ pub enum CardStatus {
     Suspended,
 }
 
-impl CardStatus {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            CardStatus::Auto => "auto",
-            CardStatus::Active => "active",
-            CardStatus::Suspended => "suspended",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<CardStatus> {
-        [CardStatus::Auto, CardStatus::Active, CardStatus::Suspended]
-            .into_iter()
-            .find(|s| s.as_str() == name)
-    }
-}
+names!(CardStatus { Auto => "auto", Active => "active", Suspended => "suspended" });
 
 /// `sapling-srs`' card states, by name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -235,11 +196,7 @@ pub const LEECH_LAPSES: f64 = 8.0;
 pub struct CardMemory {
     pub state: CardState,
     /// When the card is next owed; absent before its first review.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub due: Option<f64>,
     pub retrievability: f64,
@@ -253,11 +210,7 @@ pub struct CardMemory {
     /// May be shown: reviewed, set active, or its rule holds — and not suspended.
     pub entered: bool,
     pub leech: bool,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub last_review: Option<f64>,
 }
@@ -272,34 +225,18 @@ impl CardMemory {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct WordCards {
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub read: Option<CardMemory>,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub recall: Option<CardMemory>,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub listen: Option<CardMemory>,
     /// The newest review of any of the word's cards today, absent if none:
     /// what practice orders by.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub reviewed_today: Option<f64>,
 }
@@ -364,26 +301,16 @@ pub enum ReviewOrder {
     Due,
 }
 
-/// A deck's limits and order. `newPerDay` is required, as it always was, so
-/// every stored payload parses; the rest are optional and absent is the
-/// default — no review cap, weakest first.
+/// A deck's limits and order. Absent is no review cap, weakest first.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DeckSettings {
     pub new_per_day: f64,
     /// Review-state cards served a day; absent is no cap.
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub reviews_per_day: Option<f64>,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub review_order: Option<ReviewOrder>,
 }
@@ -392,32 +319,16 @@ pub struct DeckSettings {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct TemplateSettingsMap {
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub read: Option<TemplateSettings>,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub recall: Option<TemplateSettings>,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub listen: Option<TemplateSettings>,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub write: Option<TemplateSettings>,
 }
@@ -426,18 +337,10 @@ pub struct TemplateSettingsMap {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DeckSettingsMap {
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub words: Option<DeckSettings>,
-    #[serde(
-        default,
-        deserialize_with = "absent_or",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub writing: Option<DeckSettings>,
 }
@@ -454,67 +357,70 @@ pub struct ReviewSettings {
     pub decks: DeckSettingsMap,
 }
 
+impl TemplateSettings {
+    fn default_of(template: Template) -> TemplateSettings {
+        let spec = template.spec();
+        let days = match spec.entry {
+            Entry::Added => 0.0,
+            Entry::ReadStability(days) | Entry::AnyWordReadStability(days) => days,
+        };
+        TemplateSettings {
+            entry: EntrySetting::Days(days),
+            retention: spec.retention,
+        }
+    }
+}
+
+impl DeckSettings {
+    fn default_of(deck: Deck) -> DeckSettings {
+        let new_per_day = deck.templates().first().map_or(0, |t| t.spec().new_per_day);
+        DeckSettings {
+            new_per_day: f64::from(new_per_day),
+            reviews_per_day: None,
+            review_order: None,
+        }
+    }
+}
+
 impl ReviewSettings {
-    /// Every template and deck present, at its default where unset. The
-    /// Words deck's order is filled in too, so the settings page sees it; its
-    /// review cap stays absent, since no cap is the default. Writing has
-    /// neither: its queue keeps weakest first and no cap.
+    /// Every template and deck present, at its default where unset. An absent
+    /// review cap stays absent, since that is the default.
     pub fn filled(&self) -> ReviewSettings {
-        let mut out = self.clone();
-        for template in Template::ALL {
-            let at = out.template_slot(template);
-            if at.is_none() {
-                let spec = template.spec();
-                *at = Some(TemplateSettings {
-                    entry: match spec.entry {
-                        Entry::Added => EntrySetting::Days(0.0),
-                        Entry::ReadStability(days) | Entry::AnyWordReadStability(days) => {
-                            EntrySetting::Days(days)
-                        }
-                    },
-                    retention: spec.retention,
-                });
-            }
+        let template = |template| Some(self.template(template));
+        let words = self.deck(Deck::Words);
+        ReviewSettings {
+            templates: TemplateSettingsMap {
+                read: template(Template::Read),
+                recall: template(Template::Recall),
+                listen: template(Template::Listen),
+                write: template(Template::Write),
+            },
+            decks: DeckSettingsMap {
+                words: Some(DeckSettings {
+                    review_order: Some(words.review_order.unwrap_or_default()),
+                    ..words
+                }),
+                writing: Some(self.deck(Deck::Writing)),
+            },
         }
-        for deck in [Deck::Words, Deck::Writing] {
-            let at = match deck {
-                Deck::Words => &mut out.decks.words,
-                Deck::Writing => &mut out.decks.writing,
-            };
-            if at.is_none() {
-                let new_per_day = deck.templates().first().map_or(0, |t| t.spec().new_per_day);
-                *at = Some(DeckSettings {
-                    new_per_day: f64::from(new_per_day),
-                    reviews_per_day: None,
-                    review_order: None,
-                });
-            }
-            if let (Deck::Words, Some(d)) = (deck, at) {
-                d.review_order.get_or_insert_default();
-            }
-        }
-        out
     }
 
-    fn deck(&self, deck: Deck) -> Option<DeckSettings> {
-        match deck {
+    fn deck(&self, deck: Deck) -> DeckSettings {
+        let held = match deck {
             Deck::Words => self.decks.words,
             Deck::Writing => self.decks.writing,
-        }
-    }
-
-    fn template_slot(&mut self, template: Template) -> &mut Option<TemplateSettings> {
-        match template {
-            Template::Read => &mut self.templates.read,
-            Template::Recall => &mut self.templates.recall,
-            Template::Listen => &mut self.templates.listen,
-            Template::Write => &mut self.templates.write,
-        }
+        };
+        held.unwrap_or_else(|| DeckSettings::default_of(deck))
     }
 
     pub fn template(&self, template: Template) -> TemplateSettings {
-        let mut filled = self.filled();
-        filled.template_slot(template).expect("filled")
+        let held = match template {
+            Template::Read => self.templates.read,
+            Template::Recall => self.templates.recall,
+            Template::Listen => self.templates.listen,
+            Template::Write => self.templates.write,
+        };
+        held.unwrap_or_else(|| TemplateSettings::default_of(template))
     }
 
     /// The template's entry rule under these settings, or `None` when off.
@@ -535,22 +441,16 @@ impl ReviewSettings {
     }
 
     pub fn new_per_day(&self, deck: Deck) -> u32 {
-        self.filled()
-            .deck(deck)
-            .map_or(0, |d| d.new_per_day.max(0.0) as u32)
+        self.deck(deck).new_per_day.max(0.0) as u32
     }
 
     /// Review-state cards the deck serves a day, or `None` for no cap.
     pub fn reviews_per_day(&self, deck: Deck) -> Option<u32> {
-        self.deck(deck)
-            .and_then(|d| d.reviews_per_day)
-            .map(|n| n.max(0.0) as u32)
+        self.deck(deck).reviews_per_day.map(|n| n.max(0.0) as u32)
     }
 
     pub fn review_order(&self, deck: Deck) -> ReviewOrder {
-        self.deck(deck)
-            .and_then(|d| d.review_order)
-            .unwrap_or_default()
+        self.deck(deck).review_order.unwrap_or_default()
     }
 
     /// Numbers a payload may carry: finite, entry days not negative,

@@ -14,14 +14,13 @@ const S = 1_000;
 const MIN = 60 * S;
 
 /** A tracker on a clock the test moves, and every span it wrote. */
-function rig(visible = true, playing = false) {
+function rig() {
 	let now = T0;
 	const spans: StudySpan[] = [];
 	const tracker = studyTracker({
 		now: () => now,
 		write: (span) => spans.push(span),
-		visible,
-		playing
+		visible: true
 	});
 	return {
 		spans,
@@ -57,12 +56,6 @@ describe('studyTracker', () => {
 		// Nothing was touched, so a pause leaves the learner idle.
 		r.at(20 * MIN, { kind: 'tick' });
 		expect(r.spans).toHaveLength(1);
-	});
-
-	it('starts a span at once for a recording already playing when it is built', () => {
-		const r = rig(true, true);
-		r.at(MIN, { kind: 'leave' });
-		expect(r.spans).toEqual([{ at: T0, ms: MIN }]);
 	});
 
 	it('opens the next span at once when a pause leaves recent input', () => {

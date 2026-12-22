@@ -6,11 +6,8 @@ description = "Sapling's reading import: subtitle detection and parsing into tim
 publish = false
 
 [dependencies]
-# The output is the stored `Segment` itself, so the import hands the store its own shape.
 sapling-domain = { path = "../sapling-domain" }
 serde = { version = "1", features = ["derive"] }
-# Only to read a json3 document; nothing here writes JSON.
 serde_json = "1"
-# The TypeScript side of the wire is generated from these types (`pnpm core:types`,
-# see `sapling-protocol`'s `typescript` tests). The derive is inert outside that.
+# Inert outside `pnpm core:types`.
 ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }

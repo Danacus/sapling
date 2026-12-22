@@ -1,22 +1,10 @@
-//! The difficulty model's ratings as derived data
-//! (`docs/challenge-difficulty.md`), one row each in `difficultyParts`: the
-//! challenge ratings, the stability scale and base every word shares, and
-//! each kind's length slope, with their margins. A rating not stored is still
-//! at its start.
+//! The difficulty model's ratings (`docs/challenge-difficulty.md`), derived: a
+//! function of the answers replayed in `(at, id)` order, whatever order they
+//! arrived in.
 //!
-//! They are a function of the answers replayed in `(at, id)` order
-//! (`sapling-challenges`' `replay.rs`), whatever order the events arrived in.
-//! The common case — this device's newest answer — is learned on the spot.
-//! Anything that could change an answer already folded marks the fold
-//! **dirty** instead: an answer older than the newest one folded, a word-card
-//! review (or its undo) older than it (it changes a memory), a challenge or word arriving after
-//! answers that name it, a word deleted from under them, an overturn of an
-//! answer already in (`overturns`: the answer replays at the verdict it was
-//! overturned to, wherever it sits in the log). A dirty fold is
-//! replayed whole from the read tables once, when the transaction settles
-//! ([`settle`]). Both paths run the same arithmetic in the same order, so they
-//! land on the same numbers — which the golden fixtures' reverse-arrival and
-//! export/import checks hold them to.
+//! The newest answer is learned on the spot; anything that could change one
+//! already folded marks the fold dirty, and [`settle`] replays it whole before
+//! the commit. Both paths must do the same arithmetic in the same order.
 
 use sapling_challenges::ratings::{Ratings, StoredRating};
 use sapling_challenges::replay::{
@@ -26,45 +14,38 @@ use sapling_challenges::Challenge;
 use sapling_domain::types::{ChallengeResult, Verdict};
 
 use crate::cards::WORD_TEMPLATES;
-use crate::sql::{Param, Result, Row, Sql};
+use crate::sql::{placeholders, Param, Result, Row, Sql};
 use sapling_domain::cards::Template;
 
-fn placeholders(count: usize) -> String {
-    vec!["?"; count].join(", ")
-}
-
-/// The newest answer folded so far, by `(at, id)`, and whether a replay is owed.
+#[derive(Default)]
 struct State {
+    /// The newest answer folded, by `(at, id)`.
     watermark: Option<(f64, String)>,
+    /// A replay is owed.
     dirty: bool,
 }
 
 fn state(sql: &dyn Sql) -> Result<State> {
-    let rows = sql.query(
+    let Some(row) = sql.row(
         "SELECT at, resultId, dirty FROM difficultyFold WHERE id = 1",
         &[],
-    )?;
-    let Some(row) = rows.first() else {
-        return Ok(State {
-            watermark: None,
-            dirty: false,
-        });
+    )?
+    else {
+        return Ok(State::default());
     };
-    let watermark = match (row.opt_f64("at")?, row.opt_text("resultId")?) {
-        (Some(at), Some(id)) => Some((at, id.to_owned())),
-        _ => None,
-    };
+    let id = row.opt_text("resultId")?.map(str::to_owned);
     Ok(State {
-        watermark,
+        watermark: row.opt_f64("at")?.zip(id),
         dirty: row.f64("dirty")? != 0.0,
     })
 }
 
 fn write_state(sql: &dyn Sql, state: &State) -> Result<()> {
-    let (at, id) = match &state.watermark {
-        Some((at, id)) => (Some(*at), Some(id.as_str())),
-        None => (None, None),
-    };
+    let (at, id) = state
+        .watermark
+        .as_ref()
+        .map(|(at, id)| (*at, id.as_str()))
+        .unzip();
     sql.exec(
         "INSERT OR REPLACE INTO difficultyFold (id, at, resultId, dirty) VALUES (1, ?, ?, ?)",
         &[
@@ -85,19 +66,6 @@ pub fn mark_dirty(sql: &dyn Sql) -> Result<()> {
     write_state(sql, &current)
 }
 
-/// Whether an answer already folded names this word.
-fn answered(sql: &dyn Sql, item_id: &str) -> Result<bool> {
-    // Ids are quoted in the stored JSON, so a quoted match cannot hit a prefix.
-    let quoted = format!("%\"{}\"%", item_id.replace('%', "\\%").replace('_', "\\_"));
-    Ok(!sql
-        .query(
-            "SELECT 1 FROM results r JOIN challenges c ON c.id = r.challengeId
-             WHERE c.content LIKE ? ESCAPE '\\' LIMIT 1",
-            &[Param::text(quoted)],
-        )?
-        .is_empty())
-}
-
 /// A review at `at` changes the memory of every answer after it.
 pub fn on_review(sql: &dyn Sql, at: f64) -> Result<()> {
     match state(sql)?.watermark {
@@ -106,54 +74,51 @@ pub fn on_review(sql: &dyn Sql, at: f64) -> Result<()> {
     }
 }
 
+fn mark_dirty_if(sql: &dyn Sql, answered: &str, params: &[Param]) -> Result<()> {
+    if sql.exists(answered, params)? {
+        mark_dirty(sql)?;
+    }
+    Ok(())
+}
+
 /// A challenge that lands after its answers makes them count.
 pub fn on_challenge_added(sql: &dyn Sql, challenge_id: &str) -> Result<()> {
-    let answered = !sql
-        .query(
-            "SELECT 1 FROM results WHERE challengeId = ? LIMIT 1",
-            &[Param::text(challenge_id)],
-        )?
-        .is_empty();
-    if answered {
-        mark_dirty(sql)
-    } else {
-        Ok(())
-    }
+    mark_dirty_if(
+        sql,
+        "SELECT 1 FROM results WHERE challengeId = ? LIMIT 1",
+        &[Param::text(challenge_id)],
+    )
 }
 
 /// A word that lands after its answers, or leaves from under them.
 pub fn on_item_changed(sql: &dyn Sql, item_id: &str) -> Result<()> {
-    if answered(sql, item_id)? {
-        mark_dirty(sql)
-    } else {
-        Ok(())
-    }
+    // Ids are quoted in the stored JSON, so a quoted match cannot hit a prefix.
+    let quoted = format!("%\"{}\"%", item_id.replace('%', "\\%").replace('_', "\\_"));
+    mark_dirty_if(
+        sql,
+        "SELECT 1 FROM results r JOIN challenges c ON c.id = r.challengeId
+         WHERE c.content LIKE ? ESCAPE '\\' LIMIT 1",
+        &[Param::text(quoted)],
+    )
 }
 
-/// An overturn changes the verdict of an answer that may be folded already;
-/// one that lands before its answer is read by [`on_result`] instead.
+/// One that lands before its answer is read by [`on_result`] instead.
 pub fn on_overturn(sql: &dyn Sql, challenge_id: &str, answered_at: f64) -> Result<()> {
-    let there = !sql
-        .query(
-            "SELECT 1 FROM results WHERE challengeId = ? AND at = ? LIMIT 1",
-            &[Param::text(challenge_id), Param::number(answered_at)],
-        )?
-        .is_empty();
-    if there {
-        mark_dirty(sql)
-    } else {
-        Ok(())
-    }
+    mark_dirty_if(
+        sql,
+        "SELECT 1 FROM results WHERE challengeId = ? AND at = ? LIMIT 1",
+        &[Param::text(challenge_id), Param::number(answered_at)],
+    )
 }
 
-/// The verdict an answer replays at: what an overturn made it, else its own.
+/// What an overturn made this answer, if one did.
 fn overturned(sql: &dyn Sql, result: &ChallengeResult) -> Result<Option<Verdict>> {
-    let rows = sql.query(
+    let row = sql.row(
         "SELECT verdict FROM overturns WHERE challengeId = ? AND answeredAt = ?",
         &[Param::text(&result.challenge_id), Param::number(result.at)],
     )?;
-    Ok(match rows.first() {
-        Some(row) => verdict_of(row.text("verdict")?),
+    Ok(match row {
+        Some(row) => Verdict::from_name(row.text("verdict")?),
         None => None,
     })
 }
@@ -169,31 +134,41 @@ fn rating_of(row: &Row) -> Result<StoredRating> {
     })
 }
 
-/// The stored ratings under these keys.
-fn ratings_of(sql: &dyn Sql, keys: &[String]) -> Result<Vec<StoredRating>> {
-    let params: Vec<Param> = keys.iter().map(Param::text).collect();
-    sql.query(
-        &format!(
-            "SELECT key, value, margin, startMargin, at, answers FROM difficultyParts
-             WHERE key IN ({})",
-            placeholders(keys.len())
-        ),
-        &params,
-    )?
-    .iter()
-    .map(rating_of)
-    .collect()
-}
+const RATINGS: &str = "SELECT key, value, margin, startMargin, at, answers FROM difficultyParts";
 
-/// Word-card reviews, as replay reads them; a template this build does not
-/// know is passed over.
-fn reviews_of(rows: &[Row]) -> Result<Vec<ReplayReview>> {
-    let mut out = Vec::with_capacity(rows.len());
-    for row in rows {
+/// The words `filter` keeps, given its id column, and its word-card reviews, as replay reads them.
+fn memories(
+    sql: &dyn Sql,
+    filter: impl Fn(&str) -> String,
+    params: &[Param],
+) -> Result<(Vec<ReplayItem>, Vec<ReplayReview>)> {
+    let items = sql
+        .query(
+            &format!("SELECT id, introducedAt FROM items WHERE {}", filter("id")),
+            params,
+        )?
+        .iter()
+        .map(|row| {
+            Ok(ReplayItem {
+                id: row.text("id")?.to_owned(),
+                introduced_at: row.f64("introducedAt")?,
+            })
+        })
+        .collect::<Result<_>>()?;
+    let rows = sql.query(
+        &format!(
+            "SELECT id, template, subject, at, grade FROM cardReviews
+             WHERE template IN {WORD_TEMPLATES} AND {}",
+            filter("subject")
+        ),
+        params,
+    )?;
+    let mut reviews = Vec::with_capacity(rows.len());
+    for row in &rows {
         let Some(template) = Template::from_name(row.text("template")?) else {
             continue;
         };
-        out.push(ReplayReview {
+        reviews.push(ReplayReview {
             item_id: row.text("subject")?.to_owned(),
             template,
             at: row.f64("at")?,
@@ -201,13 +176,7 @@ fn reviews_of(rows: &[Row]) -> Result<Vec<ReplayReview>> {
             id: row.text("id")?.to_owned(),
         });
     }
-    Ok(out)
-}
-
-const REVIEW_COLUMNS: &str = "id, template, subject, at, grade";
-
-fn verdict_of(text: &str) -> Option<Verdict> {
-    serde_json::from_value(serde_json::Value::String(text.to_owned())).ok()
+    Ok((items, reviews))
 }
 
 /// A newly materialized answer: learned now when it is the newest, otherwise
@@ -230,50 +199,25 @@ pub fn on_result(sql: &dyn Sql, id: &str, result: &ChallengeResult) -> Result<()
         return Ok(());
     }
 
-    let Some(row) = sql
-        .query(
-            "SELECT content FROM challenges WHERE id = ?",
-            &[Param::text(&result.challenge_id)],
-        )?
-        .into_iter()
-        .next()
+    let Some(row) = sql.row(
+        "SELECT content FROM challenges WHERE id = ?",
+        &[Param::text(&result.challenge_id)],
+    )?
     else {
         return Ok(());
     };
-    let Ok(challenge) = Challenge::from_value(serde_json::from_str(row.text("content")?)?) else {
+    let Ok(challenge) = Challenge::from_value(row.json("content")?) else {
         return Ok(());
     };
-    let ids: Vec<String> = challenge.item_ids().to_vec();
+    let ids: Vec<Param> = challenge.item_ids().iter().map(Param::text).collect();
     if ids.is_empty() {
         return Ok(());
     }
-    let params: Vec<Param> = ids.iter().map(Param::text).collect();
-    let items = sql.query(
-        &format!(
-            "SELECT id, introducedAt FROM items WHERE id IN ({})",
-            placeholders(ids.len())
-        ),
-        &params,
-    )?;
-    let reviews = sql.query(
-        &format!(
-            "SELECT {REVIEW_COLUMNS} FROM cardReviews
-             WHERE template IN {WORD_TEMPLATES} AND subject IN ({})",
-            placeholders(ids.len())
-        ),
-        &params,
-    )?;
+    let among = |column: &str| format!("{column} IN ({})", placeholders(ids.len()));
+    let (items, reviews) = memories(sql, among, &ids)?;
     let input = ReplayInput {
-        items: items
-            .iter()
-            .map(|row| {
-                Ok(ReplayItem {
-                    id: row.text("id")?.to_owned(),
-                    introduced_at: row.f64("introducedAt")?,
-                })
-            })
-            .collect::<Result<_>>()?,
-        reviews: reviews_of(&reviews)?,
+        items,
+        reviews,
         challenges: [(result.challenge_id.clone(), challenge)].into(),
         results: vec![ReplayResult {
             id: id.to_owned(),
@@ -288,13 +232,18 @@ pub fn on_result(sql: &dyn Sql, id: &str, result: &ChallengeResult) -> Result<()
     };
 
     // Only the ratings this answer is made of move.
-    let empty = Ratings::default();
-    let keys: Vec<String> = empty
+    let keys: Vec<Param> = Ratings::default()
         .terms(&observation)
         .iter()
-        .map(|t| t.key.stored())
+        .map(|term| Param::text(term.key.stored()))
         .collect();
-    let mut ratings = Ratings::from_stored(&ratings_of(sql, &keys)?);
+    let held = format!("{RATINGS} WHERE key IN ({})", placeholders(keys.len()));
+    let held: Vec<StoredRating> = sql
+        .query(&held, &keys)?
+        .iter()
+        .map(rating_of)
+        .collect::<Result<_>>()?;
+    let mut ratings = Ratings::from_stored(&held);
     ratings.learn(&observation);
     write_ratings(sql, &ratings)
 }
@@ -318,25 +267,11 @@ fn write_ratings(sql: &dyn Sql, ratings: &Ratings) -> Result<()> {
     Ok(())
 }
 
-/// Replays every answer from the read tables and writes the result over
-/// whatever was learned before.
-pub fn refold(sql: &dyn Sql) -> Result<()> {
+/// Replays every answer over whatever was learned before.
+fn refold(sql: &dyn Sql) -> Result<()> {
     sql.exec("DELETE FROM difficultyParts", &[])?;
 
-    let items = sql
-        .query("SELECT id, introducedAt FROM items", &[])?
-        .iter()
-        .map(|row| {
-            Ok(ReplayItem {
-                id: row.text("id")?.to_owned(),
-                introduced_at: row.f64("introducedAt")?,
-            })
-        })
-        .collect::<Result<_>>()?;
-    let reviews = reviews_of(&sql.query(
-        &format!("SELECT {REVIEW_COLUMNS} FROM cardReviews WHERE template IN {WORD_TEMPLATES}"),
-        &[],
-    )?)?;
+    let (items, reviews) = memories(sql, |_| "1".to_owned(), &[])?;
     let challenges = sql
         .query(
             "SELECT id, content FROM challenges
@@ -346,7 +281,7 @@ pub fn refold(sql: &dyn Sql) -> Result<()> {
         .iter()
         .filter_map(|row| {
             let id = row.text("id").ok()?.to_owned();
-            let value = serde_json::from_str(row.text("content").ok()?).ok()?;
+            let value = row.json("content").ok()?;
             Some((id, Challenge::from_value(value).ok()?))
         })
         .collect();
@@ -359,7 +294,7 @@ pub fn refold(sql: &dyn Sql) -> Result<()> {
     )?;
     let mut results = Vec::with_capacity(rows.len());
     for row in &rows {
-        let Some(verdict) = verdict_of(row.text("verdict")?) else {
+        let Some(verdict) = Verdict::from_name(row.text("verdict")?) else {
             continue;
         };
         results.push(ReplayResult {
@@ -405,11 +340,8 @@ pub fn settle(sql: &dyn Sql) -> Result<()> {
 
 /// Every rating as learned; a key not listed is at its start.
 pub fn read_ratings(sql: &dyn Sql) -> Result<Vec<StoredRating>> {
-    sql.query(
-        "SELECT key, value, margin, startMargin, at, answers FROM difficultyParts ORDER BY key",
-        &[],
-    )?
-    .iter()
-    .map(rating_of)
-    .collect()
+    sql.query(&format!("{RATINGS} ORDER BY key"), &[])?
+        .iter()
+        .map(rating_of)
+        .collect()
 }
