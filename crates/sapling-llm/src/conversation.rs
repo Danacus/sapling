@@ -678,6 +678,10 @@ mod tests {
         let (name, schema) = request.schema.unwrap();
         assert_eq!(name, "conversation_scenario");
         assert_eq!(schema["required"].as_array().unwrap().len(), 8);
+        assert_eq!(
+            schema["properties"]["firstSpeaker"],
+            json!({ "type": "string", "enum": ["teacher", "learner"] })
+        );
         match &request.messages[..] {
             [Message::System(system), Message::User(user)] => {
                 assert!(system.starts_with(
@@ -862,6 +866,15 @@ mod tests {
         assert_eq!(
             fake.body(0)["response_format"]["json_schema"]["name"],
             "teacher_turn"
+        );
+        assert_eq!(
+            fake.body(0)["response_format"]["json_schema"]["schema"]["properties"]["outcome"],
+            json!({
+                "anyOf": [
+                    { "type": "string", "enum": ["achieved", "failed"] },
+                    { "type": "null" }
+                ]
+            })
         );
         assert!(fake.body(1).get("tools").is_none());
         assert_eq!(

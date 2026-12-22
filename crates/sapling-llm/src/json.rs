@@ -1,6 +1,6 @@
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// The JSON object in a reply: fences dropped, else the outermost brace pair.
 pub fn strip_fences(text: &str) -> &str {
@@ -34,6 +34,8 @@ pub fn strict_schema<T: JsonSchema>() -> Value {
 }
 
 /// `T`'s schema with every subschema inlined: several cheap models choke on `$ref`.
+/// Nullable enums are rewritten into `anyOf` branches because strict validators
+/// (notably Anthropic's) reject `enum` paired with a `type` array like `["string", "null"]`.
 pub fn inline_schema<T: JsonSchema>() -> Value {
     let mut schema = schemars::generate::SchemaSettings::draft2020_12()
         .with(|s| s.inline_subschemas = true)
@@ -44,7 +46,54 @@ pub fn inline_schema<T: JsonSchema>() -> Value {
         root.remove("$schema");
         root.remove("title");
     }
+    split_nullable_enums(&mut schema);
     schema
+}
+
+/// Rewrites `{"type": [T, "null"], "enum": [..., null]}` into
+/// `{"anyOf": [{"type": T, "enum": [...]}, {"type": "null"}]}`, keeping any
+/// annotations (such as `description`) on the outer node.
+fn split_nullable_enums(node: &mut Value) {
+    match node {
+        Value::Array(items) => items.iter_mut().for_each(split_nullable_enums),
+        Value::Object(map) => {
+            let split = match (map.get("type"), map.get("enum")) {
+                (Some(Value::Array(types)), Some(Value::Array(values)))
+                    if !map.contains_key("anyOf") =>
+                {
+                    let has_null_type = types.iter().any(|t| t == "null");
+                    let has_null_value = values.iter().any(Value::is_null);
+                    let non_null_types: Vec<&Value> =
+                        types.iter().filter(|t| *t != "null").collect();
+                    let non_null_values: Vec<Value> =
+                        values.iter().filter(|v| !v.is_null()).cloned().collect();
+                    if has_null_type
+                        && has_null_value
+                        && non_null_types.len() == 1
+                        && !non_null_values.is_empty()
+                    {
+                        Some((non_null_types[0].clone(), non_null_values))
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            };
+            if let Some((ty, values)) = split {
+                map.remove("type");
+                map.remove("enum");
+                map.insert(
+                    "anyOf".into(),
+                    json!([
+                        { "type": ty, "enum": values },
+                        { "type": "null" },
+                    ]),
+                );
+            }
+            map.values_mut().for_each(split_nullable_enums);
+        }
+        _ => {}
+    }
 }
 
 /// Every key required and no others, all the way down; `format` dropped, since
@@ -88,7 +137,6 @@ pub fn fenced(value: &Value) -> String {
 mod tests {
     use super::*;
     use serde::Deserialize;
-    use serde_json::json;
 
     #[test]
     fn strips_fences_and_surrounding_prose() {
@@ -127,6 +175,41 @@ mod tests {
         assert_eq!(inner["required"], json!(["a", "b"]));
         assert_eq!(inner["additionalProperties"], false);
         assert_eq!(inner["properties"]["b"]["type"], json!(["string", "null"]));
+    }
+
+    #[derive(Deserialize, JsonSchema)]
+    #[serde(rename_all = "lowercase")]
+    #[allow(dead_code)]
+    enum Choice {
+        Yes,
+        No,
+    }
+
+    #[derive(Deserialize, JsonSchema)]
+    #[allow(dead_code)]
+    struct WithEnums {
+        required_choice: Choice,
+        /// Optional choice.
+        optional_choice: Option<Choice>,
+    }
+
+    #[test]
+    fn nullable_enums_split_into_any_of_without_type_array() {
+        let schema = strict_schema::<WithEnums>();
+        assert_eq!(
+            schema["properties"]["required_choice"],
+            json!({ "type": "string", "enum": ["yes", "no"] })
+        );
+        assert_eq!(
+            schema["properties"]["optional_choice"],
+            json!({
+                "description": "Optional choice.",
+                "anyOf": [
+                    { "type": "string", "enum": ["yes", "no"] },
+                    { "type": "null" }
+                ]
+            })
+        );
     }
 
     #[test]

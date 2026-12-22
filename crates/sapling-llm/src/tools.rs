@@ -910,6 +910,16 @@ pub(crate) mod tests {
             add["properties"]["words"]["items"]["required"],
             json!(["term", "meaning"])
         );
+        assert_eq!(
+            add["properties"]["words"]["items"]["properties"]["kind"],
+            json!({
+                "description": "Vocabulary unless said.",
+                "anyOf": [
+                    { "type": "string", "enum": ["vocab", "grammar"] },
+                    { "type": "null" }
+                ]
+            })
+        );
         assert!(!add.to_string().contains("$ref"));
     }
 
