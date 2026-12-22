@@ -7,6 +7,9 @@
 		getTtsVoice,
 		isMandarin,
 		MANDARIN_SPEAKERS,
+		ONLINE_MODEL,
+		onlineSpeechReady,
+		onlineVoiceFor,
 		preloadVoice,
 		setTtsVoice,
 		sherpaSupports,
@@ -46,7 +49,9 @@
 			? 'Off'
 			: engine === 'kokoro' && sherpaSupports(language)
 				? 'Sherpa neural voice'
-				: 'Browser built-in'
+				: engine === 'online' && onlineSpeechReady() && onlineVoiceFor(language)
+					? `${ONLINE_MODEL.label}, ${onlineVoiceFor(language)?.label}`
+					: 'Browser built-in'
 	);
 
 	let speaking = $state(false);

@@ -1,6 +1,7 @@
 /**
  * Which engine and speaker can honestly pronounce a language. Kokoro v1.1-zh covers Mandarin
  * and English and Cantonese has its own model; the rest use Web Speech.
+ * The hosted model's voices are in `online.ts`.
  */
 
 import { primarySubtag } from '$lib/text';
@@ -60,7 +61,7 @@ function localeOf(tag: string | undefined): Intl.Locale | undefined {
 	}
 }
 
-function regionOf(tag: string | undefined): string | undefined {
+export function regionOf(tag: string | undefined): string | undefined {
 	return localeOf(tag)?.region;
 }
 

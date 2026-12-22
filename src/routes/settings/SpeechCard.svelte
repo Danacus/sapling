@@ -12,6 +12,11 @@
 		getTtsVoice,
 		isMandarin,
 		MANDARIN_SPEAKERS,
+		ONLINE_MODEL,
+		onlineSpeechReady,
+		onlineVoiceFor,
+		onlineVoicesFor,
+		setOnlineVoice,
 		setTtsEngine,
 		setTtsVoice,
 		sherpaSupports,
@@ -30,6 +35,8 @@
 
 	let engine = $state(getTtsEngine());
 	let voice = $state(getTtsVoice());
+	const onlineVoices = $derived(onlineVoicesFor(tag));
+	let onlineVoice = $derived(onlineVoiceFor(tag)?.id);
 </script>
 
 <SectionCard title="Speech" icon="speaker" delay={160}>
@@ -42,6 +49,7 @@
 			onchange={() => setTtsEngine(engine)}
 		>
 			<option value="kokoro">Sherpa neural voices</option>
+			<option value="online">{ONLINE_MODEL.label} (online)</option>
 			<option value="webspeech">Browser built-in</option>
 			<option value="off">Off</option>
 		</select>
@@ -53,8 +61,35 @@
 					Sherpa has no {profile.targetLanguage} voice; your browser speaks it instead.
 				{/if}
 			</p>
+		{:else if engine === 'online'}
+			<p class="hint">
+				{#if onlineVoices.length === 0}
+					{ONLINE_MODEL.label} has no {profile.targetLanguage} voice; your browser speaks it instead.
+				{:else if onlineSpeechReady()}
+					Sends the text to OpenRouter, billed to your key per character. Clips are kept on this
+					device and reused.
+				{:else}
+					Needs an OpenRouter key; until then your browser speaks.
+				{/if}
+			</p>
 		{/if}
 	</div>
+
+	{#if engine === 'online' && onlineVoices.length > 1}
+		<div class="field">
+			<label class="label" for="settings-tts-online-voice">{profile.targetLanguage} voice</label>
+			<select
+				id="settings-tts-online-voice"
+				class="input"
+				bind:value={onlineVoice}
+				onchange={() => onlineVoice && setOnlineVoice(tag, onlineVoice)}
+			>
+				{#each onlineVoices as choice (choice.id)}
+					<option value={choice.id}>{choice.label}</option>
+				{/each}
+			</select>
+		</div>
+	{/if}
 
 	{#if engine === 'kokoro'}
 		{#if isMandarin(tag)}

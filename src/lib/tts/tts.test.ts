@@ -2,6 +2,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fakeStorage } from '$lib/storage.testing';
+
 const sherpa = {
 	initSherpa: vi.fn(async () => {}),
 	synthesize: vi.fn(async () => new Blob(['browser']))
@@ -31,9 +33,9 @@ const native = {
 };
 
 const store = {
-	readClip: vi.fn(async () => undefined),
+	readClip: vi.fn(async (): Promise<Blob | undefined> => undefined),
 	writeClip: vi.fn(async () => {}),
-	audioCacheBytes: vi.fn(async () => 0),
+	audioCaches: vi.fn(async () => []),
 	clearAudioCache: vi.fn(async () => {})
 };
 
@@ -430,5 +432,81 @@ describe('cutting off what is playing', () => {
 
 		expect(native.stopOnHost).not.toHaveBeenCalled();
 		expect(FakeAudio.built[0].paused).toBe(false);
+	});
+});
+
+describe('the hosted voice', () => {
+	const VOXTRAL_CACHE = 'll-tts-audio:mistralai/voxtral-mini-tts-3-1';
+	const fetchMock = vi.fn(
+		async () => new Response('mp3', { headers: { 'Content-Type': 'audio/mpeg' } })
+	);
+
+	beforeEach(() => {
+		vi.stubGlobal('localStorage', fakeStorage());
+		vi.stubGlobal('fetch', fetchMock);
+		localStorage.setItem('ll.ttsEngine', 'online');
+		localStorage.setItem('ll.openrouter.apiKey', 'sk-test');
+	});
+
+	afterEach(() => vi.unstubAllGlobals());
+
+	it('keeps its clips in the cache of its model, on a native host too', async () => {
+		pretendTauri();
+		const { warmSpeech } = await loadTts();
+
+		await warmSpeech('你好', MANDARIN);
+
+		expect(native.synthesizeNatively).not.toHaveBeenCalled();
+		expect(store.writeClip).toHaveBeenCalledWith(
+			VOXTRAL_CACHE,
+			expect.stringContaining('voice_3142'),
+			expect.any(Blob)
+		);
+	});
+
+	it('pays for nothing it has stored', async () => {
+		store.readClip.mockResolvedValueOnce(new Blob(['stored']));
+		const { speak } = await loadTts();
+
+		await speak('你好', MANDARIN);
+
+		expect(fetchMock).not.toHaveBeenCalled();
+		expect(FakeAudio.built).toHaveLength(1);
+	});
+
+	it('leaves a language without a voice to the browser', async () => {
+		const { speak } = await loadTts();
+
+		await speak('今日', 'yue');
+
+		expect(fetchMock).not.toHaveBeenCalled();
+		expect(FakeAudio.built).toHaveLength(0);
+	});
+
+	it('resolves when the request fails, and stores nothing', async () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		fetchMock.mockRejectedValueOnce(new TypeError('offline'));
+		const { speak } = await loadTts();
+
+		await speak('你好', MANDARIN);
+
+		expect(store.writeClip).not.toHaveBeenCalled();
+		expect(FakeAudio.built).toHaveLength(0);
+	});
+
+	it('does not play a clip that arrives after the learner moved on', async () => {
+		let arrive = (_: Response): void => {};
+		fetchMock.mockImplementationOnce(() => new Promise((resolve) => (arrive = resolve)));
+		const { speak, stopSpeaking } = await loadTts();
+
+		const speaking = speak('你好', MANDARIN);
+		await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+		stopSpeaking();
+		arrive(new Response('mp3', { headers: { 'Content-Type': 'audio/mpeg' } }));
+		await speaking;
+
+		expect(FakeAudio.built).toHaveLength(0);
+		// Paid for, so kept.
+		expect(store.writeClip).toHaveBeenCalledTimes(1);
 	});
 });

@@ -22,9 +22,10 @@ serde = { version = "1", features = ["derive"] }
 # mismatch. Static on a desktop, shared on Android (`sapling-desktop/build.rs`).
 sherpa-onnx = { version = "=1.13.8", optional = true }
 hound = { version = "3.5", optional = true }
-# The device only: the clip is decoded by `hound`.
+# The device, and MP3 for the clips of a hosted voice. `hound` reads our own WAV.
 rodio = { version = "0.22", optional = true, default-features = false, features = [
 	"playback",
+	"symphonia-mp3",
 ] }
 
 [[test]]

@@ -3,9 +3,15 @@ import { inTauri } from '$lib/platform';
 
 import { readClip, writeClip } from './audio-store';
 import { audioCacheKey, audioCacheUrl, LruCache } from './cache';
-import { sherpaSupports, sherpaVoiceFor, type SherpaVoice } from './languages';
-import { browserModelDownloadBytes, type TtsModelId } from './models';
+import { sherpaSupports, sherpaVoiceFor } from './languages';
+import {
+	AUDIO_CACHE_NAME,
+	browserModelDownloadBytes,
+	onlineCacheName,
+	type TtsModelId
+} from './models';
 import type { NativeVoiceStatus } from './native';
+import { ONLINE_MODEL, onlineSpeechReady, onlineVoiceFor, synthesizeOnline } from './online';
 import {
 	getTtsEngine,
 	getTtsVoice,
@@ -22,6 +28,9 @@ const audioCache = new LruCache<Blob>(50);
 const NEURAL_SPEED = 1;
 
 let playing: { stop: () => void } | null = null;
+
+/** Counts what was asked for, so a clip that arrives after a later request is not played. */
+let turn = 0;
 
 /** Cleared for good when the host turns out to have no audio output. */
 let hostOutputWorks = true;
@@ -102,6 +111,7 @@ function forgetClips(): void {
 }
 
 export function stopSpeaking(): void {
+	turn++;
 	const current = playing;
 	playing = null;
 	current?.stop();
@@ -111,27 +121,62 @@ export function stopSpeaking(): void {
 export function ttsAvailable(tag: string | undefined): boolean {
 	const engine = getTtsEngine();
 	if (engine === 'off') return false;
-	return (engine === 'kokoro' && sherpaSupports(tag)) || webSpeechAvailable();
+	if (engine === 'kokoro' && sherpaSupports(tag)) return true;
+	if (engine === 'online' && onlineSpeechReady() && onlineVoiceFor(tag)) return true;
+	return webSpeechAvailable();
+}
+
+/** What the chosen engine would speak a language with. */
+interface ClipSource {
+	/** Names the model and the speaker. */
+	readonly voiceKey: string;
+	/** The Cache Storage bucket; absent where clips are not kept. */
+	readonly bucket?: string;
+	synthesize(phrase: string): Promise<Blob>;
+}
+
+/** `undefined` when the browser voice has to speak. */
+function clipSourceFor(tag: string | undefined): ClipSource | undefined {
+	const engine = getTtsEngine();
+	if (engine === 'kokoro') {
+		const speaker = sherpaVoiceFor(tag);
+		if (!speaker) return undefined;
+		return {
+			voiceKey: `${speaker.model}:${speaker.name}`,
+			// The host synthesizes faster than Cache Storage pays for itself.
+			bucket: inTauri() ? undefined : AUDIO_CACHE_NAME,
+			synthesize: async (phrase) =>
+				(await neuralEngine()).synthesize(speaker.model, phrase, speaker.id, NEURAL_SPEED)
+		};
+	}
+	if (engine === 'online') {
+		const voice = onlineVoiceFor(tag);
+		if (!voice) return undefined;
+		return {
+			voiceKey: `${ONLINE_MODEL.id}:${voice.id}`,
+			// On every host: a clip made twice is paid for twice.
+			bucket: onlineCacheName(ONLINE_MODEL.id),
+			synthesize: (phrase) => synthesizeOnline(voice, phrase)
+		};
+	}
+	return undefined;
 }
 
 const inflight = new Map<string, Promise<Blob>>();
 
 /** The clip from memory, else from disk, else synthesized. */
-async function obtainClip(phrase: string, speaker: SherpaVoice): Promise<Blob> {
-	const voiceKey = `${speaker.model}:${speaker.name}`;
+async function obtainClip(phrase: string, source: ClipSource): Promise<Blob> {
+	const { bucket, voiceKey } = source;
 	const key = audioCacheKey(phrase, voiceKey);
 	const cached = audioCache.get(key) ?? inflight.get(key);
 	if (cached) return cached;
 
 	const work = (async () => {
 		const url = audioCacheUrl(phrase, voiceKey, NEURAL_SPEED);
-		// The host synthesizes faster than Cache Storage pays for itself.
-		const stored = !inTauri();
-		let blob = stored ? await readClip(url) : undefined;
+		let blob = bucket ? await readClip(bucket, url) : undefined;
 		if (!blob) {
-			const engine = await neuralEngine();
-			blob = await engine.synthesize(speaker.model, phrase, speaker.id, NEURAL_SPEED);
-			if (stored) void writeClip(url, blob);
+			blob = await source.synthesize(phrase);
+			if (bucket) void writeClip(bucket, url, blob);
 		}
 		audioCache.set(key, blob);
 		return blob;
@@ -147,10 +192,10 @@ async function obtainClip(phrase: string, speaker: SherpaVoice): Promise<Blob> {
 /** Makes a phrase's clip ahead of the tap that will want it. */
 export async function warmSpeech(text: string, tag: string | undefined): Promise<void> {
 	const phrase = text.trim();
-	const speaker = sherpaVoiceFor(tag);
-	if (!phrase || !speaker || getTtsEngine() !== 'kokoro') return;
+	const source = clipSourceFor(tag);
+	if (!phrase || !source) return;
 	// `speak` reports a failure when it is one the learner would notice.
-	await obtainClip(phrase, speaker).catch(() => {});
+	await obtainClip(phrase, source).catch(() => {});
 }
 
 function playBlob(blob: Blob): Promise<void> {
@@ -204,16 +249,18 @@ async function playClip(blob: Blob): Promise<void> {
 /** Says `text`, cutting off whatever is playing; resolves when it has finished. Never throws. */
 export async function speak(text: string, tag: string | undefined): Promise<void> {
 	const phrase = text.trim();
-	const engine = getTtsEngine();
-	if (!phrase || engine === 'off') return;
+	if (!phrase || getTtsEngine() === 'off') return;
 
 	stopSpeaking();
-	const speaker = engine === 'kokoro' ? sherpaVoiceFor(tag) : undefined;
-	if (speaker) {
+	const mine = turn;
+	const source = clipSourceFor(tag);
+	if (source) {
 		try {
-			await playClip(await obtainClip(phrase, speaker));
+			const clip = await obtainClip(phrase, source);
+			if (mine === turn) await playClip(clip);
 			return;
 		} catch (cause) {
+			if (mine !== turn) return;
 			console.warn('[tts] Neural voice failed; falling back to the browser voice.', cause);
 		}
 	}

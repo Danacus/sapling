@@ -18,7 +18,7 @@ describe('tts engine preference', () => {
 	});
 
 	it('round-trips every valid engine', () => {
-		for (const engine of ['webspeech', 'off', 'kokoro'] as const) {
+		for (const engine of ['webspeech', 'off', 'online', 'kokoro'] as const) {
 			setTtsEngine(engine);
 			expect(getTtsEngine()).toBe(engine);
 		}

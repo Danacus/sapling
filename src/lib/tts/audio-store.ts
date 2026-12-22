@@ -1,20 +1,18 @@
 /**
- * The clip cache on disk. Every export fails soft: Cache Storage is missing in some private
+ * The clip caches on disk, one bucket per source of speech (`models.ts`). Every export fails soft: Cache Storage is missing in some private
  * windows and throws when the disk is full.
  */
 
 import { AUDIO_CACHE_MAX_BYTES, planEviction, type StoredClip } from './cache';
-import { AUDIO_CACHE_NAME } from './models';
+import { AUDIO_CACHE_NAME, onlineCacheModel } from './models';
 
 const BYTES_HEADER = 'x-bytes';
 const USED_AT_HEADER = 'x-used-at';
 
-const CLIP_TYPE = 'audio/wav';
-
-async function openAudioCache(): Promise<Cache | undefined> {
+async function openAudioCache(bucket: string): Promise<Cache | undefined> {
 	try {
 		if (typeof caches === 'undefined') return undefined;
-		return await caches.open(AUDIO_CACHE_NAME);
+		return await caches.open(bucket);
 	} catch (cause) {
 		console.warn('[tts] Audio cache unavailable; clips will not persist.', cause);
 		return undefined;
@@ -24,7 +22,7 @@ async function openAudioCache(): Promise<Cache | undefined> {
 function clipResponse(blob: Blob, usedAt: number): Response {
 	return new Response(blob, {
 		headers: {
-			'Content-Type': CLIP_TYPE,
+			'Content-Type': blob.type,
 			[BYTES_HEADER]: String(blob.size),
 			[USED_AT_HEADER]: String(usedAt)
 		}
@@ -57,9 +55,9 @@ async function listClips(cache: Cache): Promise<StoredClip[]> {
  * Looks up one clip and refreshes its recency, not awaited. Cache Storage cannot edit a header,
  * so that is a full re-`put`.
  */
-export async function readClip(url: string): Promise<Blob | undefined> {
+export async function readClip(bucket: string, url: string): Promise<Blob | undefined> {
 	try {
-		const cache = await openAudioCache();
+		const cache = await openAudioCache(bucket);
 		if (!cache) return undefined;
 
 		const hit = await cache.match(url);
@@ -76,9 +74,9 @@ export async function readClip(url: string): Promise<Blob | undefined> {
 	}
 }
 
-export async function writeClip(url: string, blob: Blob): Promise<void> {
+export async function writeClip(bucket: string, url: string, blob: Blob): Promise<void> {
 	try {
-		const cache = await openAudioCache();
+		const cache = await openAudioCache(bucket);
 		if (!cache) return;
 
 		await cache.put(url, clipResponse(blob, Date.now()));
@@ -92,25 +90,39 @@ export async function writeClip(url: string, blob: Blob): Promise<void> {
 	}
 }
 
-export async function audioCacheBytes(): Promise<number> {
+export interface AudioCacheInfo {
+	readonly bucket: string;
+	/** The hosted model whose clips these are; absent for the downloaded voices. */
+	readonly model?: string;
+	readonly bytes: number;
+}
+
+/** Every bucket of clips, those of a hosted model no longer in use included. */
+export async function audioCaches(): Promise<AudioCacheInfo[]> {
 	try {
-		const cache = await openAudioCache();
-		if (!cache) return 0;
-		return (await listClips(cache)).reduce((total, clip) => total + clip.bytes, 0);
+		if (typeof caches === 'undefined') return [];
+		const found: AudioCacheInfo[] = [];
+		for (const bucket of await caches.keys()) {
+			const model = onlineCacheModel(bucket);
+			if (!model && bucket !== AUDIO_CACHE_NAME) continue;
+			const clips = await listClips(await caches.open(bucket));
+			found.push({ bucket, model, bytes: clips.reduce((total, clip) => total + clip.bytes, 0) });
+		}
+		return found;
 	} catch (cause) {
-		console.warn('[tts] Could not measure the audio cache.', cause);
-		return 0;
+		console.warn('[tts] Could not measure the audio caches.', cause);
+		return [];
 	}
 }
 
 /**
- * Drops every stored clip. The model files live in a different bucket and are
+ * Drops one bucket of clips. The model files live in a different bucket and are
  * untouched — clearing clips must never cost a 439 MB re-download.
  */
-export async function clearAudioCache(): Promise<void> {
+export async function clearAudioCache(bucket: string): Promise<void> {
 	try {
 		if (typeof caches === 'undefined') return;
-		await caches.delete(AUDIO_CACHE_NAME);
+		await caches.delete(bucket);
 	} catch (cause) {
 		console.warn('[tts] Could not clear the audio cache.', cause);
 	}

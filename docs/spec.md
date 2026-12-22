@@ -89,7 +89,7 @@ Tapped answers are graded exactly, typed ones leniently: a near miss is "almost"
 | | Web | Desktop (Linux) | Android |
 |---|---|---|---|
 | Store | one tab at a time | file | file |
-| Voice | downloaded or browser | native | native |
+| Voice | downloaded, hosted or browser | native or hosted | native or hosted |
 | Dictation | browser, where offered | native | native |
 | Captions from YouTube | yes | yes | yes |
 | Transcribe a recording | no | yes | no |

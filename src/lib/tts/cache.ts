@@ -47,7 +47,7 @@ export function audioCacheKey(text: string, voice: string): string {
 	return `${voice}\u0000${text}`;
 }
 
-/** About 500 phrases of 24 kHz mono PCM. */
+/** Per bucket: about 500 phrases of 24 kHz mono PCM, or several thousand of MP3. */
 export const AUDIO_CACHE_MAX_BYTES = 100_000_000;
 
 /** Never fetched; Cache Storage only keys on `https:` URLs. */

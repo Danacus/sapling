@@ -15,7 +15,9 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use rodio::buffer::SamplesBuffer;
-use rodio::{ChannelCount, DeviceSinkBuilder, DeviceSinkError, Player, Sample, SampleRate};
+use rodio::{
+    ChannelCount, Decoder, DeviceSinkBuilder, DeviceSinkError, Player, Sample, SampleRate, Source,
+};
 
 /// How a refusal for want of a device begins; `src/lib/tts/native.ts` matches
 /// on it to latch its fallback for the session.
@@ -59,9 +61,37 @@ impl fmt::Debug for Clip {
     }
 }
 
+/// Reads one clip: MP3 from a hosted voice, else the WAV this host writes.
+fn decode(clip: &[u8]) -> Result<Clip, String> {
+    // An ID3 tag, or the eleven set bits of a bare frame header.
+    let mp3 =
+        clip.starts_with(b"ID3") || matches!(clip, [0xFF, second, ..] if second >> 5 == 0b111);
+    if mp3 {
+        decode_mp3(clip)
+    } else {
+        decode_wav(clip)
+    }
+}
+
+fn decode_mp3(mp3: &[u8]) -> Result<Clip, String> {
+    let decoder = Decoder::new_mp3(Cursor::new(mp3.to_vec()))
+        .map_err(|cause| format!("that clip's MP3 could not be read: {cause}"))?;
+    if decoder.channels() != mono() {
+        return Err(format!(
+            "the host plays mono only, and that clip is {} channel(s)",
+            decoder.channels()
+        ));
+    }
+    let sample_rate = decoder.sample_rate();
+    Ok(Clip {
+        samples: decoder.collect(),
+        sample_rate,
+    })
+}
+
 /// Reads a WAV file, refusing anything but the 16-bit mono PCM `wav.rs` writes,
 /// so a mismatch is an error rather than silence.
-fn decode(wav: &[u8]) -> Result<Clip, String> {
+fn decode_wav(wav: &[u8]) -> Result<Clip, String> {
     let mut reader = hound::WavReader::new(Cursor::new(wav))
         .map_err(|cause| format!("that clip is not a WAV file: {cause}"))?;
     let spec = reader.spec();
@@ -253,12 +283,12 @@ impl PlayerHandle {
         }
     }
 
-    /// Plays one complete WAV file, returning when it ends, is stopped or is
+    /// Plays one complete WAV or MP3 file, returning when it ends, is stopped or is
     /// cut off by another. Blocking.
-    pub fn play(&self, wav: &[u8]) -> Result<(), String> {
+    pub fn play(&self, clip: &[u8]) -> Result<(), String> {
         // Decoded before the device is touched, so a malformed clip is never
         // reported as a missing device and never opens one.
-        let clip = decode(wav)?;
+        let clip = decode(clip)?;
 
         let (finished, over) = channel::<()>();
         self.with_output(|output| output.send(Command::Play { clip, finished }))?;
@@ -322,6 +352,19 @@ mod tests {
         assert!((clip.samples[1] - 1.0).abs() < 1e-4, "{}", clip.samples[1]);
         assert!((clip.samples[2] + 1.0).abs() < 1e-4, "{}", clip.samples[2]);
         assert!((clip.samples[3] - 0.5).abs() < 1e-4, "{}", clip.samples[3]);
+    }
+
+    #[test]
+    fn reads_the_mp3_of_a_hosted_voice() {
+        let clip = decode(include_bytes!("../../tests/fixtures/tone.mp3")).expect("decodes");
+
+        assert_eq!(clip.sample_rate.get(), 24000);
+        // Half a second, give or take the encoder's padding.
+        let seconds = clip.duration().as_secs_f64();
+        assert!((0.45..0.65).contains(&seconds), "{seconds}");
+        assert!(clip.samples.iter().any(|sample| sample.abs() > 0.05));
+
+        assert!(decode(b"ID3 and then nothing").is_err());
     }
 
     #[test]

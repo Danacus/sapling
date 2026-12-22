@@ -1,6 +1,13 @@
 export { AUDIO_CACHE_MAX_BYTES } from './cache';
-export { audioCacheBytes, clearAudioCache } from './audio-store';
+export { audioCaches, clearAudioCache, type AudioCacheInfo } from './audio-store';
 export { isMandarin, MANDARIN_SPEAKERS, sherpaSupports } from './languages';
+export {
+	ONLINE_MODEL,
+	onlineSpeechReady,
+	onlineVoiceFor,
+	onlineVoicesFor,
+	setOnlineVoice
+} from './online';
 export { getTtsEngine, getTtsVoice } from './prefs';
 export {
 	preloadVoice,

@@ -1,7 +1,22 @@
-/** Cache Storage buckets; the service worker leaves both alone. */
+/** Cache Storage buckets; the service worker leaves them alone. */
 export const MODEL_CACHE_NAME = 'll-tts-models';
 
+/** Clips of the downloaded voices. */
 export const AUDIO_CACHE_NAME = 'll-tts-audio';
+
+const ONLINE_CACHE_PREFIX = `${AUDIO_CACHE_NAME}:`;
+
+/** One bucket per hosted model: a new model never plays, or evicts, another's clips. */
+export function onlineCacheName(modelId: string): string {
+	return ONLINE_CACHE_PREFIX + modelId;
+}
+
+/** The hosted model a bucket belongs to, or `undefined`. */
+export function onlineCacheModel(bucket: string): string | undefined {
+	return bucket.startsWith(ONLINE_CACHE_PREFIX)
+		? bucket.slice(ONLINE_CACHE_PREFIX.length)
+		: undefined;
+}
 
 const BUNDLE_REPO = 'datasets/jiangzhuo9357/sherpa-onnx-tts-models';
 
