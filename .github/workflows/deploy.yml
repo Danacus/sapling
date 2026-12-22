@@ -584,6 +584,8 @@ jobs:
           set -eux
           image=$(ls target/release/bundle/appimage/*.AppImage)
           "$image" --appimage-extract > /dev/null
+          # Extraction leaves directories 0700, which appimagetool refuses to package.
+          chmod -R a+rX squashfs-root
           rm -v squashfs-root/usr/lib/libwayland-*.so*
           echo 'unset GIO_EXTRA_MODULES' >> squashfs-root/apprun-hooks/linuxdeploy-plugin-gtk.sh
           rm "$image"
