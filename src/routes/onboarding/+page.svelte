@@ -207,7 +207,7 @@
 	.keyless {
 		margin: 1rem 0 0;
 		padding: 0.75rem 0.9rem;
-		border: 1px dashed var(--border-strong);
+		border: 1px solid var(--border);
 		border-radius: var(--radius-sm);
 		color: var(--text-muted);
 		font-size: 0.9rem;

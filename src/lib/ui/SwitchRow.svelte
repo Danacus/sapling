@@ -47,39 +47,33 @@
 	button {
 		position: relative;
 		flex: 0 0 auto;
-		width: 3rem;
+		width: 3.1rem;
 		height: 1.75rem;
 		padding: 0;
-		border: 1px solid var(--border-strong);
-		border-radius: var(--radius-sm);
-		background: var(--surface-alt);
-		box-shadow: inset 0 1px 2px rgb(60 50 20 / 8%);
+		border: 0;
+		border-radius: 999px;
+		background: var(--border-strong);
 		cursor: pointer;
-		transition:
-			background 0.15s ease,
-			border-color 0.15s ease;
+		transition: background 0.15s ease;
 	}
 
 	.thumb {
 		position: absolute;
-		top: 0.15rem;
-		left: 0.15rem;
-		width: 1.3rem;
-		height: 1.3rem;
-		border: 1px solid var(--border-strong);
-		border-radius: 4px;
+		top: 0.2rem;
+		left: 0.2rem;
+		width: 1.35rem;
+		height: 1.35rem;
+		border-radius: 50%;
 		background: var(--surface);
-		transition: transform 0.16s cubic-bezier(0.2, 0.7, 0.3, 1);
+		transition: transform 0.28s var(--ease-spring);
 	}
 
 	[aria-checked='true'] {
-		border-color: var(--primary-strong);
 		background: var(--primary);
 	}
 
 	[aria-checked='true'] .thumb {
-		border-color: var(--primary-strong);
-		transform: translateX(1.28rem);
+		transform: translateX(1.35rem);
 	}
 
 	@media (prefers-reduced-motion: reduce) {

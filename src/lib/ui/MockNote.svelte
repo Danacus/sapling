@@ -25,9 +25,9 @@
 		max-width: var(--measure);
 		margin: 0;
 		padding: 0.6rem 0.75rem;
-		border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+		border: 1px solid color-mix(in srgb, var(--warn) 70%, var(--border));
 		border-radius: var(--radius-sm);
-		background: color-mix(in srgb, var(--accent-soft) 70%, transparent);
+		background: color-mix(in srgb, var(--warn-soft) 70%, transparent);
 		font-size: 0.82rem;
 		line-height: 1.4;
 	}

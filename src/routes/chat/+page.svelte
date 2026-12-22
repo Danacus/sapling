@@ -39,7 +39,7 @@
 	<Transcript label="Assistant conversation history" count={turns.length} {sending}>
 		{#if turns.length === 0 && !sending.text}
 			<div class="empty">
-				<span class="mark"><Icon name="chat" size="1.5rem" /></span>
+				<span class="mark leaf"><Icon name="chat" size="1.5rem" /></span>
 				<p>Ask me to add words, look them up, or tidy your list.</p>
 				<div class="examples">
 					{#each EXAMPLE_PROMPTS as prompt (prompt)}
@@ -109,14 +109,8 @@
 	}
 
 	.mark {
-		display: grid;
-		place-items: center;
 		width: 3rem;
 		height: 3rem;
-		border: 1px dashed var(--border-strong);
-		border-radius: var(--radius);
-		background: color-mix(in srgb, var(--primary-soft) 65%, transparent);
-		color: var(--primary-strong);
 	}
 
 	.examples {

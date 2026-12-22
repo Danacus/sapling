@@ -24,13 +24,6 @@
 		position: relative;
 		z-index: 1;
 		text-align: center;
-		background:
-			linear-gradient(
-				170deg,
-				color-mix(in srgb, var(--primary-soft) 65%, var(--surface)),
-				var(--surface) 55%
-			),
-			var(--surface);
 	}
 
 	.card :global(h1) {

@@ -48,7 +48,7 @@
 		z-index: 1;
 		margin: 0;
 		padding: 1rem 1.1rem 0.5rem;
-		border-bottom: 1px dashed var(--border);
+		border-bottom: 1px solid var(--border);
 		background: var(--surface);
 		font-family: var(--font-display);
 		font-size: 1.15rem;

@@ -19,7 +19,7 @@
 </nav>
 
 <header>
-	<span class="mark"><Icon name={icon} size="1.5rem" /></span>
+	<span class="mark leaf"><Icon name={icon} size="1.5rem" /></span>
 	<h1>{title}</h1>
 	<p>{sub}</p>
 </header>
@@ -35,7 +35,8 @@
 	nav span {
 		width: 0.55rem;
 		height: 0.3rem;
-		border-radius: 2px;
+		border-radius: 999px;
+		transition: width 0.4s var(--ease-spring);
 		background: var(--border-strong);
 	}
 
@@ -45,30 +46,23 @@
 
 	nav [aria-current] {
 		width: 1.8rem;
-		background: var(--accent);
+		background: var(--primary);
 	}
 
 	header {
 		margin-bottom: 1.5rem;
-		padding-bottom: 1.35rem;
-		border-bottom: 1px dashed var(--border-strong);
+
 		text-align: center;
 	}
 
 	.mark {
-		display: inline-grid;
-		place-items: center;
-		width: 3rem;
-		height: 3rem;
-		margin-bottom: 0.85rem;
-		border: 1px dashed var(--border-strong);
-		border-radius: var(--radius);
-		background: color-mix(in srgb, var(--primary-soft) 65%, transparent);
-		color: var(--primary-strong);
+		width: 3.75rem;
+		height: 3.75rem;
+		margin: 0 auto 0.85rem;
 	}
 
 	h1 {
-		font-size: clamp(1.6rem, 7vw, 1.95rem);
+		font-size: clamp(1.9rem, 8vw, 2.4rem);
 	}
 
 	p {

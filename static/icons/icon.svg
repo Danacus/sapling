@@ -1,25 +1,17 @@
 <!--
-  Source artwork for the PWA / apple-touch icons: a green sprout in a
-  terracotta pot on the app's warm paper, with the hairline card edge the UI
-  uses — the Garden made literal. Flat, no gradients and no small detail, so
-  it survives being rasterised down to 192px and rendered at favicon size.
-  Colors are the light-theme tokens from src/app.css (bg / border / primary /
-  primary-strong / accent); keep them in sync if the palette ever moves.
+  Source artwork for the icons: the Meadow's sprout on its hill, in the colours of src/app.css
+  and Meadow.svelte. Flat and without small detail, so it survives a favicon. Keep
+  src/lib/assets/favicon.svg the same.
 
-  Rasterise with:  resvg icon.svg icon-512.png -w 512 -h 512
-  (apple-touch-icon.png is the same artwork full-bleed: see icon-maskable.svg)
+  Rasterised to icon-192, icon-512, extension/public/icon-192 and Android's ic_launcher*.
 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect width="512" height="512" rx="112" fill="#f4efe4" />
-  <!-- Hairline inner edge, same trick as the app's cards. -->
-  <rect x="7" y="7" width="498" height="498" rx="105" fill="none" stroke="#ddd3bd" stroke-width="14" />
-  <!-- Stem, drawn first so the pot rim covers its base. -->
-  <path d="M256 318 C 256 284 252 254 256 226" stroke="#3c7030" stroke-width="26" stroke-linecap="round" fill="none" />
-  <!-- Left leaf -->
-  <path d="M252 238 C 206 242 158 220 144 148 C 220 148 254 188 252 238 Z" fill="#4f8c3d" />
-  <!-- Right leaf -->
-  <path d="M260 238 C 306 242 354 220 368 148 C 292 148 258 188 260 238 Z" fill="#4f8c3d" />
-  <!-- Pot rim and tapered body -->
-  <rect x="150" y="312" width="212" height="40" rx="14" fill="#c96a3b" />
-  <path d="M176 364 L 336 364 L 314 434 Q 309 452 290 452 L 222 452 Q 203 452 198 434 Z" fill="#c96a3b" />
+  <clipPath id="edge"><rect width="512" height="512" rx="116" /></clipPath>
+  <g clip-path="url(#edge)">
+    <rect width="512" height="512" fill="#1f7d49" />
+    <path d="M256 440C262 370 240 300 282 246" stroke="#fcfefa" stroke-width="26" fill="none" />
+    <path d="M0 418C96 372 178 366 262 392S436 424 512 384V512H0Z" fill="#13603a" />
+    <path d="M254 320C176 322 120 276 112 184C204 188 256 236 254 320Z" fill="#a6d65f" />
+    <path d="M258 272C254 172 306 108 404 96C408 196 354 264 258 272Z" fill="#fcfefa" />
+  </g>
 </svg>

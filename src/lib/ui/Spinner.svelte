@@ -1,39 +1,79 @@
-<div class="spinner" role="status" aria-label="Loading"></div>
+<!-- A sprout that opens its leaves, folds them and starts over. Draws in the ink around it. -->
+<div class="spinner" role="status" aria-label="Loading">
+	<svg viewBox="0 0 36 36" aria-hidden="true">
+		<path class="stem" d="M18 34V17" />
+		<path class="leaf-shape left" d="M18 21C8 21 3 15 3 6c10 0 15 5 15 15Z" />
+		<path class="leaf-shape right" d="M18 17c0-9 5-14 15-14 0 9-5 14-15 14Z" />
+	</svg>
+</div>
 
 <style>
 	.spinner {
-		--spinner-tone: var(--primary);
-		position: relative;
-		width: 2.25rem;
-		height: 2.25rem;
+		width: 2.5rem;
+		height: 2.5rem;
 		margin: 0 auto;
-		border: 2px solid var(--border);
-		border-top-color: var(--spinner-tone);
-		border-radius: 50%;
-		animation: spin 0.9s cubic-bezier(0.55, 0.15, 0.4, 0.85) infinite;
+		color: var(--spinner-tone, var(--primary));
 	}
 
-	.spinner::after {
-		content: '';
-		position: absolute;
-		inset: 0.3rem;
-		border: 2px solid transparent;
-		border-bottom-color: color-mix(in srgb, var(--spinner-tone) 45%, transparent);
-		border-radius: 50%;
-		animation: spin 1.4s linear infinite reverse;
+	svg {
+		display: block;
+		width: 100%;
+		height: 100%;
+		overflow: visible;
 	}
 
-	@keyframes spin {
-		to {
-			transform: rotate(360deg);
+	.stem {
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 3;
+		stroke-linecap: round;
+		stroke-dasharray: 17;
+		animation: stem 1.9s ease-in-out infinite;
+	}
+
+	.leaf-shape {
+		fill: currentColor;
+		animation: unfold 1.9s ease-in-out infinite;
+	}
+
+	.left {
+		transform-origin: 18px 21px;
+	}
+
+	.right {
+		transform-origin: 18px 17px;
+		animation-delay: 0.14s;
+		opacity: 0.72;
+	}
+
+	@keyframes stem {
+		0%,
+		100% {
+			stroke-dashoffset: 17;
+		}
+		28%,
+		80% {
+			stroke-dashoffset: 0;
+		}
+	}
+
+	@keyframes unfold {
+		0%,
+		20%,
+		92%,
+		100% {
+			transform: scale(0);
+		}
+		46%,
+		74% {
+			transform: none;
 		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.spinner,
-		.spinner::after {
-			animation-duration: 2.4s;
-			animation-timing-function: linear;
+		.stem,
+		.leaf-shape {
+			animation: none;
 		}
 	}
 </style>

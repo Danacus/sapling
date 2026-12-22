@@ -25,7 +25,7 @@
 <main class="shell shell-broad shell-page">
 	<Loaded from={today}>
 		{#snippet children(screen)}
-			<header class="ll-rise">
+			<header>
 				<div>
 					<p class="eyebrow">Learning {language || 'your new language'}</p>
 					<h1>Today</h1>
@@ -43,6 +43,7 @@
 
 			<Hero
 				recommendation={screen.recommendation}
+				garden={screen.garden}
 				reviewedToday={screen.reviewedToday}
 				{language}
 			/>
@@ -79,17 +80,18 @@
 		align-items: center;
 		gap: 0.3rem;
 		min-height: 2.5rem;
-		padding: 0 0.65rem;
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		background: var(--surface);
-		color: var(--primary-strong);
-		font-weight: 700;
+		padding: 0 0.9rem 0 0.7rem;
+		border-radius: 999px;
+		background: var(--warn-soft);
+		color: var(--text);
+		font-family: var(--font-display);
+		font-size: 1.15rem;
+		font-weight: 800;
 	}
 
 	.quiet {
+		background: var(--surface-alt);
 		color: var(--text-muted);
-		opacity: 0.65;
 	}
 
 	.cards,

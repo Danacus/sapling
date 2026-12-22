@@ -96,7 +96,7 @@
 		aspect-ratio: 16 / 9;
 		overflow: hidden;
 		border-radius: var(--radius-sm);
-		background: #333b2b;
+		background: #12312f;
 	}
 
 	img {
@@ -140,10 +140,8 @@
 		left: 0.4rem;
 		padding: 0.1rem 0.45rem;
 		border-radius: 999px;
-		font-size: 0.64rem;
-		font-weight: 700;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
+		font-size: 0.82rem;
+		font-weight: 600;
 	}
 
 	.badge-generated {
@@ -158,7 +156,7 @@
 
 	.badge.on-picture {
 		background: rgb(253 251 245 / 92%);
-		color: #26301f;
+		color: #14302a;
 	}
 
 	.runs {
@@ -168,7 +166,7 @@
 		padding: 0.05rem 0.4rem;
 		border-radius: var(--radius-sm);
 		background: rgb(20 24 15 / 80%);
-		color: #fdfbf5;
+		color: #fcfefa;
 		font-size: 0.7rem;
 		font-weight: 700;
 		font-variant-numeric: tabular-nums;

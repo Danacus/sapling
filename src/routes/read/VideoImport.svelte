@@ -115,7 +115,7 @@
 
 	section + section {
 		padding-top: 0.9rem;
-		border-top: 1px dashed var(--border);
+		border-top: 1px solid var(--border);
 	}
 
 	h3 {

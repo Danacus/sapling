@@ -5,17 +5,17 @@
 	let { garden }: { garden: Garden } = $props();
 
 	const beds = $derived([
-		{ label: 'sprouting', count: garden.new, color: 'var(--amber)' },
+		{ label: 'sprouting', count: garden.new, color: 'var(--warn)' },
 		{ label: 'growing', count: garden.young, color: 'var(--primary)' },
 		{ label: 'rooted', count: garden.solid, color: 'var(--primary-strong)' }
 	]);
 </script>
 
-<section class="card ll-rise" style:animation-delay="190ms">
-	<CardHead eyebrow="Your collection" title="Garden">
+<section class="card">
+	<CardHead title="Garden">
 		<a href="/words">View all</a>
 	</CardHead>
-	<p class="total">{garden.words}<span class="caps">word{garden.words === 1 ? '' : 's'}</span></p>
+	<p class="total">{garden.words}<span class="unit">word{garden.words === 1 ? '' : 's'}</span></p>
 	<div class="beds" aria-hidden="true">
 		{#each beds as bed (bed.label)}
 			{#if bed.count > 0}
@@ -37,22 +37,26 @@
 		gap: 0.4rem;
 		margin: 0.25rem 0 1rem;
 		font-family: var(--font-display);
-		font-size: 2.5rem;
-		font-weight: 700;
+		font-size: 3rem;
+		font-weight: 800;
+		letter-spacing: -0.03em;
 		line-height: 1;
 	}
 
-	.caps {
+	.unit {
+		color: var(--text-muted);
 		font-family: var(--font);
+		font-size: 1rem;
+		font-weight: 600;
+		letter-spacing: 0;
 	}
 
 	.beds {
 		display: flex;
 		gap: 3px;
-		height: 0.65rem;
+		height: 0.9rem;
 		overflow: hidden;
-		border-radius: 999px;
-		background: var(--surface-alt);
+		border-radius: 0 0.7rem 0 0.7rem;
 	}
 
 	.beds span {
@@ -66,7 +70,7 @@
 		margin: 0.85rem 0 0;
 		padding: 0;
 		color: var(--text-muted);
-		font-size: 0.75rem;
+		font-size: 0.88rem;
 		list-style: none;
 	}
 
@@ -81,8 +85,8 @@
 	}
 
 	i {
-		width: 0.48rem;
-		height: 0.48rem;
-		border-radius: 50%;
+		width: 0.65rem;
+		height: 0.65rem;
+		border-radius: var(--leaf);
 	}
 </style>

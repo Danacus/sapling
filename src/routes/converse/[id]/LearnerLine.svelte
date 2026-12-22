@@ -67,7 +67,7 @@
 	.note {
 		margin: 0.45rem 0 0;
 		padding-top: 0.4rem;
-		border-top: 1px dashed color-mix(in srgb, var(--accent) 40%, var(--border-strong));
+		border-top: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
 		color: var(--text-muted);
 		font-size: 0.8rem;
 	}

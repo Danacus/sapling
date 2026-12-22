@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { cubicOut } from 'svelte/easing';
 	import { fly } from 'svelte/transition';
 
 	import ChallengeHost from '$lib/challenges/ChallengeHost.svelte';
@@ -6,6 +7,7 @@
 	import type { PracticeChallenge, Profile } from '$lib/types';
 	import { motionMs } from '$lib/ui/motion';
 	import FeedbackBanner from './FeedbackBanner.svelte';
+	import Vine from './Vine.svelte';
 	import type { Practice } from './practice.svelte';
 
 	let {
@@ -34,6 +36,7 @@
 			{practice.answered}
 			<span class="answered-label">answered</span>
 		</p>
+		<Vine count={practice.answered} />
 		{#if practice.answered > 0}
 			<button type="button" class="btn btn-ghost finish-btn" onclick={() => void practice.finish()}>
 				Finish
@@ -50,7 +53,7 @@
 	<section class="stage" class:with-banner={practice.graded}>
 		{#key step}
 			<!-- Only an `in:`: an `out:` would keep the old challenge mounted beside the new one. -->
-			<div class="challenge" in:fly={{ y: 9, duration: motionMs(320) }}>
+			<div class="challenge" in:fly={{ x: 36, duration: motionMs(360), easing: cubicOut }}>
 				<ChallengeHost
 					challenge={step.challenge}
 					served={step.served}
@@ -110,17 +113,19 @@
 	}
 
 	.answered {
-		flex: 1;
 		margin: 0;
-		font-size: 1.05rem;
-		font-weight: 700;
+		font-family: var(--font-display);
+		font-size: 1.5rem;
+		font-weight: 800;
+		line-height: 1;
 		font-variant-numeric: tabular-nums;
 		color: var(--text);
 	}
 
 	.answered-label {
 		margin-left: 0.3rem;
-		font-size: 0.8rem;
+		font-family: var(--font);
+		font-size: 0.95rem;
 		font-weight: 500;
 		color: var(--text-muted);
 	}
@@ -133,9 +138,9 @@
 	.mock-banner {
 		margin: 0;
 		padding: 0.5rem 0.75rem;
-		border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+		border: 1px solid color-mix(in srgb, var(--warn) 70%, transparent);
 		border-radius: var(--radius-sm);
-		background: var(--accent-soft);
+		background: var(--warn-soft);
 		color: var(--text);
 		font-size: 0.82rem;
 		font-weight: 500;

@@ -66,7 +66,7 @@
 	}
 
 	.file-btn:focus-within {
-		border-color: var(--accent);
+		border-color: var(--sky);
 		box-shadow: var(--ring);
 	}
 

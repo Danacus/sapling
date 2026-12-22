@@ -61,7 +61,6 @@
 		font-family: var(--font);
 		font-size: max(0.5em, 0.72rem);
 		font-weight: 500;
-		font-variation-settings: normal;
 		letter-spacing: 0.02em;
 		line-height: 1.2;
 		color: var(--rt, var(--text-muted));

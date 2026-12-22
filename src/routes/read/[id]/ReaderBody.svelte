@@ -97,7 +97,7 @@
 		gap: 0.3rem 1rem;
 		margin: 0 0 1.25rem;
 		padding: 0 0 0.85rem;
-		border-bottom: 1px dashed var(--border-strong);
+		border-bottom: 1px solid var(--border);
 		font-size: 0.78rem;
 		color: var(--text-muted);
 	}
@@ -148,15 +148,13 @@
 	.foot {
 		margin-top: 1.5rem;
 		padding-top: 1rem;
-		border-top: 1px dashed var(--border);
+		border-top: 1px solid var(--border);
 	}
 
 	.count {
 		margin: 0 0 0.75rem;
-		font-size: 0.78rem;
-		font-weight: 700;
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
+		font-size: 0.82rem;
+		font-weight: 600;
 		color: var(--text-muted);
 	}
 

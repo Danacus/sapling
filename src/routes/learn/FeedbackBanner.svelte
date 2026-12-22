@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { cubicOut } from 'svelte/easing';
 	import { fly } from 'svelte/transition';
 
 	import HeardClip from '$lib/challenges/blocks/HeardClip.svelte';
@@ -54,10 +55,10 @@
 	const reading = $derived(getRomanizationMode() === 'off' ? '' : graded.feedback.answerReading);
 
 	const headline = $derived.by(() => {
-		if (overturned) return 'Accepted — your answer counts.';
-		if (skipped) return correctAnswer ? 'Skipped — the answer was:' : 'Skipped.';
+		if (overturned) return 'Accepted. Your answer counts.';
+		if (skipped) return correctAnswer ? 'Skipped. The answer was:' : 'Skipped.';
 		if (verdict === 'correct') return 'Correct!';
-		if (verdict === 'almost') return 'Almost — we counted it.';
+		if (verdict === 'almost') return 'Almost. We counted it.';
 		const gaps = graded.itemVerdicts ?? [];
 		const right = gaps.filter((gap) => gap.verdict === 'correct').length;
 		return right > 0 ? `${right} of ${gaps.length} blanks correct.` : 'Not quite.';
@@ -100,16 +101,21 @@
 <svelte:window {onkeydown} />
 
 <div
-	class="banner {shownVerdict}"
+	class="banner {skipped && !overturned ? 'skipped' : shownVerdict}"
 	role="status"
 	aria-live="polite"
-	transition:fly={{ y: 220, duration: motionMs(260) }}
+	transition:fly={{ y: 220, duration: motionMs(340), easing: cubicOut }}
 >
 	<div class="inner">
 		<div class="head">
 			<div class="verdict">
 				<span class="mark" aria-hidden="true">
-					<Icon name={mark} size="1.15rem" />
+					<Icon name={mark} size="1.5rem" />
+					{#if shownVerdict === 'correct'}
+						{#each { length: 7 } as _, index (index)}
+							<i class="burst" style:--turn={`${index * 51 - 100}deg`}></i>
+						{/each}
+					{/if}
 				</span>
 				<div class="text">
 					<p class="headline">{headline}</p>
@@ -175,11 +181,8 @@
 		max-height: calc(100dvh - var(--above));
 		overflow-y: auto;
 		z-index: 20;
-		border-top: 2px solid var(--tone);
-		background:
-			linear-gradient(var(--tone-soft), color-mix(in srgb, var(--tone-soft) 55%, var(--surface))),
-			var(--surface);
-		box-shadow: 0 -14px 36px color-mix(in srgb, var(--scrim) 16%, transparent);
+		border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+		background: var(--tone-soft);
 	}
 
 	@media (min-width: 48rem) {
@@ -197,19 +200,25 @@
 	.banner.correct {
 		--tone: var(--primary);
 		--tone-strong: var(--primary-strong);
-		--tone-soft: color-mix(in srgb, var(--primary) 15%, var(--surface));
+		--tone-soft: var(--primary-soft);
 	}
 
 	.banner.almost {
 		--tone: var(--amber);
 		--tone-strong: color-mix(in srgb, var(--amber) 55%, var(--text));
-		--tone-soft: color-mix(in srgb, var(--amber) 16%, var(--surface));
+		--tone-soft: var(--warn-soft);
+	}
+
+	.banner.skipped {
+		--tone: var(--text-muted);
+		--tone-strong: var(--text);
+		--tone-soft: var(--surface-alt);
 	}
 
 	.banner.wrong {
 		--tone: var(--danger);
 		--tone-strong: var(--danger);
-		--tone-soft: color-mix(in srgb, var(--danger) 14%, var(--surface));
+		--tone-soft: var(--danger-soft);
 	}
 
 	.inner {
@@ -233,16 +242,65 @@
 	}
 
 	.mark {
+		position: relative;
 		display: grid;
 		place-items: center;
 		flex: 0 0 auto;
-		width: 2.1rem;
-		height: 2.1rem;
-		border: 1px solid color-mix(in srgb, var(--tone) 55%, transparent);
-		border-radius: var(--radius);
-		background: color-mix(in srgb, var(--tone) 22%, var(--surface));
-		color: var(--tone-strong);
-		line-height: 1;
+		width: 2.75rem;
+		height: 2.75rem;
+		border-radius: var(--leaf);
+		background: var(--tone-strong);
+		color: var(--tone-soft);
+		animation: ll-pop 0.5s var(--ease-spring) 0.12s both;
+	}
+
+	.mark :global(path) {
+		stroke-width: 2.6;
+		animation: ll-draw 0.45s ease-out 0.28s both;
+	}
+
+	/* Small leaves thrown from a right answer. */
+	.burst {
+		position: absolute;
+		top: calc(50% - 0.3rem);
+		left: calc(50% - 0.3rem);
+		z-index: -1;
+		width: 0.6rem;
+		height: 0.6rem;
+		border-radius: var(--leaf);
+		background: var(--primary);
+		opacity: 0;
+		animation: burst 0.8s var(--ease-out) 0.3s;
+	}
+
+	.burst:nth-of-type(3n) {
+		background: var(--warn);
+	}
+
+	.burst:nth-of-type(3n + 1) {
+		background: var(--accent);
+	}
+
+	@keyframes burst {
+		from {
+			opacity: 1;
+			transform: rotate(var(--turn)) translateX(0.8rem);
+		}
+		60% {
+			opacity: 1;
+		}
+		to {
+			opacity: 0;
+			transform: rotate(calc(var(--turn) + 30deg)) translateX(3rem) scale(0.4);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.mark,
+		.mark :global(path),
+		.burst {
+			animation: none;
+		}
 	}
 
 	.text {
@@ -252,9 +310,9 @@
 	.headline {
 		margin: 0;
 		font-family: var(--font-display);
-		font-size: 1.15rem;
-		font-weight: 700;
-		font-variation-settings: 'SOFT' 26;
+		font-size: 1.45rem;
+		font-weight: 800;
+		letter-spacing: -0.02em;
 		color: var(--tone-strong);
 		line-height: 1.25;
 	}
@@ -262,9 +320,8 @@
 	.detail {
 		margin: 0.2rem 0 0;
 		font-family: var(--font-display);
-		font-size: 1.05rem;
-		font-weight: 700;
-		font-variation-settings: 'SOFT' 26;
+		font-size: 1.15rem;
+		font-weight: 600;
 		overflow-wrap: anywhere;
 	}
 
@@ -292,6 +349,7 @@
 
 	.stitch {
 		margin: 0.9rem 0 0.85rem;
+		border-color: color-mix(in srgb, var(--tone) 28%, transparent);
 	}
 
 	.actions {
@@ -323,7 +381,7 @@
 		flex: 1;
 		background: var(--tone-strong);
 		color: var(--text-inverse);
-		box-shadow: 0 3px 0 color-mix(in srgb, var(--tone-strong) 68%, var(--scrim));
+		box-shadow: 0 4px 0 color-mix(in srgb, var(--tone-strong) 68%, var(--scrim));
 	}
 
 	.continue:hover:not(:disabled) {
@@ -337,7 +395,7 @@
 	@media (min-width: 48rem) {
 		.explanation,
 		.heard {
-			padding-left: 2.8rem;
+			padding-left: 3.45rem;
 		}
 	}
 </style>

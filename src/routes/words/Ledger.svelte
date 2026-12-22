@@ -37,7 +37,7 @@
 
 <FilterTiles rows={all} bind:filter={query.filter} />
 
-<SectionCard title="Entries" icon="list" wide delay={120}>
+<SectionCard title="Entries" icon="list" wide>
 	{#snippet aside()}
 		{filtered ? `${rows.length} of ${all.length}` : `${all.length} words`}
 	{/snippet}

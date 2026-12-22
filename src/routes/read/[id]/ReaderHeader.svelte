@@ -106,11 +106,9 @@
 
 	.eyebrow {
 		margin: 0 0 0.1rem;
-		font-size: 0.7rem;
-		font-weight: 700;
-		letter-spacing: 0.12em;
-		text-transform: uppercase;
-		color: color-mix(in srgb, var(--accent) 65%, var(--text-muted));
+		font-size: 0.82rem;
+		font-weight: 600;
+		color: var(--text-muted);
 	}
 
 	h1 {

@@ -97,7 +97,7 @@
 	.speak:hover:not(:disabled) {
 		background: var(--surface-alt);
 		border-color: var(--border);
-		color: var(--accent);
+		color: var(--primary-strong);
 	}
 
 	.speak:disabled {
@@ -117,7 +117,7 @@
 
 	.speak.busy {
 		cursor: progress;
-		color: var(--accent);
+		color: var(--primary-strong);
 	}
 
 	.speak.busy .wave {

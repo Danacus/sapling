@@ -110,7 +110,7 @@
 		gap: 0.6rem;
 		margin: 0;
 		padding: 1rem;
-		border: 1px dashed var(--border-strong);
+		border: 1px solid var(--border);
 		border-radius: var(--radius);
 		background: var(--surface-alt);
 		font-size: 0.95rem;

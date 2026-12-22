@@ -26,7 +26,7 @@
 
 <section class="card ll-rise" class:danger class:wide style:animation-delay={`${delay}ms`}>
 	<div class="head">
-		<span class="mark"><Icon name={icon} /></span>
+		<span class="mark leaf"><Icon name={icon} /></span>
 		<h2>{title}</h2>
 		{#if aside}<span class="aside">{@render aside()}</span>{/if}
 	</div>
@@ -47,18 +47,12 @@
 
 	h2 {
 		margin: 0;
-		font-size: 1.08rem;
+		font-size: 1.25rem;
 	}
 
 	.mark {
-		display: grid;
-		place-items: center;
-		width: 1.85rem;
-		height: 1.85rem;
-		border: 1px dashed var(--border-strong);
-		border-radius: var(--radius-sm);
-		background: color-mix(in srgb, var(--primary-soft) 60%, transparent);
-		color: var(--primary-strong);
+		width: 2.1rem;
+		height: 2.1rem;
 	}
 
 	.stitch {
@@ -79,8 +73,7 @@
 	}
 
 	.danger .mark {
-		border-color: color-mix(in srgb, var(--danger) 40%, var(--border-strong));
-		background: color-mix(in srgb, var(--danger) 8%, transparent);
+		background: color-mix(in srgb, var(--danger) 14%, transparent);
 		color: var(--danger);
 	}
 

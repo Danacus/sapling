@@ -10,7 +10,7 @@
 </script>
 
 <section class="card ll-rise" style:animation-delay="150ms" aria-live="polite">
-	<CardHead eyebrow="Study log" {title}>
+	<CardHead {title}>
 		{#if day?.minutes}<p class="total">{day.minutes} min studied</p>{/if}
 	</CardHead>
 	{#if day?.sessions.length}

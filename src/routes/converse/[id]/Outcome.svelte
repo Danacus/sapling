@@ -59,7 +59,7 @@
 
 	.secret {
 		padding-top: 0.45rem;
-		border-top: 1px dashed var(--border-strong);
+		border-top: 1px solid var(--border);
 		color: var(--text-muted);
 		font-size: 0.82rem;
 	}

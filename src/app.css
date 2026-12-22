@@ -3,26 +3,35 @@
  * and 72rem. Width buys columns and gutters, never a longer line of prose.
  */
 
+/*
+ * A garden by day and by night. Green grows and is right, blossom is new, pollen is a streak,
+ * sky is whatever is picked or focused, so a choice never looks like a verdict.
+ */
 :root {
 	/* Palette --------------------------------------------------------------- */
-	--bg: #f4efe4;
-	--surface: #fdfbf5;
-	--surface-alt: #ece5d3;
-	--border: #ddd3bd;
-	--border-strong: #c3b696;
+	--bg: #edf4e9;
+	--surface: #fcfefa;
+	--surface-alt: #dfebd9;
+	--border: #cfdec8;
+	--border-strong: #a5bd9f;
 
-	--text: #26301f;
-	--text-muted: #71765f;
-	--text-inverse: #fdfbf5;
+	--text: #14302a;
+	--text-muted: #4b6759;
+	--text-inverse: #fcfefa;
 
-	--primary: #3c7030;
-	--primary-strong: #2e5925;
-	--primary-soft: #e2ecd4;
-	--accent: #a34822;
-	--accent-soft: #f4e2d3;
-	--warn: #dfa932;
-	--danger: #aa3420;
-	--amber: #d89035;
+	--primary: #1f7d49;
+	--primary-strong: #13603a;
+	--primary-edge: #0f4d2e;
+	--primary-soft: #cdecce;
+	--accent: #b3235a;
+	--accent-soft: #fbdde7;
+	--sky: #146c97;
+	--sky-soft: #d2eaf5;
+	--warn: #f4bd2a;
+	--warn-soft: #fcebb8;
+	--danger: #ad3410;
+	--danger-soft: #fbdcd1;
+	--amber: #cc7d0c;
 
 	/* Measure & gutters ----------------------------------------------------- */
 
@@ -34,48 +43,58 @@
 	--gutter: 1rem;
 	--gap: 1.25rem;
 
-	/* Shape & motion -------------------------------------------------------- */
-	--radius-sm: 6px;
-	--radius: 10px;
-	--radius-lg: 14px;
-	--shadow: 0 10px 30px rgb(60 50 20 / 10%);
-	--ring: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent);
+	/* Shape ----------------------------------------------------------------- */
+	--radius-sm: 9px;
+	--radius: 14px;
+	--radius-lg: 22px;
+	--leaf: 12% 62% 12% 62%; /* two round corners, two sharp: the mark of the app */
+	--shade: #14302a;
+	--shadow: 0 1px 2px color-mix(in srgb, var(--shade) 5%, transparent);
+	--shadow-lift: 0 14px 30px -10px color-mix(in srgb, var(--shade) 28%, transparent);
+	--ring: 0 0 0 4px color-mix(in srgb, var(--sky) 32%, transparent);
 
-	--grain: 0.05;
+	/* Motion ---------------------------------------------------------------- */
+	--ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+	--ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 
-	/* Both fall through to the system stack, which renders the scripts the
-	   Latin webfonts lack. */
+	/* Andika is drawn for people learning to read, and has every pinyin tone mark, Vietnamese and
+	   Cyrillic. Other scripts fall through to the system stack. */
 	--font:
-		'Karla', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans',
+		'Andika', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'Noto Sans',
 		sans-serif;
-	--font-display: 'Fraunces', ui-serif, Georgia, 'Iowan Old Style', 'Times New Roman', serif;
+	--font-display: 'Bricolage Grotesque', var(--font);
 
 	color-scheme: light;
 }
 
 :root[data-theme='dark'] {
-	--bg: #14180f;
-	--surface: #1d2316;
-	--surface-alt: #262e1d;
-	--border: #38402c;
-	--border-strong: #4d573b;
+	--bg: #0b1f1f;
+	--surface: #122b2a;
+	--surface-alt: #1b3936;
+	--border: #274844;
+	--border-strong: #43695f;
 
-	--text: #edeadb;
-	--text-muted: #9aa287;
-	--text-inverse: #14180f;
+	--text: #e9f4e6;
+	--text-muted: #98b5a7;
+	--text-inverse: #0b1f1f;
 
-	--primary: #7cbb5f;
-	--primary-strong: #5d9c45;
-	--primary-soft: #26371c;
-	--accent: #dd8a58;
-	--accent-soft: #3a2818;
-	--warn: #e5bb54;
-	--danger: #e06b52;
-	--amber: #dfa456;
+	--primary: #72d391;
+	--primary-strong: #97e3ac;
+	--primary-edge: #3b9a60;
+	--primary-soft: #1d4a37;
+	--accent: #ff95b6;
+	--accent-soft: #46263a;
+	--sky: #83ccec;
+	--sky-soft: #17394b;
+	--warn: #ffd166;
+	--warn-soft: #463c1e;
+	--danger: #ff8a6b;
+	--danger-soft: #4d2a24;
+	--amber: #ffb556;
 
-	--shadow: 0 12px 34px rgb(0 0 0 / 5%);
-
-	--grain: 0.035;
+	--shade: #020b0c;
+	--shadow: none;
+	--shadow-lift: 0 16px 34px -10px color-mix(in srgb, var(--shade) 80%, transparent);
 
 	color-scheme: dark;
 }
@@ -120,52 +139,20 @@ body {
 	-webkit-font-smoothing: antialiased;
 }
 
-/* Atmosphere: a wash of light, then paper grain, behind everything. */
-body::before,
-body::after {
-	content: '';
-	position: fixed;
-	inset: 0;
-	z-index: -1;
-	pointer-events: none;
-}
-
-body::before {
-	background-image:
-		radial-gradient(
-			120% 55% at 50% -8%,
-			color-mix(in srgb, var(--accent) 12%, transparent),
-			transparent 68%
-		),
-		radial-gradient(
-			90% 45% at 8% 104%,
-			color-mix(in srgb, var(--primary) 10%, transparent),
-			transparent 62%
-		);
-}
-
-body::after {
-	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)'/%3E%3C/svg%3E");
-	background-size: 180px 180px;
-	opacity: var(--grain);
-}
-
 h1,
 h2,
 h3 {
 	margin: 0 0 0.4em;
 	font-family: var(--font-display);
-	line-height: 1.18;
+	line-height: 1.12;
 	font-weight: 700;
-	font-variation-settings: 'SOFT' 26;
-	letter-spacing: -0.005em;
+	letter-spacing: -0.015em;
+	text-wrap: balance;
 }
 
 h1 {
 	font-weight: 800;
-	font-variation-settings:
-		'SOFT' 32,
-		'WONK' 1;
+	letter-spacing: -0.03em;
 }
 
 p {
@@ -173,7 +160,7 @@ p {
 }
 
 a {
-	color: var(--accent);
+	color: var(--primary-strong);
 	font-weight: 700;
 	text-underline-offset: 0.16em;
 	text-decoration-thickness: 1px;
@@ -182,12 +169,12 @@ a {
 /* An outline rather than `--ring`'s shadow, so a control with its own shadow
    still shows its focus. */
 :where(a, button, summary, select):focus-visible {
-	outline: 4px solid color-mix(in srgb, var(--accent) 30%, transparent);
-	outline-offset: 0;
+	outline: 3px solid var(--sky);
+	outline-offset: 2px;
 }
 
 ::selection {
-	background: var(--accent-soft);
+	background: var(--warn-soft);
 	color: var(--text);
 }
 
@@ -208,9 +195,11 @@ a {
 	font-weight: 700;
 	font-size: 0.95rem;
 	line-height: 1.25;
+	text-decoration: none;
 	cursor: pointer;
 	transition:
-		transform 0.08s ease,
+		transform 0.12s var(--ease-out),
+		box-shadow 0.12s var(--ease-out),
 		border-color 0.15s ease,
 		filter 0.15s ease,
 		background 0.15s ease;
@@ -221,7 +210,7 @@ a {
 }
 
 .btn:active:not(:disabled) {
-	transform: translateY(2px);
+	transform: translateY(3px);
 }
 
 .btn:disabled {
@@ -232,15 +221,23 @@ a {
 .btn-primary {
 	background: var(--primary);
 	color: var(--text-inverse);
-	box-shadow: 0 3px 0 var(--primary-strong);
+	box-shadow: 0 4px 0 var(--primary-edge);
 }
 
 .btn-primary:hover:not(:disabled) {
 	filter: brightness(1.04);
 }
 
+.btn-primary .ico {
+	transition: transform 0.2s var(--ease-spring);
+}
+
+.btn-primary:hover .ico {
+	transform: translateX(3px);
+}
+
 .btn-primary:active:not(:disabled) {
-	box-shadow: 0 1px 0 var(--primary-strong);
+	box-shadow: 0 1px 0 var(--primary-edge);
 }
 
 .btn-ghost {
@@ -293,10 +290,8 @@ a {
 .field > .label {
 	display: block;
 	margin-bottom: 0.4rem;
-	font-weight: 700;
-	font-size: 0.74rem;
-	letter-spacing: 0.09em;
-	text-transform: uppercase;
+	font-weight: 600;
+	font-size: 0.88rem;
 	color: var(--text-muted);
 }
 
@@ -313,7 +308,6 @@ a {
 	background: var(--surface);
 	color: var(--text);
 	font: inherit;
-	box-shadow: inset 0 1px 2px rgb(60 50 20 / 6%);
 	transition:
 		border-color 0.15s ease,
 		box-shadow 0.15s ease;
@@ -326,7 +320,7 @@ a {
 
 .input:focus {
 	outline: none;
-	border-color: var(--accent);
+	border-color: var(--sky);
 	box-shadow: var(--ring);
 }
 
@@ -377,20 +371,16 @@ input[type='file'].input::file-selector-button {
 
 /* The small line over a page or section title. */
 .eyebrow {
-	margin: 0 0 0.05rem;
-	font-size: 0.7rem;
-	font-weight: 700;
-	letter-spacing: 0.14em;
-	text-transform: uppercase;
-	color: color-mix(in srgb, var(--accent) 65%, var(--text-muted));
+	margin: 0 0 0.15rem;
+	font-size: 0.9rem;
+	font-weight: 600;
+	color: var(--text-muted);
 }
 
 /* A label over or beside a value. */
 .caps {
-	font-size: 0.7rem;
-	font-weight: 700;
-	letter-spacing: 0.09em;
-	text-transform: uppercase;
+	font-size: 0.82rem;
+	font-weight: 600;
 	color: var(--text-muted);
 }
 
@@ -420,7 +410,7 @@ input[type='file'].input::file-selector-button {
 	flex: 0 0 auto;
 	fill: none;
 	stroke: currentColor;
-	stroke-width: 1.6;
+	stroke-width: 1.8;
 	stroke-linecap: round;
 	stroke-linejoin: round;
 }
@@ -440,11 +430,9 @@ input[type='file'].input::file-selector-button {
 /* The kicker over a challenge. */
 .asked {
 	margin: 0 0 0.4rem;
-	font-size: 0.73rem;
-	font-weight: 700;
-	letter-spacing: 0.11em;
-	text-transform: uppercase;
-	color: color-mix(in srgb, var(--accent) 65%, var(--text-muted));
+	font-size: 0.95rem;
+	font-weight: 600;
+	color: var(--text-muted);
 }
 
 /* Pins a challenge's submit button to the foot of its column. */
@@ -454,8 +442,8 @@ input[type='file'].input::file-selector-button {
 
 /* The pressable skin worn by TapOption and the check tiles. */
 .tap {
-	border: 1.5px solid var(--border);
-	border-bottom-width: 4px;
+	border: 2px solid var(--border);
+	border-bottom-width: 5px;
 	border-radius: var(--radius);
 	background: var(--surface);
 	color: var(--text);
@@ -476,8 +464,8 @@ input[type='file'].input::file-selector-button {
 }
 
 .tap:active:not(:disabled) {
-	transform: translateY(2px);
-	border-bottom-width: 1.5px;
+	transform: translateY(3px);
+	border-bottom-width: 2px;
 }
 
 .tap:focus-visible {
@@ -579,13 +567,22 @@ input[type='file'].input::file-selector-button {
 	}
 }
 
+/* A leaf-shaped badge for an icon; its owner sets the size. */
+.leaf {
+	display: grid;
+	place-items: center;
+	flex: 0 0 auto;
+	border-radius: var(--leaf);
+	background: var(--primary-soft);
+	color: var(--primary-strong);
+}
+
 /* The rule between a card's heading and its body. */
 .stitch {
 	height: 0;
 	margin: 0.9rem 0 1rem;
 	border: 0;
-	border-top: 1px dashed var(--border-strong);
-	opacity: 0.75;
+	border-top: 1px solid var(--border);
 }
 
 /* Session game feel -------------------------------------------------------- */
@@ -631,7 +628,7 @@ input[type='file'].input::file-selector-button {
 @keyframes ll-rise {
 	from {
 		opacity: 0;
-		transform: translateY(9px);
+		transform: translateY(14px);
 	}
 	to {
 		opacity: 1;
@@ -639,17 +636,22 @@ input[type='file'].input::file-selector-button {
 	}
 }
 
-@keyframes ll-confetti-fall {
-	0% {
-		opacity: 0;
-		transform: translateY(-10vh) rotate(0deg);
+/* Out of the ground: the owner sets `transform-origin` to where it is rooted. */
+@keyframes ll-grow {
+	from {
+		transform: scale(0);
 	}
-	10% {
-		opacity: 1;
+}
+
+/* An icon drawn by its own pen. Any path shorter than 40 units. */
+@keyframes ll-draw {
+	from {
+		stroke-dasharray: 40;
+		stroke-dashoffset: 40;
 	}
-	100% {
-		opacity: 0;
-		transform: translateY(105vh) rotate(720deg);
+	to {
+		stroke-dasharray: 40;
+		stroke-dashoffset: 0;
 	}
 }
 
@@ -658,11 +660,11 @@ input[type='file'].input::file-selector-button {
 }
 
 .ll-pop {
-	animation: ll-pop 0.34s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+	animation: ll-pop 0.34s var(--ease-spring) both;
 }
 
 .ll-rise {
-	animation: ll-rise 0.32s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+	animation: ll-rise 0.42s var(--ease-out) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -674,5 +676,61 @@ input[type='file'].input::file-selector-button {
 
 	.btn:active:not(:disabled) {
 		transform: none;
+	}
+}
+
+/* Between pages ------------------------------------------------------------ */
+
+/*
+ * Primary destinations slide the way they lie in the navigation; a page and its parent, in and
+ * out. `data-travel` is set by the root layout. The navigation itself stands still.
+ */
+::view-transition-group(root) {
+	animation-duration: 0.26s;
+}
+
+::view-transition-old(root) {
+	animation: page-out 0.12s ease-in both;
+}
+
+::view-transition-new(root) {
+	animation: page-in 0.26s var(--ease-out) both;
+}
+
+::view-transition-group(navigation) {
+	z-index: 1;
+}
+
+::view-transition-old(navigation) {
+	display: none;
+}
+
+::view-transition-new(navigation) {
+	animation: none;
+}
+
+:root {
+	--travel: 0;
+}
+
+:root[data-travel='forward'] {
+	--travel: 1;
+}
+
+:root[data-travel='back'] {
+	--travel: -1;
+}
+
+@keyframes page-out {
+	to {
+		opacity: 0;
+		transform: translateX(calc(var(--travel) * -14px));
+	}
+}
+
+@keyframes page-in {
+	from {
+		opacity: 0;
+		transform: translateX(calc(var(--travel) * 28px));
 	}
 }

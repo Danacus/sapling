@@ -29,7 +29,7 @@
 </svelte:head>
 
 <main class="shell shell-wide shell-page">
-	<PageHeader title="Review" eyebrow="Remember what you have" />
+	<PageHeader title="Review" />
 	<p class="lead">
 		Flashcards for the words in your garden. What you learn here, practice puts to use.
 	</p>
@@ -37,9 +37,9 @@
 	<Loaded from={decks}>
 		{#snippet children(list)}
 			<div class="decks">
-				{#each list as deck, index (deck.deck)}
+				{#each list as deck (deck.deck)}
 					{@const { title, copy, href, options } = DECKS[deck.deck]}
-					<section class="card ll-rise" style:animation-delay={`${index * 60}ms`}>
+					<section class="card">
 						<h2><a {href}>{title}</a></h2>
 						<p>{copy}</p>
 						<div class="foot">
@@ -62,6 +62,8 @@
 	}
 
 	.decks {
+		position: relative;
+		isolation: isolate;
 		display: grid;
 		gap: var(--gap);
 	}
@@ -72,11 +74,54 @@
 		flex-direction: column;
 		gap: 0.5rem;
 		max-width: none;
+		margin-bottom: 1rem;
+		transition: translate 0.25s var(--ease-out);
+	}
+
+	/* The rest of the deck, under the card on top. */
+	section::before,
+	section::after {
+		content: '';
+		position: absolute;
+		z-index: -1;
+		inset: 0;
+		border: 1px solid var(--border);
+		border-radius: inherit;
+		background: var(--surface);
+		transition: translate 0.3s var(--ease-spring);
+	}
+
+	section::before {
+		translate: 0 0.5rem;
+		scale: 0.965 1;
+	}
+
+	section::after {
+		z-index: -2;
+		translate: 0 1rem;
+		scale: 0.93 1;
+		background: var(--surface-alt);
+	}
+
+	section:hover {
+		translate: 0 -0.35rem;
+	}
+
+	section:hover::before {
+		translate: 0 0.75rem;
+	}
+
+	section:hover::after {
+		translate: 0 1.5rem;
 	}
 
 	h2,
 	section > p {
 		margin: 0;
+	}
+
+	h2 {
+		font-size: 1.8rem;
 	}
 
 	h2 a {

@@ -29,10 +29,8 @@
 
 	.bank-label {
 		margin: 0;
-		font-size: 0.7rem;
-		font-weight: 700;
-		letter-spacing: 0.11em;
-		text-transform: uppercase;
+		font-size: 0.82rem;
+		font-weight: 600;
 		color: var(--text-muted);
 	}
 

@@ -140,8 +140,8 @@
 	}
 
 	.styles button[aria-pressed='true'] {
-		border-color: var(--primary);
-		background: var(--primary-soft);
+		border-color: var(--sky);
+		background: var(--sky-soft);
 	}
 
 	.styles span {

@@ -51,7 +51,7 @@
 		gap: 0.35rem;
 		margin-top: 0.45rem;
 		padding-top: 0.45rem;
-		border-top: 1px dashed var(--border-strong);
+		border-top: 1px solid var(--border);
 		font-size: 0.86rem;
 	}
 

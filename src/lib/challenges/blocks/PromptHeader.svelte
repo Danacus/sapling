@@ -64,7 +64,6 @@
 		margin: 0 0 1.5rem;
 		font-family: var(--font-display);
 		font-weight: 700;
-		font-variation-settings: 'SOFT' 26;
 		line-height: 1.2;
 		letter-spacing: -0.012em;
 		overflow-wrap: anywhere;

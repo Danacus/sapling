@@ -35,19 +35,24 @@
 	}
 
 	button {
-		padding: 0.35rem 0.8rem;
+		padding: 0.4rem 0.9rem;
 		border: 1px solid var(--border-strong);
 		border-radius: 999px;
 		background: var(--surface);
 		color: var(--text-muted);
 		font: inherit;
-		font-size: 0.83rem;
+		font-size: 0.9rem;
 		font-weight: 500;
 		cursor: pointer;
 		transition:
 			border-color 0.15s ease,
 			background 0.15s ease,
-			color 0.15s ease;
+			color 0.15s ease,
+			scale 0.2s var(--ease-spring);
+	}
+
+	button:active:not(:disabled) {
+		scale: 0.94;
 	}
 
 	button:hover:not(:disabled) {
@@ -57,8 +62,8 @@
 	}
 
 	button[aria-pressed='true'] {
-		border-color: var(--primary);
-		background: var(--primary-soft);
+		border-color: var(--sky);
+		background: var(--sky-soft);
 		color: var(--text);
 		font-weight: 700;
 	}

@@ -33,7 +33,7 @@
 	<ul>
 		{#each stats as { icon, count, label } (label)}
 			<li>
-				<span class="mark"><Icon name={icon} /></span>
+				<span class="mark leaf"><Icon name={icon} /></span>
 				<strong>{count}</strong>
 				<span>{label}</span>
 			</li>
@@ -73,13 +73,8 @@
 	}
 
 	.mark {
-		display: grid;
-		place-items: center;
 		width: 2rem;
 		height: 2rem;
-		border-radius: 50%;
-		background: var(--primary-soft);
-		color: var(--primary-strong);
 	}
 
 	strong {

@@ -226,7 +226,6 @@
 		font-family: var(--font-display);
 		font-size: 1.22rem;
 		font-weight: 700;
-		font-variation-settings: 'SOFT' 26;
 		line-height: 1.5;
 		letter-spacing: -0.01em;
 		overflow-wrap: anywhere;
@@ -254,8 +253,8 @@
 
 	.gap.filled {
 		border-bottom-style: solid;
-		border-bottom-color: var(--accent);
-		background: var(--accent-soft);
+		border-bottom-color: var(--sky);
+		background: var(--sky-soft);
 		color: var(--text);
 	}
 
@@ -267,14 +266,14 @@
 	.gap-input {
 		cursor: text;
 		color: var(--text);
-		caret-color: var(--accent);
+		caret-color: var(--sky);
 		max-width: 100%;
 	}
 
 	.gap-input:focus {
 		outline: none;
-		border-bottom-color: var(--accent);
-		background: var(--accent-soft);
+		border-bottom-color: var(--sky);
+		background: var(--sky-soft);
 	}
 
 	.gap:disabled {
@@ -285,7 +284,7 @@
 	.translation {
 		margin: 0 0 1.4rem;
 		padding-left: 0.7rem;
-		border-left: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+		border-left: 2px solid color-mix(in srgb, var(--sky) 45%, transparent);
 		font-size: 0.98rem;
 		font-style: italic;
 	}

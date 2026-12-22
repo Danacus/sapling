@@ -5,9 +5,9 @@
 	let { screen }: { screen: Activity } = $props();
 </script>
 
-<section class="ll-rise" style:animation-delay="60ms">
+<section>
 	<div class="lead">
-		<span class="mark"><Icon name="leaf" size="2.15rem" /></span>
+		<span class="mark leaf"><Icon name="leaf" size="2.15rem" /></span>
 		<span class="now">{screen.streak}</span>
 		<p>
 			<strong>day streak</strong><br />
@@ -35,10 +35,8 @@
 		display: grid;
 		gap: 1rem;
 		padding: 1rem;
-		border: 1px solid var(--border);
-		border-bottom: 3px solid var(--border-strong);
 		border-radius: var(--radius-lg);
-		background: linear-gradient(125deg, var(--primary-soft), var(--surface) 62%);
+		background: var(--warn-soft);
 	}
 
 	.lead {
@@ -48,26 +46,21 @@
 	}
 
 	.mark {
-		display: grid;
-		place-items: center;
-		width: 3.5rem;
-		height: 3.5rem;
-		border-radius: 50%;
-		background: var(--primary);
-		color: var(--text-inverse);
+		width: 3.75rem;
+		height: 3.75rem;
+		background: var(--warn);
+		color: #14302a;
 	}
 
 	.now {
-		color: var(--primary-strong);
 		font-family: var(--font-display);
-		font-size: 2.8rem;
+		font-size: 3.4rem;
 		font-weight: 800;
 		line-height: 1;
 	}
 
 	.lead p {
 		margin: 0;
-		color: var(--text-muted);
 		line-height: 1.25;
 	}
 
@@ -80,7 +73,7 @@
 		grid-template-columns: repeat(3, minmax(0, 1fr));
 		margin: 0;
 		padding-top: 0.8rem;
-		border-top: 1px solid color-mix(in srgb, var(--border-strong) 55%, transparent);
+		border-top: 1px solid color-mix(in srgb, var(--warn) 60%, transparent);
 	}
 
 	dl div {
@@ -88,7 +81,7 @@
 		flex-direction: column-reverse;
 		justify-content: flex-end;
 		padding-inline: 0.6rem;
-		border-left: 1px solid var(--border);
+		border-left: 1px solid color-mix(in srgb, var(--warn) 60%, transparent);
 	}
 
 	dl div:first-child {
@@ -97,14 +90,13 @@
 	}
 
 	dt {
-		font-size: 0.62rem;
-		letter-spacing: 0.05em;
+		color: var(--text);
 	}
 
 	dd {
 		margin: 0;
 		font-family: var(--font-display);
-		font-size: 1.3rem;
+		font-size: 1.5rem;
 		font-weight: 700;
 		font-variant-numeric: tabular-nums;
 	}

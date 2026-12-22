@@ -2,6 +2,7 @@
 	import { getRomanizationMode } from '$lib/prefs';
 	import type { PracticeSummary } from '$lib/types';
 	import Icon from '$lib/ui/Icon.svelte';
+	import Plant from '$lib/ui/Plant.svelte';
 	import SpeakButton from '$lib/ui/SpeakButton.svelte';
 	import EndCard from './EndCard.svelte';
 	import type { Ending } from './ending';
@@ -22,35 +23,36 @@
 	const thriving = $derived(accuracy >= 80);
 	const showReadings = getRomanizationMode() !== 'off';
 
-	const COLORS = ['var(--primary)', 'var(--accent)', 'var(--amber)', 'var(--warn)'];
-	const confetti = Array.from({ length: 36 }, (_, id) => ({
+	const COLORS = ['var(--primary)', 'var(--accent)', 'var(--warn)', 'var(--primary)'];
+	const petals = Array.from({ length: 26 }, (_, id) => ({
 		id,
 		left: Math.round(Math.random() * 100),
-		delay: Math.round(Math.random() * 1600),
-		duration: 2200 + Math.round(Math.random() * 1800),
-		size: 6 + Math.round(Math.random() * 7),
-		color: COLORS[id % COLORS.length],
-		round: id % 3 === 0
+		delay: Math.round(Math.random() * 1800),
+		duration: 3400 + Math.round(Math.random() * 2600),
+		size: 9 + Math.round(Math.random() * 9),
+		color: COLORS[id % COLORS.length]
 	}));
 </script>
 
-<div class="confetti" aria-hidden="true">
-	{#each confetti as piece (piece.id)}
+<div class="petals" aria-hidden="true">
+	{#each petals as { id, left, delay, duration, size, color } (id)}
 		<span
-			class="piece"
-			class:round={piece.round}
-			style="left:{piece.left}%; width:{piece.size}px; height:{piece.size *
-				1.6}px; background:{piece.color}; animation-delay:{piece.delay}ms; animation-duration:{piece.duration}ms;"
+			style:left={`${left}%`}
+			style:width={`${size}px`}
+			style:height={`${size}px`}
+			style:background={color}
+			style:animation-delay={`${delay}ms, ${delay}ms`}
+			style:animation-duration={`${duration}ms, ${duration / 3}ms`}
 		></span>
 	{/each}
 </div>
 
 <EndCard>
-	<p class="summary-mark" aria-hidden="true">
-		<span class="medal" class:thriving>
-			<Icon name={thriving ? 'leaf' : 'sprout'} size="2rem" />
-		</span>
-	</p>
+	<div class="grown" class:thriving aria-hidden="true">
+		<div><Plant species="tulip" ink={1} /></div>
+		<div><Plant species={thriving ? 'blossom' : 'shoot'} /></div>
+		<div><Plant species="daisy" /></div>
+	</div>
 	<h1>Practice done</h1>
 	{#if ending}<p class="lead">{ending.body}</p>{/if}
 
@@ -108,27 +110,30 @@
 </EndCard>
 
 <style>
-	.summary-mark {
-		margin: 0 0 0.9rem;
-		line-height: 1;
-	}
-
-	.medal {
-		display: inline-flex;
-		align-items: center;
+	/* Three plants on the card's own ground line. */
+	.grown {
+		display: flex;
+		align-items: flex-end;
 		justify-content: center;
-		width: 3.4rem;
-		height: 3.4rem;
-		border: 1px dashed var(--border-strong);
-		border-radius: var(--radius);
-		background: color-mix(in srgb, var(--primary-soft) 65%, transparent);
-		color: var(--primary-strong);
-		animation: ll-pop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+		height: 7.5rem;
+		margin-bottom: 1.1rem;
+		border-bottom: 5px solid var(--primary);
+		border-radius: 0 0 6px 6px;
 	}
 
-	.medal.thriving {
-		border-style: solid;
-		border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+	.grown div {
+		transform-origin: 50% 100%;
+		animation: ll-grow 0.8s var(--ease-spring) 0.35s backwards;
+	}
+
+	.grown div:nth-child(2) {
+		margin-inline: -0.6rem;
+		font-size: 1.35rem;
+		animation-delay: 0.15s;
+	}
+
+	.grown div:last-child {
+		animation-delay: 0.5s;
 	}
 
 	.score-hero {
@@ -142,11 +147,8 @@
 
 	.score-number {
 		font-family: var(--font-display);
-		font-size: 2.6rem;
-		font-weight: 700;
-		font-variation-settings:
-			'SOFT' 32,
-			'WONK' 1;
+		font-size: 3.2rem;
+		font-weight: 800;
 		font-variant-numeric: tabular-nums;
 		letter-spacing: -0.025em;
 		line-height: 1;
@@ -154,9 +156,7 @@
 
 	.score-label {
 		font-size: 1rem;
-		font-weight: 700;
-		letter-spacing: 0.1em;
-		text-transform: uppercase;
+		font-weight: 600;
 	}
 
 	.score-hero + .stitch {
@@ -182,9 +182,8 @@
 
 	.stat-value {
 		font-family: var(--font-display);
-		font-size: 1.15rem;
+		font-size: 1.4rem;
 		font-weight: 700;
-		font-variation-settings: 'SOFT' 26;
 		font-variant-numeric: tabular-nums;
 		line-height: 1.15;
 	}
@@ -200,10 +199,8 @@
 	}
 
 	.stat-label {
-		font-size: 0.62rem;
-		font-weight: 700;
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
+		font-size: 0.82rem;
+		font-weight: 600;
 		color: var(--text-muted);
 		text-wrap: balance;
 	}
@@ -216,11 +213,9 @@
 	.new-words h2 {
 		margin: 0;
 		font-family: var(--font);
-		font-size: 0.7rem;
-		font-weight: 700;
-		letter-spacing: 0.11em;
-		text-transform: uppercase;
-		color: color-mix(in srgb, var(--accent) 65%, var(--text-muted));
+		font-size: 0.82rem;
+		font-weight: 600;
+		color: var(--text-muted);
 	}
 
 	.new-words h2 + .stitch {
@@ -264,7 +259,6 @@
 		font-family: var(--font-display);
 		font-size: 1.05rem;
 		font-weight: 700;
-		font-variation-settings: 'SOFT' 26;
 		overflow-wrap: anywhere;
 	}
 
@@ -279,7 +273,7 @@
 		overflow-wrap: anywhere;
 	}
 
-	.confetti {
+	.petals {
 		position: fixed;
 		inset: 0;
 		overflow: hidden;
@@ -287,40 +281,57 @@
 		z-index: 0;
 	}
 
-	.piece {
+	.petals span {
 		position: absolute;
-		top: -10vh;
-		border-radius: 2px;
-		animation-name: ll-confetti-fall;
-		animation-timing-function: linear;
-		animation-fill-mode: both;
+		top: 0;
+		border-radius: 0 80% 0 80%;
+		animation:
+			fall linear both,
+			flutter ease-in-out infinite alternate;
 	}
 
-	.piece.round {
-		border-radius: 999px;
+	@keyframes fall {
+		from {
+			translate: 0 -10vh;
+		}
+		80% {
+			opacity: 1;
+		}
+		to {
+			opacity: 0;
+			translate: 0 100vh;
+		}
+	}
+
+	@keyframes flutter {
+		from {
+			transform: translateX(-1.4rem) rotate(-50deg);
+		}
+		to {
+			transform: translateX(1.4rem) rotate(70deg);
+		}
 	}
 
 	@media (min-width: 48rem) {
 		.score-number {
-			font-size: 3.2rem;
+			font-size: 4rem;
 		}
 
 		.stat-value {
-			font-size: 1.35rem;
+			font-size: 1.6rem;
 		}
 
 		.stat-label {
-			font-size: 0.68rem;
-			letter-spacing: 0.09em;
+			font-size: 0.9rem;
 		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.confetti {
+		.petals {
 			display: none;
 		}
 
-		.medal {
+		.grown div {
 			animation: none;
 		}
 	}

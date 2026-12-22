@@ -95,7 +95,7 @@
 		font-size: 1.15rem;
 		font-weight: 500;
 		line-height: 1.5;
-		caret-color: var(--accent);
+		caret-color: var(--sky);
 		resize: none;
 	}
 

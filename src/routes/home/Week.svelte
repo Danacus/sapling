@@ -14,7 +14,7 @@
 	);
 </script>
 
-<section class="card ll-rise" style:animation-delay="250ms">
+<section class="card">
 	<CardHead eyebrow="Last seven days" title="Activity">
 		<a href="/activity">History</a>
 	</CardHead>
@@ -22,7 +22,10 @@
 		{#each week as { day, total }, index (day)}
 			<div class="day" class:today={index === week.length - 1}>
 				<div class="track">
-					{#if total > 0}<span style:height={`${height(total)}%`}></span>{/if}
+					{#if total > 0}
+						<span style:height={`${height(total)}%`} style:animation-delay={`${300 + index * 55}ms`}
+						></span>
+					{/if}
 				</div>
 				{letter(day)}
 			</div>
@@ -52,8 +55,8 @@
 		align-items: center;
 		gap: 0.35rem;
 		color: var(--text-muted);
-		font-size: 0.68rem;
-		font-weight: 700;
+		font-size: 0.8rem;
+		font-weight: 600;
 	}
 
 	.track {
@@ -62,7 +65,7 @@
 		flex: 1;
 		align-items: flex-end;
 		overflow: hidden;
-		border-radius: 4px 4px 2px 2px;
+		border-radius: 0 1.1rem 0 0.35rem;
 		background: color-mix(in srgb, var(--surface-alt) 60%, transparent);
 	}
 
@@ -70,6 +73,14 @@
 		width: 100%;
 		border-radius: inherit;
 		background: var(--primary);
+		transform-origin: bottom;
+		animation: rise 0.6s var(--ease-out) backwards;
+	}
+
+	@keyframes rise {
+		from {
+			transform: scaleY(0);
+		}
 	}
 
 	.today {
@@ -77,10 +88,16 @@
 	}
 
 	.today .track span {
-		background: var(--accent);
+		background: var(--warn);
 	}
 
 	.hint {
 		margin-top: 0.75rem;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.track span {
+			animation: none;
+		}
 	}
 </style>

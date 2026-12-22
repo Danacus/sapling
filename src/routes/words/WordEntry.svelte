@@ -120,7 +120,7 @@
 	}
 
 	button:hover .caret {
-		color: var(--accent);
+		color: var(--primary);
 	}
 
 	.open .caret {
@@ -180,7 +180,7 @@
 	.detail {
 		margin: 0 0 0.9rem 0.55rem;
 		padding-left: 0.9rem;
-		border-left: 1px dashed var(--border-strong);
+		border-left: 1px solid var(--border);
 	}
 
 	@media (min-width: 48rem) {
@@ -216,7 +216,7 @@
 			grid-column: 1 / -1;
 			margin: 0;
 			padding: 0.9rem 1.1rem 1rem;
-			border: 1px dashed var(--border-strong);
+			border: 1px solid var(--border);
 			border-radius: var(--radius);
 		}
 	}

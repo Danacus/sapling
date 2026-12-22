@@ -1,13 +1,13 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
-	let { eyebrow, title, children }: { eyebrow: string; title: string; children?: Snippet } =
+	let { eyebrow, title, children }: { eyebrow?: string; title: string; children?: Snippet } =
 		$props();
 </script>
 
 <header>
 	<div>
-		<p class="eyebrow">{eyebrow}</p>
+		{#if eyebrow}<p class="eyebrow">{eyebrow}</p>{/if}
 		<h2>{title}</h2>
 	</div>
 	{@render children?.()}
@@ -28,13 +28,13 @@
 
 	h2 {
 		margin: 0;
-		font-size: 1.45rem;
+		font-size: 1.5rem;
 	}
 
 	header > :global(a) {
 		flex: 0 0 auto;
 		color: var(--primary-strong);
-		font-size: 0.8rem;
+		font-size: 0.92rem;
 		text-decoration: none;
 	}
 

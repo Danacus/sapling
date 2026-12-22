@@ -103,7 +103,7 @@
 	.meaning {
 		margin: 0 0 1.5rem;
 		padding-left: 0.7rem;
-		border-left: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+		border-left: 2px solid color-mix(in srgb, var(--sky) 45%, transparent);
 		font-size: 0.98rem;
 		font-style: italic;
 		overflow-wrap: anywhere;

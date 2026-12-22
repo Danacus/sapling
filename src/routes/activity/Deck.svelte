@@ -31,7 +31,7 @@
 </script>
 
 <section class="card ll-rise" style:animation-delay="210ms">
-	<CardHead eyebrow="Your deck" title="Cards over time">
+	<CardHead title="Cards over time">
 		<p class="when" aria-live="polite">{at === last ? 'Today' : longDay(deck.from, at)}</p>
 	</CardHead>
 	<dl>

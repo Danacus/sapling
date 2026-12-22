@@ -248,7 +248,7 @@
 		top: 0;
 		bottom: 0;
 		left: 50%;
-		border-left: 1px dashed var(--border-strong);
+		border-left: 1px solid var(--border);
 		opacity: 0.75;
 		pointer-events: none;
 	}

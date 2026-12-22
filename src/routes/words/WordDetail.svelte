@@ -118,7 +118,7 @@
 	.forget {
 		margin-top: 1rem;
 		padding-top: 0.75rem;
-		border-top: 1px dashed var(--border);
+		border-top: 1px solid var(--border);
 	}
 
 	.forget p {

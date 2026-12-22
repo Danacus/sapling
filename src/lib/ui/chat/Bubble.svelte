@@ -31,10 +31,10 @@
 	}
 
 	.mine .bubble {
-		border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+		border-color: color-mix(in srgb, var(--sky) 40%, transparent);
 		border-bottom-left-radius: var(--radius);
 		border-bottom-right-radius: 4px;
-		background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+		background: color-mix(in srgb, var(--sky) 14%, var(--surface));
 	}
 
 	@media (prefers-reduced-motion: reduce) {

@@ -203,10 +203,8 @@
 
 	.word-status {
 		margin: 0.5rem 0 0;
-		font-size: 0.78rem;
-		font-weight: 700;
-		letter-spacing: 0.06em;
-		text-transform: uppercase;
+		font-size: 0.82rem;
+		font-weight: 600;
 		color: var(--text-muted);
 	}
 

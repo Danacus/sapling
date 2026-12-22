@@ -178,7 +178,6 @@
 		font-family: var(--font-display);
 		font-size: 1.2rem;
 		font-weight: 700;
-		font-variation-settings: 'SOFT' 26;
 		line-height: 1.65;
 		letter-spacing: -0.01em;
 		overflow-wrap: anywhere;
@@ -208,9 +207,9 @@
 	}
 
 	.gap.active {
-		border-bottom-color: var(--accent);
-		background: var(--accent-soft);
-		color: var(--accent);
+		border-bottom-color: var(--sky);
+		background: var(--sky-soft);
+		color: var(--sky);
 	}
 
 	.gap.filled {

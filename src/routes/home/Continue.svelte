@@ -13,14 +13,14 @@
 				: 'Continue reading';
 </script>
 
-<section class="card ll-rise" style:animation-delay="130ms">
-	<CardHead eyebrow="Pick up where you left off" title="Continue">
+<section class="card">
+	<CardHead title="Continue">
 		<a href="/explore">All activities</a>
 	</CardHead>
 	{#each resume as item (`${item.kind}-${item.id}`)}
 		{@const talk = item.kind === 'conversation'}
 		<a class="row" href={`/${talk ? 'converse' : 'read'}/${item.id}`}>
-			<span class="mark"><Icon name={talk ? 'conversation' : 'book'} /></span>
+			<span class="mark leaf"><Icon name={talk ? 'conversation' : 'book'} /></span>
 			<span class="copy">
 				<strong>{item.title}</strong>
 				<small>{metaOf(item)}</small>
@@ -52,13 +52,8 @@
 	}
 
 	.mark {
-		display: grid;
-		place-items: center;
 		width: 2.5rem;
 		height: 2.5rem;
-		border-radius: var(--radius);
-		background: var(--primary-soft);
-		color: var(--primary-strong);
 	}
 
 	.copy {
@@ -70,7 +65,7 @@
 		overflow: hidden;
 		color: var(--text);
 		font-family: var(--font-display);
-		font-size: 1.05rem;
+		font-size: 1.12rem;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
@@ -86,9 +81,9 @@
 		gap: 0.6rem;
 		margin-top: 0.6rem;
 		padding-top: 0.75rem;
-		border-top: 1px dashed var(--border-strong);
+		border-top: 1px solid var(--border);
 		color: var(--primary-strong);
-		font-size: 0.85rem;
+		font-size: 0.95rem;
 		text-decoration: none;
 	}
 

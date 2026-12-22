@@ -62,7 +62,7 @@
 		flex-direction: column;
 		gap: 0.7rem;
 		padding: 0.35rem 0.1rem 0.35rem 0.9rem;
-		border-left: 1px dashed var(--border-strong);
+		border-left: 1px solid var(--border);
 	}
 
 	.text {

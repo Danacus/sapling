@@ -1,23 +1,11 @@
 <script lang="ts">
 	import { page } from '$app/state';
 
+	import { DESTINATIONS, destinationOf } from './destinations';
 	import AppMenu from './AppMenu.svelte';
 	import Icon from './Icon.svelte';
-	import type { IconName } from './icons';
 
-	/** `owns` says which paths light a destination up. */
-	const DESTINATIONS: { label: string; href: string; icon: IconName; owns: RegExp }[] = [
-		{ label: 'Today', href: '/', icon: 'home', owns: /^\/($|activity)/ },
-		{ label: 'Review', href: '/review', icon: 'cards', owns: /^\/(review|write)/ },
-		{ label: 'Practice', href: '/learn', icon: 'sheet', owns: /^\/learn/ },
-		{
-			label: 'Explore',
-			href: '/explore',
-			icon: 'compass',
-			owns: /^\/(explore|read|converse|chat)/
-		},
-		{ label: 'Garden', href: '/words', icon: 'leaf', owns: /^\/words/ }
-	];
+	const current = $derived(destinationOf(page.url.pathname));
 </script>
 
 <nav class="app-nav" aria-label="Main navigation">
@@ -27,13 +15,10 @@
 			<span>Sapling</span>
 		</a>
 
-		<div class="destinations">
-			{#each DESTINATIONS as { label, href, icon, owns } (href)}
-				<a
-					class="destination"
-					{href}
-					aria-current={owns.test(page.url.pathname) ? 'page' : undefined}
-				>
+		<div class="destinations" style:--at={current}>
+			{#if current >= 0}<span class="marker"></span>{/if}
+			{#each DESTINATIONS as { label, href, icon }, index (href)}
+				<a class="destination" {href} aria-current={index === current ? 'page' : undefined}>
 					<Icon name={icon} size="var(--nav-icon)" />
 					<span>{label}</span>
 				</a>
@@ -52,8 +37,8 @@
 		inset: auto 0 0;
 		border-top: 1px solid var(--border);
 		background: color-mix(in srgb, var(--surface) 94%, transparent);
-		box-shadow: 0 -8px 24px rgb(38 48 31 / 8%);
 		backdrop-filter: blur(14px);
+		view-transition-name: navigation;
 	}
 
 	.inner {
@@ -71,12 +56,27 @@
 	}
 
 	.destinations {
+		position: relative;
+		container-type: inline-size;
 		display: grid;
 		grid-template-columns: repeat(5, minmax(0, 1fr));
-		gap: 0.2rem;
+	}
+
+	/* One marker that moves, rather than five that light up. */
+	.marker {
+		position: absolute;
+		top: 0.15rem;
+		left: calc(10% - 1.55rem);
+		width: 3.1rem;
+		height: 2rem;
+		border-radius: var(--leaf);
+		background: var(--primary-soft);
+		translate: calc(var(--at) * var(--step, 100cqw / 5)) 0;
+		transition: translate 0.42s var(--ease-spring);
 	}
 
 	.destination {
+		position: relative;
 		display: flex;
 		min-width: 0;
 		min-height: 3.6rem;
@@ -86,27 +86,40 @@
 		gap: 0.15rem;
 		border-radius: var(--radius);
 		color: var(--text-muted);
-		font-size: 0.69rem;
+		font-size: clamp(0.65rem, 3.1vw, 0.75rem);
+		font-weight: 600;
 		text-decoration: none;
+		transition: color 0.2s ease;
+	}
+
+	.destination :global(.ico) {
+		transition: scale 0.3s var(--ease-spring);
+	}
+
+	.destination:hover {
+		color: var(--text);
+	}
+
+	.destination:active :global(.ico) {
+		scale: 0.82;
 	}
 
 	.destination[aria-current] {
-		background: color-mix(in srgb, var(--primary-soft) 70%, transparent);
 		color: var(--primary-strong);
 	}
 
 	@media (min-width: 48rem) {
 		.app-nav {
-			--nav-icon: 1rem;
+			--nav-icon: 1.1rem;
+			--step: 5.8rem;
 			position: sticky;
 			inset: 0 0 auto;
 			border-top: 0;
 			border-bottom: 1px solid var(--border);
-			box-shadow: 0 6px 24px rgb(38 48 31 / 5%);
 		}
 
 		.inner {
-			grid-template-columns: minmax(8rem, 1fr) auto minmax(8rem, 1fr);
+			grid-template-columns: minmax(6.2rem, 1fr) auto minmax(6.2rem, 1fr);
 			align-items: center;
 			gap: 1rem;
 			padding-block: 0.55rem;
@@ -119,7 +132,9 @@
 			gap: 0.45rem;
 			color: var(--text);
 			font-family: var(--font-display);
-			font-size: 1.05rem;
+			font-size: 1.3rem;
+			font-weight: 800;
+			letter-spacing: -0.03em;
 			text-decoration: none;
 		}
 
@@ -128,19 +143,34 @@
 		}
 
 		.destinations {
-			display: flex;
-			padding: 0.2rem;
-			border: 1px solid var(--border);
-			border-radius: calc(var(--radius) + 2px);
-			background: color-mix(in srgb, var(--bg) 65%, var(--surface));
+			grid-template-columns: repeat(5, var(--step));
+		}
+
+		.marker {
+			top: 0;
+			left: 0;
+			width: var(--step);
+			height: 100%;
+			border-radius: 0.35rem 1.15rem;
 		}
 
 		.destination {
 			min-height: 2.35rem;
-			padding: 0.25rem 0.8rem;
 			flex-direction: row;
-			gap: 0.4rem;
-			font-size: 0.82rem;
+			gap: 0.45rem;
+			font-size: 0.92rem;
+		}
+	}
+
+	@media (min-width: 72rem) {
+		.app-nav {
+			--step: 7rem;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.marker {
+			transition: none;
 		}
 	}
 </style>

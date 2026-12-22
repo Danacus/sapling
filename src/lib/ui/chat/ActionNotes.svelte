@@ -24,7 +24,7 @@
 		gap: 0.4rem;
 		margin-top: 0.6rem;
 		padding-top: 0.55rem;
-		border-top: 1px dashed var(--border-strong);
+		border-top: 1px solid var(--border);
 	}
 
 	.chip {

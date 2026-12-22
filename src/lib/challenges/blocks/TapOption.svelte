@@ -122,7 +122,6 @@
 		font-family: var(--font-display);
 		font-size: 1.1rem;
 		font-weight: 700;
-		font-variation-settings: 'SOFT' 26;
 	}
 
 	.opt.inline:hover:not(:disabled) {
@@ -154,8 +153,8 @@
 	}
 
 	.opt.selected {
-		border-color: var(--accent);
-		background: var(--accent-soft);
+		border-color: var(--sky);
+		background: var(--sky-soft);
 	}
 
 	.opt.inline.selected {
@@ -203,9 +202,9 @@
 	}
 
 	.opt.selected .key {
-		border-color: var(--accent);
-		background: color-mix(in srgb, var(--accent) 14%, transparent);
-		color: var(--accent);
+		border-color: var(--sky);
+		background: color-mix(in srgb, var(--sky) 14%, transparent);
+		color: var(--sky);
 	}
 
 	@media (pointer: coarse) {

@@ -18,7 +18,7 @@
 			{#each GRADES as { grade, label }, index (grade)}
 				<button
 					type="button"
-					class="btn"
+					class="btn {label.toLowerCase()}"
 					class:btn-primary={label === 'Good'}
 					disabled={sitting.saving.busy}
 					onclick={() => sitting.grade(grade)}
@@ -51,8 +51,8 @@
 	}
 
 	small {
-		font-weight: 400;
-		opacity: 0.8;
+		font-weight: 500;
+		opacity: 0.85;
 	}
 
 	.grades {
@@ -66,6 +66,36 @@
 		flex-direction: column;
 		gap: 0.15rem;
 		padding: 0.5rem 0.25rem;
+	}
+
+	/* From forgotten to effortless, by hue. */
+	.again,
+	.hard,
+	.easy {
+		background: var(--tint);
+		color: color-mix(in srgb, var(--hue) 65%, var(--text));
+		box-shadow: 0 4px 0 color-mix(in srgb, var(--hue) 45%, var(--tint));
+	}
+
+	.again:active:not(:disabled),
+	.hard:active:not(:disabled),
+	.easy:active:not(:disabled) {
+		box-shadow: 0 1px 0 color-mix(in srgb, var(--hue) 45%, var(--tint));
+	}
+
+	.again {
+		--hue: var(--danger);
+		--tint: var(--danger-soft);
+	}
+
+	.hard {
+		--hue: var(--amber);
+		--tint: var(--warn-soft);
+	}
+
+	.easy {
+		--hue: var(--sky);
+		--tint: var(--sky-soft);
 	}
 
 	@media (min-width: 48rem) {

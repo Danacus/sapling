@@ -26,7 +26,7 @@
 <div class="choices">
 	{#each CHOICES as { start, icon, title, copy } (start)}
 		<button type="button" {disabled} onclick={() => onchoose(start)}>
-			<span class="mark"><Icon name={icon} size="1.35rem" /></span>
+			<span class="mark leaf"><Icon name={icon} size="1.35rem" /></span>
 			<span class="copy">
 				<strong>{title}</strong>
 				<span>{copy}</span>
@@ -58,7 +58,7 @@
 
 	button:hover:not(:disabled) {
 		border-color: var(--border-strong);
-		box-shadow: 0 14px 34px rgb(60 50 20 / 14%);
+		box-shadow: var(--shadow-lift);
 	}
 
 	button:disabled {
@@ -67,13 +67,8 @@
 	}
 
 	.mark {
-		display: grid;
-		place-items: center;
 		width: 2.75rem;
 		height: 2.75rem;
-		border-radius: var(--radius);
-		background: var(--primary-soft);
-		color: var(--primary-strong);
 	}
 
 	.copy {

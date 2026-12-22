@@ -12,7 +12,7 @@
 	);
 </script>
 
-<div class="tiles ll-rise" role="group" aria-label="Filter words">
+<div class="tiles" role="group" aria-label="Filter words">
 	{#each tiles as { value, label, count } (value)}
 		<button type="button" aria-pressed={filter === value} onclick={() => (filter = value)}>
 			<span class="count" class:waiting={count > 0 && (value === 'due' || value === 'leech')}>
@@ -50,13 +50,13 @@
 	}
 
 	button[aria-pressed='true'] {
-		border-color: var(--primary);
-		background: var(--primary-soft);
+		border-color: var(--sky);
+		background: var(--sky-soft);
 	}
 
 	.count {
 		font-family: var(--font-display);
-		font-size: 1.3rem;
+		font-size: 1.5rem;
 		font-weight: 700;
 		font-variant-numeric: tabular-nums;
 		line-height: 1.15;
@@ -67,6 +67,6 @@
 	}
 
 	.caps {
-		font-size: 0.63rem;
+		font-size: 0.78rem;
 	}
 </style>

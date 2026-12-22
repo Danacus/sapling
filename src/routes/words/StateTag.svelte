@@ -17,10 +17,8 @@
 		/* Toward the ink, so the label keeps its contrast in both themes. */
 		color: color-mix(in srgb, var(--hue) 60%, var(--text));
 		font-family: var(--font);
-		font-size: 0.63rem;
-		font-weight: 700;
-		letter-spacing: 0.07em;
-		text-transform: uppercase;
+		font-size: 0.82rem;
+		font-weight: 600;
 		white-space: nowrap;
 	}
 

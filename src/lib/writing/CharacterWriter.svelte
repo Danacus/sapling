@@ -53,10 +53,10 @@
 			padding: 12,
 			showOutline: outline,
 			showCharacter: false,
-			strokeColor: color('--text', '#26301f'),
-			outlineColor: color('--border', '#ddd3bd'),
-			highlightColor: color('--accent', '#a34822'),
-			drawingColor: color('--primary', '#3c7030'),
+			strokeColor: color('--text', '#14302a'),
+			outlineColor: color('--border', '#cfdec8'),
+			highlightColor: color('--accent', '#b3235a'),
+			drawingColor: color('--primary', '#1f7d49'),
 			onLoadCharDataSuccess: () => {
 				if (live) ready = true;
 			},

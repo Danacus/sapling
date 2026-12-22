@@ -23,11 +23,7 @@
 <svelte:head><title>Sapling · Activity</title></svelte:head>
 
 <main class="shell shell-broad shell-page">
-	<PageHeader
-		title="Activity"
-		eyebrow="Your growing rhythm"
-		back={{ href: '/', label: 'Back to Today' }}
-	/>
+	<PageHeader title="Activity" back={{ href: '/', label: 'Back to Today' }} />
 
 	<Loaded from={history}>
 		{#snippet children(screen)}

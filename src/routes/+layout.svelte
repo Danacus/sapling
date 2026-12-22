@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
-	import { afterNavigate, goto } from '$app/navigation';
+	import { afterNavigate, goto, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 
 	import favicon from '$lib/assets/favicon.svg';
@@ -11,6 +11,8 @@
 	import { errorMessage } from '$lib/errors';
 	import { preloadReloadGuard } from '$lib/ui/preload-reload';
 	import AppNav from '$lib/ui/AppNav.svelte';
+	import { travelBetween } from '$lib/ui/destinations';
+	import { motionMs } from '$lib/ui/motion';
 	import { applyTheme, getThemeMode } from '$lib/prefs';
 	import Spinner from '$lib/ui/Spinner.svelte';
 	import TaskTray from '$lib/ui/TaskTray.svelte';
@@ -46,6 +48,24 @@
 		: undefined;
 
 	afterNavigate((navigation) => preloadGuard?.onNavigated(navigation));
+
+	/** The page change is drawn by `app.css`; without the API, or with reduced motion, it just happens. */
+	onNavigate((navigation) => {
+		const from = navigation.from?.url.pathname;
+		const to = navigation.to?.url.pathname;
+		if (!from || !to || from === to) return;
+		if (!document.startViewTransition || motionMs(1) === 0) return;
+		document.documentElement.dataset.travel = travelBetween(from, to);
+		return new Promise((swap) => {
+			const transition = document.startViewTransition(async () => {
+				swap();
+				await navigation.complete;
+			});
+			// A newer navigation skips this one, which rejects; the page has changed all the same.
+			transition.ready.catch(() => {});
+			transition.finished.catch(() => {});
+		});
+	});
 
 	if (browser) {
 		window.addEventListener('vite:preloadError', (event) => {

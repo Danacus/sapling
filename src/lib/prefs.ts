@@ -14,7 +14,7 @@ export function applyTheme(mode: ThemeMode): void {
 		mode === 'dark' || (mode === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
 	document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 	const themeColor = document.querySelector<HTMLMetaElement>('#sapling-theme-color');
-	if (themeColor) themeColor.content = dark ? '#14180f' : '#f4efe4';
+	if (themeColor) themeColor.content = dark ? '#0b1f1f' : '#edf4e9';
 }
 
 /** `adaptive` hides a word's reading as its card strengthens. */

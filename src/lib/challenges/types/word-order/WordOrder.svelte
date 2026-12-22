@@ -145,7 +145,7 @@
 	}
 
 	.tray.filled {
-		border-bottom-color: var(--accent);
+		border-bottom-color: var(--sky);
 	}
 
 	.slot {

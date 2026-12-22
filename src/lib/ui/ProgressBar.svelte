@@ -23,28 +23,18 @@
 	.bar {
 		width: 100%;
 		height: 0.55rem;
-		border: 1px solid var(--border);
-		border-radius: 3px;
+		border-radius: 999px;
 		background: var(--surface-alt);
-		box-shadow: inset 0 1px 2px rgb(60 50 20 / 8%);
 		overflow: hidden;
 	}
 
 	.fill {
 		position: relative;
 		height: 100%;
-		border-radius: 2px;
-		transition:
-			width 0.35s cubic-bezier(0.2, 0.7, 0.3, 1),
-			background 0.3s ease;
-	}
-
-	.fill::after {
-		content: '';
-		position: absolute;
-		inset: 0;
 		border-radius: inherit;
-		background: linear-gradient(rgb(255 255 255 / 24%), rgb(255 255 255 / 0%) 65%);
+		transition:
+			width 0.6s var(--ease-out),
+			background 0.3s ease;
 	}
 
 	@media (prefers-reduced-motion: reduce) {

@@ -43,7 +43,7 @@
 </script>
 
 <section class="card ll-rise" style:animation-delay="120ms">
-	<CardHead eyebrow="Month in view" title={monthTitle(month)}>
+	<CardHead title={monthTitle(month)}>
 		<div class="nav">
 			{#if !isCurrentMonth}
 				<button type="button" class="btn btn-ghost btn-small" onclick={() => onselect(today)}>
@@ -178,11 +178,11 @@
 	}
 
 	.day.today {
-		border-color: var(--accent);
+		border-color: var(--sky);
 	}
 
 	.day[aria-pressed='true'] {
-		box-shadow: 0 0 0 3px var(--accent);
+		box-shadow: 0 0 0 3px var(--sky);
 	}
 
 	.key {

@@ -2,36 +2,41 @@
 	import Icon from '$lib/ui/Icon.svelte';
 	import type { IconName } from '$lib/ui/icons';
 
-	const DOORS: { title: string; copy: string; href: string; icon: IconName }[] = [
+	const DOORS: { title: string; copy: string; href: string; icon: IconName; tint: string }[] = [
 		{
 			title: 'Check what you know',
 			copy: 'Tap the words you recognise to fill your garden quickly.',
 			href: '/explore/check',
-			icon: 'tiles'
+			icon: 'tiles',
+			tint: 'growth'
 		},
 		{
 			title: 'Have a conversation',
 			copy: 'Talk through a scene and collect useful words from what you say.',
 			href: '/converse',
-			icon: 'conversation'
+			icon: 'conversation',
+			tint: 'bloom'
 		},
 		{
 			title: 'Read or watch',
 			copy: 'Import a YouTube video or a text, or have one written at your level.',
 			href: '/read',
-			icon: 'book'
+			icon: 'book',
+			tint: 'sky'
 		},
 		{
 			title: 'Read a textbook',
 			copy: 'Open a textbook PDF and see the words you know marked on the page.',
 			href: '/read/pdf',
-			icon: 'page'
+			icon: 'page',
+			tint: 'pollen'
 		},
 		{
 			title: 'Ask the assistant',
 			copy: 'Add, look up, edit, or organise words in plain language.',
 			href: '/chat',
-			icon: 'chat'
+			icon: 'chat',
+			tint: 'dusk'
 		}
 	];
 </script>
@@ -41,8 +46,7 @@
 </svelte:head>
 
 <main class="shell shell-broad">
-	<header class="ll-rise">
-		<p class="eyebrow">Find something new</p>
+	<header>
 		<h1>Explore</h1>
 		<p>
 			Meet your language in context. Words you choose here become part of your garden and return
@@ -51,9 +55,9 @@
 	</header>
 
 	<div class="doors">
-		{#each DOORS as { title, copy, href, icon }, index (href)}
-			<a class="card door ll-rise" style:animation-delay={`${100 + index * 60}ms`} {href}>
-				<span class="mark"><Icon name={icon} size="1.35rem" /></span>
+		{#each DOORS as { title, copy, href, icon, tint } (href)}
+			<a class="door {tint}" {href}>
+				<span class="mark"><Icon name={icon} size="1.7rem" /></span>
 				<span class="copy">
 					<strong>{title}</strong>
 					<span>{copy}</span>
@@ -99,26 +103,65 @@
 		grid-template-columns: auto minmax(0, 1fr) auto;
 		align-items: center;
 		gap: 1rem;
-		max-width: none;
 		padding: 1.35rem;
+		border-radius: var(--radius-lg);
+		background: var(--tint);
 		color: var(--text);
 		font-weight: 400;
 		text-decoration: none;
+		transition:
+			translate 0.25s var(--ease-out),
+			box-shadow 0.25s var(--ease-out);
+	}
+
+	.growth {
+		--tint: var(--primary-soft);
+		--ink: var(--primary-strong);
+	}
+
+	.bloom {
+		--tint: var(--accent-soft);
+		--ink: var(--accent);
+	}
+
+	.sky {
+		--tint: var(--sky-soft);
+		--ink: var(--sky);
+	}
+
+	.pollen {
+		--tint: var(--warn-soft);
+		--ink: color-mix(in srgb, var(--amber) 70%, var(--text));
+	}
+
+	.dusk {
+		--tint: var(--surface-alt);
+		--ink: var(--text);
 	}
 
 	.door:hover {
-		border-color: var(--border-strong);
-		box-shadow: 0 14px 34px rgb(60 50 20 / 14%);
+		translate: 0 -4px;
+		box-shadow: var(--shadow-lift);
 	}
 
 	.mark {
 		display: grid;
 		place-items: center;
-		width: 3rem;
-		height: 3rem;
-		border-radius: var(--radius);
-		background: var(--primary-soft);
-		color: var(--primary-strong);
+		border-radius: var(--leaf);
+		width: 3.4rem;
+		height: 3.4rem;
+		background: var(--ink);
+		color: var(--tint);
+		transition: border-radius 0.35s var(--ease-out);
+	}
+
+	/* The leaf turns over. */
+	.door:hover .mark {
+		border-radius: 62% 12% 62% 12%;
+	}
+
+	.door:hover .arrow {
+		translate: 5px 0;
 	}
 
 	.copy {
@@ -130,17 +173,19 @@
 
 	.copy strong {
 		font-family: var(--font-display);
-		font-size: 1.2rem;
+		font-size: 1.4rem;
+		letter-spacing: -0.02em;
+		line-height: 1.15;
 	}
 
 	.copy span {
-		color: var(--text-muted);
 		line-height: 1.4;
 	}
 
 	.arrow {
 		display: flex;
-		color: var(--accent);
+		color: var(--ink);
+		transition: translate 0.25s var(--ease-out);
 	}
 
 	/* Two, two and a full row; then three over two, on six tracks. */

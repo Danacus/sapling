@@ -150,11 +150,9 @@
 	}
 
 	.origin {
-		font-size: 0.68rem;
-		font-weight: 700;
-		letter-spacing: 0.12em;
-		text-transform: uppercase;
-		color: color-mix(in srgb, var(--accent) 65%, var(--text-muted));
+		font-size: 0.82rem;
+		font-weight: 600;
+		color: var(--text-muted);
 	}
 
 	.name {
@@ -188,10 +186,6 @@
 		width: 1.1rem;
 		height: 1.1rem;
 		margin: 0;
-	}
-
-	.status :global(.spinner)::after {
-		display: none;
 	}
 
 	.hint {

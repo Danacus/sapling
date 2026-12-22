@@ -64,7 +64,7 @@
 		gap: 0.6rem 1rem;
 		margin-top: 1.25rem;
 		padding-top: 1rem;
-		border-top: 1px dashed var(--border);
+		border-top: 1px solid var(--border);
 	}
 
 	.keys {

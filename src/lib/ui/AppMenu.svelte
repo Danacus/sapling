@@ -41,10 +41,7 @@
 		{#if !choosing}
 			<div class="view">
 				<div class="heading">
-					<div>
-						<p class="caps">Your Sapling</p>
-						<strong>More</strong>
-					</div>
+					<strong>More</strong>
 				</div>
 				<button type="button" class="row current" onclick={() => (choosing = true)}>
 					<span class="initial" aria-hidden="true">{initial(active?.targetLanguage)}</span>
@@ -63,7 +60,6 @@
 				<div class="heading">
 					<IconButton icon="back" framed label="Back to More" onclick={() => (choosing = false)} />
 					<div>
-						<p class="caps">Your gardens</p>
 						<strong>Choose a language</strong>
 					</div>
 				</div>
@@ -108,8 +104,8 @@
 		gap: 0.15rem;
 		border-radius: var(--radius);
 		color: var(--text-muted);
-		font-size: 0.69rem;
-		font-weight: 700;
+		font-size: clamp(0.65rem, 3.1vw, 0.75rem);
+		font-weight: 600;
 		cursor: pointer;
 		list-style: none;
 	}
@@ -134,7 +130,7 @@
 		border: 1px solid var(--border-strong);
 		border-radius: var(--radius-lg);
 		background: var(--surface);
-		box-shadow: 0 18px 50px rgb(38 48 31 / 24%);
+		box-shadow: var(--shadow-lift);
 		transform-origin: bottom right;
 		animation: open 180ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 	}
@@ -169,10 +165,6 @@
 		padding: 0.25rem 0.4rem 0.7rem;
 	}
 
-	.heading p {
-		margin: 0;
-	}
-
 	.heading strong {
 		font-family: var(--font-display);
 		font-size: 1.15rem;
@@ -205,7 +197,7 @@
 	}
 
 	.row.current {
-		background: color-mix(in srgb, var(--primary-soft) 60%, transparent);
+		background: color-mix(in srgb, var(--surface-alt) 70%, transparent);
 	}
 
 	.row > :global(.ico) {
@@ -218,9 +210,8 @@
 		width: 2.25rem;
 		height: 2.25rem;
 		flex: 0 0 auto;
-		border: 1px solid var(--border);
-		border-radius: 50%;
-		background: var(--surface);
+		border-radius: var(--leaf);
+		background: var(--primary-soft);
 		color: var(--primary-strong);
 		font-family: var(--font-display);
 		font-size: 1rem;
@@ -262,7 +253,7 @@
 			flex-direction: row;
 			gap: 0.4rem;
 			border-radius: var(--radius-sm);
-			font-size: 0.78rem;
+			font-size: 0.92rem;
 		}
 
 		.panel {
