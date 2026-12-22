@@ -1,3 +1,4 @@
+import { errorMessage } from '$lib/errors';
 import type { DownloadProgress } from '$lib/host-progress';
 import { inTauri } from '$lib/platform';
 
@@ -26,6 +27,19 @@ import { cancelWebSpeech, speakWithWebSpeech, webSpeechAvailable } from './websp
 const audioCache = new LruCache<Blob>(50);
 
 const NEURAL_SPEED = 1;
+
+let failure: string | undefined;
+
+/** What went wrong with the last `speak`, whether or not another voice stood in. */
+export function speechFailure(): string | undefined {
+	return failure;
+}
+
+/** Speech fails silently in play, so this is all there is to go on. */
+function report(what: string, cause?: unknown): void {
+	console.warn(`[tts] ${what}`, cause);
+	failure = cause === undefined ? what : `${what} ${errorMessage(cause, String(cause))}`;
+}
 
 let playing: { stop: () => void } | null = null;
 
@@ -123,6 +137,7 @@ export function ttsAvailable(tag: string | undefined): boolean {
 	if (engine === 'off') return false;
 	if (engine === 'kokoro' && sherpaSupports(tag)) return true;
 	if (engine === 'online' && onlineSpeechReady() && onlineVoiceFor(tag)) return true;
+	if (standInFor(tag)) return true;
 	return webSpeechAvailable();
 }
 
@@ -135,20 +150,31 @@ interface ClipSource {
 	synthesize(phrase: string): Promise<Blob>;
 }
 
+function downloadedVoice(tag: string | undefined): ClipSource | undefined {
+	const speaker = sherpaVoiceFor(tag);
+	if (!speaker) return undefined;
+	return {
+		voiceKey: `${speaker.model}:${speaker.name}`,
+		// The host synthesizes faster than Cache Storage pays for itself.
+		bucket: inTauri() ? undefined : AUDIO_CACHE_NAME,
+		synthesize: async (phrase) =>
+			(await neuralEngine()).synthesize(speaker.model, phrase, speaker.id, NEURAL_SPEED)
+	};
+}
+
+/**
+ * WebKitGTK has no browser voice to fall back on, so there the downloaded one stands in for the
+ * hosted one. A host refuses a model it has not got, so this never starts a download.
+ */
+function standInFor(tag: string | undefined): ClipSource | undefined {
+	const needed = getTtsEngine() === 'online' && inTauri() && !webSpeechAvailable();
+	return needed ? downloadedVoice(tag) : undefined;
+}
+
 /** `undefined` when the browser voice has to speak. */
 function clipSourceFor(tag: string | undefined): ClipSource | undefined {
 	const engine = getTtsEngine();
-	if (engine === 'kokoro') {
-		const speaker = sherpaVoiceFor(tag);
-		if (!speaker) return undefined;
-		return {
-			voiceKey: `${speaker.model}:${speaker.name}`,
-			// The host synthesizes faster than Cache Storage pays for itself.
-			bucket: inTauri() ? undefined : AUDIO_CACHE_NAME,
-			synthesize: async (phrase) =>
-				(await neuralEngine()).synthesize(speaker.model, phrase, speaker.id, NEURAL_SPEED)
-		};
-	}
+	if (engine === 'kokoro') return downloadedVoice(tag);
 	if (engine === 'online') {
 		const voice = onlineVoiceFor(tag);
 		if (!voice) return undefined;
@@ -211,13 +237,13 @@ function playBlob(blob: Blob): Promise<void> {
 		};
 		audio.onended = finish;
 		audio.onerror = () => {
-			console.warn('[tts] Could not play the generated audio.');
+			report('Could not play the generated audio.');
 			finish();
 		};
 		// A clip cut off by a second tap resolves here.
 		audio.onpause = finish;
 		audio.play().catch((cause) => {
-			console.warn('[tts] Playback was blocked.', cause);
+			report('Playback was blocked.', cause);
 			finish();
 		});
 	});
@@ -253,16 +279,21 @@ export async function speak(text: string, tag: string | undefined): Promise<void
 
 	stopSpeaking();
 	const mine = turn;
-	const source = clipSourceFor(tag);
-	if (source) {
+	failure = undefined;
+	for (const source of [clipSourceFor(tag), standInFor(tag)]) {
+		if (!source) continue;
 		try {
 			const clip = await obtainClip(phrase, source);
 			if (mine === turn) await playClip(clip);
 			return;
 		} catch (cause) {
 			if (mine !== turn) return;
-			console.warn('[tts] Neural voice failed; falling back to the browser voice.', cause);
+			const earlier: string | undefined = failure;
+			report('The voice failed.', cause);
+			// The chosen voice's reason matters more than its stand-in's.
+			failure = earlier ?? failure;
 		}
 	}
+	if (!webSpeechAvailable()) failure ??= 'No voice on this device speaks this language.';
 	await speakWithWebSpeech(phrase, tag);
 }

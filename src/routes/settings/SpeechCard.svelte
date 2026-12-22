@@ -64,12 +64,13 @@
 		{:else if engine === 'online'}
 			<p class="hint">
 				{#if onlineVoices.length === 0}
-					{ONLINE_MODEL.label} has no {profile.targetLanguage} voice; your browser speaks it instead.
+					{ONLINE_MODEL.label} has no {profile.targetLanguage} voice; a voice on this device speaks it,
+					if there is one.
 				{:else if onlineSpeechReady()}
 					Sends the text to OpenRouter, billed to your key per character. Clips are kept on this
 					device and reused.
 				{:else}
-					Needs an OpenRouter key; until then your browser speaks.
+					Needs an OpenRouter key; until then a voice on this device speaks, if there is one.
 				{/if}
 			</p>
 		{/if}

@@ -14,8 +14,10 @@
 		setTtsVoice,
 		sherpaSupports,
 		speak,
+		speechFailure,
 		stopSpeaking,
-		ttsAvailable
+		ttsAvailable,
+		webSpeechAvailable
 	} from '$lib/tts';
 	import { errorMessage } from '$lib/errors';
 	import Chips from '$lib/ui/Chips.svelte';
@@ -51,7 +53,9 @@
 				? 'Sherpa neural voice'
 				: engine === 'online' && onlineSpeechReady() && onlineVoiceFor(language)
 					? `${ONLINE_MODEL.label}, ${onlineVoiceFor(language)?.label}`
-					: 'Browser built-in'
+					: engine === 'online' && !webSpeechAvailable() && sherpaSupports(language)
+						? 'Sherpa neural voice, if downloaded'
+						: 'Browser built-in'
 	);
 
 	let speaking = $state(false);
@@ -74,7 +78,8 @@
 			status = 'Synthesizing…';
 			await speak(text.trim(), language);
 			const seconds = ((performance.now() - start) / 1000).toFixed(1);
-			status = stopped ? 'Stopped.' : `Done in ${seconds}s.`;
+			const problem = speechFailure();
+			status = stopped ? 'Stopped.' : (problem ?? `Done in ${seconds}s.`);
 		} catch (cause) {
 			status = errorMessage(cause, 'Something went wrong.');
 		} finally {

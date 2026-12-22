@@ -14,9 +14,11 @@ export {
 	setTtsEngine,
 	setTtsVoice,
 	speak,
+	speechFailure,
 	stopSpeaking,
 	ttsAvailable,
 	voiceDownloadBytes,
 	voiceInstallPasses,
 	warmSpeech
 } from './tts';
+export { webSpeechAvailable } from './webspeech';

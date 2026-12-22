@@ -494,6 +494,42 @@ describe('the hosted voice', () => {
 		expect(FakeAudio.built).toHaveLength(0);
 	});
 
+	it('lets the downloaded voice stand in on a host with no browser voice, and says why', async () => {
+		pretendTauri();
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		fetchMock.mockResolvedValueOnce(new Response('no credits', { status: 402 }));
+		const { speak, speechFailure } = await loadTts();
+
+		await speak('你好', MANDARIN);
+
+		expect(native.synthesizeNatively).toHaveBeenCalledWith('kokoro', '你好', ZF_001, 1);
+		expect(native.playOnHost).toHaveBeenCalledTimes(1);
+		expect(speechFailure()).toContain('402');
+
+		await speak('再见', MANDARIN);
+		expect(speechFailure()).toBeUndefined();
+	});
+
+	it('gives Cantonese to the downloaded voice on such a host', async () => {
+		pretendTauri();
+		const { speak, ttsAvailable } = await loadTts();
+
+		expect(ttsAvailable('yue')).toBe(true);
+		await speak('今日', 'yue');
+
+		expect(fetchMock).not.toHaveBeenCalled();
+		expect(native.synthesizeNatively).toHaveBeenCalledWith('cantonese', '今日', 0, 1);
+	});
+
+	it('says so when nothing at all can speak', async () => {
+		pretendTauri();
+		const { speak, speechFailure } = await loadTts();
+
+		await speak('habari', 'sw');
+
+		expect(speechFailure()).toContain('No voice');
+	});
+
 	it('does not play a clip that arrives after the learner moved on', async () => {
 		let arrive = (_: Response): void => {};
 		fetchMock.mockImplementationOnce(() => new Promise((resolve) => (arrive = resolve)));
