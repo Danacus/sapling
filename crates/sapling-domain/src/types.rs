@@ -41,15 +41,14 @@ names!(Level {
     Advanced => "advanced",
 });
 
-/// What a knowledge item is: a word or phrase, or a grammar point.
+/// Legacy. An `itemAdded` still names one, because a build that has not updated
+/// refuses a word without it; nothing reads it, and only `Vocab` is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum ItemKind {
     Vocab,
     Grammar,
 }
-
-names!(ItemKind { Vocab => "vocab", Grammar => "grammar" });
 
 /// Grading outcome for a single answered challenge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -208,12 +207,11 @@ pub struct HistoryEntry {
     pub device: Option<String>,
 }
 
-/// One learnable atom (a word, phrase or grammar point) tracked by the SRS.
+/// One word or phrase tracked by the SRS.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct KnowledgeItem {
     pub id: String,
-    pub kind: ItemKind,
     /// The item as it appears in the target language.
     pub term: String,
     /// The meaning in the learner's native language.

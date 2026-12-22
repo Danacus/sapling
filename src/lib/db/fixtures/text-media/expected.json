@@ -2,7 +2,6 @@
 	"getAllItems": [
 		{
 			"id": "item-zaocan",
-			"kind": "vocab",
 			"term": "早餐",
 			"meaning": "breakfast",
 			"introducedAt": 1710061199000,
@@ -46,7 +45,6 @@
 	"getItem": {
 		"item-zaocan": {
 			"id": "item-zaocan",
-			"kind": "vocab",
 			"term": "早餐",
 			"meaning": "breakfast",
 			"introducedAt": 1710061199000,
@@ -312,7 +310,6 @@
 				"queue": "new",
 				"item": {
 					"id": "item-zaocan",
-					"kind": "vocab",
 					"term": "早餐",
 					"meaning": "breakfast",
 					"introducedAt": 1710061199000,

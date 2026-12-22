@@ -2,7 +2,6 @@
 	"getAllItems": [
 		{
 			"id": "w-book",
-			"kind": "vocab",
 			"term": "书",
 			"meaning": "book",
 			"romanization": "shū",
@@ -48,7 +47,6 @@
 		},
 		{
 			"id": "w-student",
-			"kind": "vocab",
 			"term": "学生",
 			"meaning": "student",
 			"romanization": "xuésheng",
@@ -95,7 +93,6 @@
 	"getItem": {
 		"w-book": {
 			"id": "w-book",
-			"kind": "vocab",
 			"term": "书",
 			"meaning": "book",
 			"romanization": "shū",
@@ -142,7 +139,6 @@
 		"w-old": null,
 		"w-student": {
 			"id": "w-student",
-			"kind": "vocab",
 			"term": "学生",
 			"meaning": "student",
 			"romanization": "xuésheng",
@@ -495,7 +491,6 @@
 				"queue": "new",
 				"item": {
 					"id": "w-student",
-					"kind": "vocab",
 					"term": "学生",
 					"meaning": "student",
 					"romanization": "xuésheng",
@@ -560,7 +555,6 @@
 				"queue": "new",
 				"item": {
 					"id": "w-student",
-					"kind": "vocab",
 					"term": "学生",
 					"meaning": "student",
 					"romanization": "xuésheng",

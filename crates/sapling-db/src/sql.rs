@@ -212,7 +212,7 @@ impl dyn Sql + '_ {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sapling_domain::types::ItemKind;
+    use sapling_domain::types::Verdict;
 
     #[test]
     fn integral_numbers_bind_as_integers() {
@@ -244,12 +244,12 @@ mod tests {
 
     #[test]
     fn a_name_column_takes_a_stored_name_and_refuses_anything_else() {
-        let kind = |text: &str| {
-            Row::new(vec![("kind".to_owned(), SqlValue::Text(text.into()))])
-                .named("kind", ItemKind::from_name)
+        let verdict = |text: &str| {
+            Row::new(vec![("verdict".to_owned(), SqlValue::Text(text.into()))])
+                .named("verdict", Verdict::from_name)
         };
-        assert_eq!(kind("vocab").unwrap(), ItemKind::Vocab);
-        assert!(kind("Vocab").is_err());
-        assert!(kind("").is_err());
+        assert_eq!(verdict("almost").unwrap(), Verdict::Almost);
+        assert!(verdict("Almost").is_err());
+        assert!(verdict("").is_err());
     }
 }

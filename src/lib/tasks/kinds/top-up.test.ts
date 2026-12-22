@@ -30,7 +30,6 @@ beforeEach(async () => {
 	await upsertItems(
 		words.map((term) => ({
 			id: term,
-			kind: 'vocab',
 			term,
 			meaning: `meaning of ${term}`,
 			introducedAt: 0

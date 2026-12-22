@@ -12,7 +12,6 @@
 	"getAllItems": [
 		{
 			"id": "w-xuesheng",
-			"kind": "vocab",
 			"term": "学生",
 			"meaning": "student",
 			"introducedAt": 1710000000000,
@@ -56,7 +55,6 @@
 		},
 		{
 			"id": "w-xuexi",
-			"kind": "vocab",
 			"term": "学习",
 			"meaning": "to study",
 			"introducedAt": 1710000000002,
@@ -100,7 +98,6 @@
 		},
 		{
 			"id": "w-zhongwen",
-			"kind": "vocab",
 			"term": "中文",
 			"meaning": "Chinese",
 			"introducedAt": 1710000000001,
@@ -147,7 +144,6 @@
 		"w-laoshi": null,
 		"w-xuesheng": {
 			"id": "w-xuesheng",
-			"kind": "vocab",
 			"term": "学生",
 			"meaning": "student",
 			"introducedAt": 1710000000000,
@@ -191,7 +187,6 @@
 		},
 		"w-xuexi": {
 			"id": "w-xuexi",
-			"kind": "vocab",
 			"term": "学习",
 			"meaning": "to study",
 			"introducedAt": 1710000000002,
@@ -235,7 +230,6 @@
 		},
 		"w-zhongwen": {
 			"id": "w-zhongwen",
-			"kind": "vocab",
 			"term": "中文",
 			"meaning": "Chinese",
 			"introducedAt": 1710000000001,
@@ -756,7 +750,6 @@
 				"queue": "learning",
 				"item": {
 					"id": "w-zhongwen",
-					"kind": "vocab",
 					"term": "中文",
 					"meaning": "Chinese",
 					"introducedAt": 1710000000001,
@@ -821,7 +814,6 @@
 				"queue": "review",
 				"item": {
 					"id": "w-xuesheng",
-					"kind": "vocab",
 					"term": "学生",
 					"meaning": "student",
 					"introducedAt": 1710000000000,
@@ -886,7 +878,6 @@
 				"queue": "new",
 				"item": {
 					"id": "w-xuexi",
-					"kind": "vocab",
 					"term": "学习",
 					"meaning": "to study",
 					"introducedAt": 1710000000002,
@@ -950,7 +941,6 @@
 				"queue": "new",
 				"item": {
 					"id": "w-xuexi",
-					"kind": "vocab",
 					"term": "学习",
 					"meaning": "to study",
 					"introducedAt": 1710000000002,
@@ -1014,7 +1004,6 @@
 				"queue": "new",
 				"item": {
 					"id": "w-xuesheng",
-					"kind": "vocab",
 					"term": "学生",
 					"meaning": "student",
 					"introducedAt": 1710000000000,
@@ -1078,7 +1067,6 @@
 				"queue": "new",
 				"item": {
 					"id": "w-xuesheng",
-					"kind": "vocab",
 					"term": "学生",
 					"meaning": "student",
 					"introducedAt": 1710000000000,

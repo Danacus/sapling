@@ -19,7 +19,7 @@ describe('the review screen', () => {
 			card: 'read:w',
 			template: 'read',
 			queue: 'new',
-			item: { id: 'w', kind: 'vocab', term: 't', meaning: 'm', introducedAt: 0 },
+			item: { id: 'w', term: 't', meaning: 'm', introducedAt: 0 },
 			front: ['term'],
 			back: ['meaning'],
 			intervals: []

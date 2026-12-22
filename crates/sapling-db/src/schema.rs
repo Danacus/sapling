@@ -13,7 +13,7 @@ CREATE INDEX IF NOT EXISTS events_item_added_id
   ON events(json_extract(payload, '$.id')) WHERE type = 'itemAdded';
 
 CREATE TABLE IF NOT EXISTS items (
-  id TEXT PRIMARY KEY, kind TEXT, term TEXT, meaning TEXT, romanization TEXT, notes TEXT,
+  id TEXT PRIMARY KEY, term TEXT, meaning TEXT, romanization TEXT, notes TEXT,
   introducedAt INTEGER, updatedAt INTEGER NOT NULL DEFAULT 0);
 
 -- One row per folded review: a `cardReviewed`'s event id, or a legacy review's
@@ -160,7 +160,7 @@ pub fn review_key(item_id: &str, at: f64, device: &str) -> String {
 /// The shape of the read tables and of the folds behind them. Bump it when
 /// either changes, or when this build materialises an event kind the last one
 /// only logged: every device then rebuilds from its log.
-pub const DERIVED_SCHEMA_VERSION: u32 = 22;
+pub const DERIVED_SCHEMA_VERSION: u32 = 23;
 
 /// Every read table the materializer owns; `events`, `meta` and `objects` survive
 /// a rebuild. Tables of older builds may linger; nothing reads them.

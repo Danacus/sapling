@@ -188,7 +188,6 @@ fn parse(raw: &str) -> Result<Vec<NewWord>> {
                 meaning: meaning.to_owned(),
                 romanization: text("reading").map(str::to_owned),
                 notes: None,
-                kind: None,
             })
         })
         .collect();
@@ -335,7 +334,6 @@ mod tests {
             meaning: "m".into(),
             romanization: None,
             notes: None,
-            kind: None,
         }
     }
 

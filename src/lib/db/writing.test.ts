@@ -15,7 +15,6 @@ beforeEach(async () => {
 	await upsertItems([
 		{
 			id: 'w1',
-			kind: 'vocab',
 			term: '学生',
 			meaning: 'student',
 			introducedAt: T0

@@ -197,7 +197,6 @@ describe('groupInbox', () => {
 describe('listTerms', () => {
 	const item = (term: string, extra: Partial<KnowledgeItem> = {}): KnowledgeItem => ({
 		id: term,
-		kind: 'vocab',
 		term,
 		meaning: `${term}-meaning`,
 		introducedAt: 0,

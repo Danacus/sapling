@@ -24,7 +24,6 @@ function item(
 ): KnowledgeItem {
 	return {
 		id: 'id',
-		kind: 'vocab',
 		term: 'term',
 		meaning: 'meaning',
 		introducedAt: NOW,

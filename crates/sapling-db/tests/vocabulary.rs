@@ -76,7 +76,7 @@ fn words_are_added_once_per_card_and_a_batch_adds_all_or_nothing() {
             { "term": " Hola ", "meaning": " hi ", "notes": " " },
             { "term": "HOLA", "meaning": "again" },
             { "term": "长", "meaning": "long", "romanization": "cháng" },
-            { "term": "长", "meaning": "to grow", "romanization": "zhǎng", "kind": "grammar" },
+            { "term": "长", "meaning": "to grow", "romanization": "zhǎng" },
             { "term": "长", "meaning": "bare" },
         ])))
         .unwrap();
@@ -100,6 +100,37 @@ fn words_are_added_once_per_card_and_a_batch_adds_all_or_nothing() {
     assert!(rig.core.add_words(&words(broken)).is_err());
     assert!(rig.core.add_words(&[]).is_err());
     assert_eq!(rig.events(), before);
+}
+
+#[test]
+fn a_legacy_grammar_point_is_a_word_and_leaves_as_it_came() {
+    let rig = rig();
+    let payload = json!({
+        "id": "g1", "kind": "grammar", "term": "aunque", "meaning": "although", "introducedAt": 1
+    });
+    let file = json!({
+        "version": 4,
+        "exportedAt": NOW,
+        "events": [{ "id": "legacy", "type": "itemAdded", "at": 1, "device": "old", "payload": payload }]
+    });
+    rig.core.import_data(&file.to_string()).unwrap();
+    let item = rig.core.get_item("g1").unwrap().unwrap();
+    assert_eq!(item.term, "aunque");
+    assert!(item.cards.is_some());
+
+    rig.add("pan");
+    let kinds: Vec<_> = rig
+        .core
+        .query(
+            "SELECT json_extract(payload, '$.kind') AS kind FROM events
+             WHERE type = 'itemAdded' ORDER BY at",
+            &[],
+        )
+        .unwrap()
+        .iter()
+        .map(|row| row.text("kind").unwrap().to_owned())
+        .collect();
+    assert_eq!(kinds, ["grammar", "vocab"]);
 }
 
 #[test]

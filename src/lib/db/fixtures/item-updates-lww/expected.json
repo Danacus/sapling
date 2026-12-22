@@ -2,7 +2,6 @@
 	"getAllItems": [
 		{
 			"id": "item-1",
-			"kind": "vocab",
 			"term": "こんにちは",
 			"meaning": "hello (b)",
 			"romanization": "konnichiwa",
@@ -46,7 +45,6 @@
 		},
 		{
 			"id": "item-2",
-			"kind": "vocab",
 			"term": "ありがとう",
 			"meaning": "thanks (b)",
 			"romanization": "arigatou",
@@ -92,7 +90,6 @@
 	"getItem": {
 		"item-1": {
 			"id": "item-1",
-			"kind": "vocab",
 			"term": "こんにちは",
 			"meaning": "hello (b)",
 			"romanization": "konnichiwa",
@@ -136,7 +133,6 @@
 		},
 		"item-2": {
 			"id": "item-2",
-			"kind": "vocab",
 			"term": "ありがとう",
 			"meaning": "thanks (b)",
 			"romanization": "arigatou",
@@ -286,7 +282,6 @@
 				"queue": "new",
 				"item": {
 					"id": "item-1",
-					"kind": "vocab",
 					"term": "こんにちは",
 					"meaning": "hello (b)",
 					"romanization": "konnichiwa",
@@ -351,7 +346,6 @@
 				"queue": "new",
 				"item": {
 					"id": "item-2",
-					"kind": "vocab",
 					"term": "ありがとう",
 					"meaning": "thanks (b)",
 					"romanization": "arigatou",

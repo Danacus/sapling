@@ -45,7 +45,6 @@ beforeEach(async () => {
 function item(id: string, term: string, introducedAt: number): KnowledgeItem {
 	return {
 		id,
-		kind: 'vocab',
 		term,
 		meaning: 'book',
 		introducedAt

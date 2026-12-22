@@ -60,11 +60,10 @@ impl<'a> Materializer<'a> {
             return Ok(());
         }
         self.sql.exec(
-            "INSERT INTO items (id, kind, term, meaning, romanization, notes, introducedAt)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO items (id, term, meaning, romanization, notes, introducedAt)
+		 VALUES (?, ?, ?, ?, ?, ?)",
             &[
                 Param::text(&p.id),
-                Param::text(p.kind.as_str()),
                 Param::text(&p.term),
                 Param::text(&p.meaning),
                 Param::opt_text(p.romanization.as_deref()),

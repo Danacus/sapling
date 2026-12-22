@@ -11,7 +11,6 @@ const NOW = Date.UTC(2026, 0, 1);
 function item(term: string): KnowledgeItem {
 	return {
 		id: `id-${term}`,
-		kind: 'vocab',
 		term,
 		meaning: `meaning of ${term}`,
 		introducedAt: NOW

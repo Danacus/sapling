@@ -8,7 +8,6 @@ import { toWordRow } from './view';
 
 const word = (id: string, strength: number, introducedAt = 0): KnowledgeItem => ({
 	id,
-	kind: 'vocab',
 	term: id,
 	meaning: id,
 	introducedAt,

@@ -2,7 +2,6 @@
 	"getAllItems": [
 		{
 			"id": "item-ni",
-			"kind": "vocab",
 			"term": "你好",
 			"meaning": "hello",
 			"romanization": "nǐ hǎo",
@@ -47,7 +46,6 @@
 		},
 		{
 			"id": "item-xie",
-			"kind": "vocab",
 			"term": "谢谢",
 			"meaning": "thanks",
 			"romanization": "xièxie",
@@ -92,7 +90,6 @@
 		},
 		{
 			"id": "item-zai",
-			"kind": "vocab",
 			"term": "再见",
 			"meaning": "goodbye",
 			"romanization": "zàijiàn",
@@ -137,7 +134,6 @@
 	"getItem": {
 		"item-ni": {
 			"id": "item-ni",
-			"kind": "vocab",
 			"term": "你好",
 			"meaning": "hello",
 			"romanization": "nǐ hǎo",
@@ -183,7 +179,6 @@
 		"item-nobody": null,
 		"item-xie": {
 			"id": "item-xie",
-			"kind": "vocab",
 			"term": "谢谢",
 			"meaning": "thanks",
 			"romanization": "xièxie",
@@ -228,7 +223,6 @@
 		},
 		"item-zai": {
 			"id": "item-zai",
-			"kind": "vocab",
 			"term": "再见",
 			"meaning": "goodbye",
 			"romanization": "zàijiàn",
@@ -491,7 +485,6 @@
 				"queue": "learning",
 				"item": {
 					"id": "item-ni",
-					"kind": "vocab",
 					"term": "你好",
 					"meaning": "hello",
 					"romanization": "nǐ hǎo",
@@ -557,7 +550,6 @@
 				"queue": "learning",
 				"item": {
 					"id": "item-xie",
-					"kind": "vocab",
 					"term": "谢谢",
 					"meaning": "thanks",
 					"romanization": "xièxie",
@@ -623,7 +615,6 @@
 				"queue": "new",
 				"item": {
 					"id": "item-zai",
-					"kind": "vocab",
 					"term": "再见",
 					"meaning": "goodbye",
 					"romanization": "zàijiàn",

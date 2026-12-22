@@ -2,7 +2,6 @@
 	"getAllItems": [
 		{
 			"id": "item-cat",
-			"kind": "vocab",
 			"term": "猫",
 			"meaning": "cat",
 			"introducedAt": 1710061200000,
@@ -46,7 +45,6 @@
 	"getItem": {
 		"item-cat": {
 			"id": "item-cat",
-			"kind": "vocab",
 			"term": "猫",
 			"meaning": "cat",
 			"introducedAt": 1710061200000,
@@ -306,7 +304,6 @@
 				"queue": "new",
 				"item": {
 					"id": "item-cat",
-					"kind": "vocab",
 					"term": "猫",
 					"meaning": "cat",
 					"introducedAt": 1710061200000,

@@ -458,7 +458,6 @@ pub(crate) fn word_lines(text: &str) -> Vec<NewWord> {
                     meaning: meaning.to_owned(),
                     romanization: None,
                     notes: None,
-                    kind: None,
                 },
             )
         })
@@ -518,7 +517,7 @@ mod tests {
             "add_words",
             json!({ "words": [
                 { "term": " Hola ", "meaning": "hi" },
-                { "term": "gato", "meaning": " cat ", "notes": null, "kind": "vocab" },
+                { "term": "gato", "meaning": " cat ", "notes": null },
             ] }),
         );
         assert!(outcome.ok);
@@ -684,14 +683,8 @@ mod tests {
             json!(["term", "meaning"])
         );
         assert_eq!(
-            add["properties"]["words"]["items"]["properties"]["kind"],
-            json!({
-                "description": "Vocabulary unless said.",
-                "anyOf": [
-                    { "type": "string", "enum": ["vocab", "grammar"] },
-                    { "type": "null" }
-                ]
-            })
+            add["properties"]["words"]["items"]["properties"]["notes"],
+            json!({ "anyOf": [{ "type": "string" }, { "type": "null" }] })
         );
         assert!(!add.to_string().contains("$ref"));
     }

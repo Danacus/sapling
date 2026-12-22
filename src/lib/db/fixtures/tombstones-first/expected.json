@@ -2,7 +2,6 @@
 	"getAllItems": [
 		{
 			"id": "item-y",
-			"kind": "vocab",
 			"term": "y",
 			"meaning": "why",
 			"introducedAt": 1710061200000,
@@ -48,7 +47,6 @@
 	"getItem": {
 		"item-y": {
 			"id": "item-y",
-			"kind": "vocab",
 			"term": "y",
 			"meaning": "why",
 			"introducedAt": 1710061200000,
@@ -262,7 +260,6 @@
 				"queue": "learning",
 				"item": {
 					"id": "item-y",
-					"kind": "vocab",
 					"term": "y",
 					"meaning": "why",
 					"introducedAt": 1710061200000,

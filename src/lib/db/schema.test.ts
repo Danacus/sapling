@@ -45,8 +45,8 @@ describe('opening the core', () => {
 		const sqlite3 = await sqlite3InitModule();
 		const db = new sqlite3.oo1.DB(':memory:');
 		openCore(db, { deviceId: 'dev' });
-		db.exec(`INSERT INTO items (id, kind, term, meaning, introducedAt) VALUES (?, ?, ?, ?, ?)`, {
-			bind: ['i1', 'vocab', '木', 'tree', 1]
+		db.exec(`INSERT INTO items (id, term, meaning, introducedAt) VALUES (?, ?, ?, ?)`, {
+			bind: ['i1', '木', 'tree', 1]
 		});
 
 		// A second open at the same version must not drop the row: no event backs

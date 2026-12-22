@@ -2,7 +2,6 @@
 	"getAllItems": [
 		{
 			"id": "item-beber",
-			"kind": "vocab",
 			"term": "beber",
 			"meaning": "to drink",
 			"introducedAt": 1710061260000,
@@ -46,7 +45,6 @@
 		},
 		{
 			"id": "item-leer",
-			"kind": "vocab",
 			"term": "leer",
 			"meaning": "to read",
 			"introducedAt": 1710061200000,
@@ -92,7 +90,6 @@
 	"getItem": {
 		"item-beber": {
 			"id": "item-beber",
-			"kind": "vocab",
 			"term": "beber",
 			"meaning": "to drink",
 			"introducedAt": 1710061260000,
@@ -136,7 +133,6 @@
 		},
 		"item-leer": {
 			"id": "item-leer",
-			"kind": "vocab",
 			"term": "leer",
 			"meaning": "to read",
 			"introducedAt": 1710061200000,
@@ -474,7 +470,6 @@
 				"queue": "learning",
 				"item": {
 					"id": "item-leer",
-					"kind": "vocab",
 					"term": "leer",
 					"meaning": "to read",
 					"introducedAt": 1710061200000,
@@ -539,7 +534,6 @@
 				"queue": "review",
 				"item": {
 					"id": "item-beber",
-					"kind": "vocab",
 					"term": "beber",
 					"meaning": "to drink",
 					"introducedAt": 1710061260000,

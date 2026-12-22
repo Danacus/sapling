@@ -515,7 +515,7 @@ mod tests {
     use crate::client::HttpResponse;
     use crate::testing::TestStore;
     use pollster::block_on;
-    use sapling_domain::types::{ConversationAction, ItemKind};
+    use sapling_domain::types::ConversationAction;
 
     fn profile() -> LearnerProfile {
         LearnerProfile {
@@ -535,7 +535,6 @@ mod tests {
     fn item(id: &str, term: &str, romanization: Option<&str>) -> KnowledgeItem {
         KnowledgeItem {
             id: id.into(),
-            kind: ItemKind::Vocab,
             term: term.into(),
             meaning: format!("meaning of {term}"),
             romanization: romanization.map(str::to_owned),

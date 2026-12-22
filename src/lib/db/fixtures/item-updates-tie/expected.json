@@ -2,7 +2,6 @@
 	"getAllItems": [
 		{
 			"id": "item-1",
-			"kind": "vocab",
 			"term": "さようなら",
 			"meaning": "goodbye (b)",
 			"romanization": "sayounara",
@@ -48,7 +47,6 @@
 	"getItem": {
 		"item-1": {
 			"id": "item-1",
-			"kind": "vocab",
 			"term": "さようなら",
 			"meaning": "goodbye (b)",
 			"romanization": "sayounara",
@@ -198,7 +196,6 @@
 				"queue": "new",
 				"item": {
 					"id": "item-1",
-					"kind": "vocab",
 					"term": "さようなら",
 					"meaning": "goodbye (b)",
 					"romanization": "sayounara",

@@ -17,7 +17,6 @@ import {
 function item(term: string, reviews: number): KnowledgeItem {
 	return {
 		id: `id-${term}`,
-		kind: 'vocab',
 		term,
 		meaning: `meaning of ${term}`,
 		introducedAt: 1,

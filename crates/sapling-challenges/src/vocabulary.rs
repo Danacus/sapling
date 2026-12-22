@@ -58,13 +58,6 @@ impl Taken {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
-#[serde(rename_all = "lowercase")]
-pub enum WordKind {
-    Vocab,
-    Grammar,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
 pub struct NewWord {
     pub term: String,
@@ -75,10 +68,6 @@ pub struct NewWord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub notes: Option<String>,
-    /// Vocabulary unless said.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub kind: Option<WordKind>,
 }
 
 /// What adding words did.

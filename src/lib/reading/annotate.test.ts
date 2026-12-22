@@ -19,7 +19,6 @@ const NOW = Date.UTC(2026, 0, 1);
 function item(term: string, strength = 0, romanization?: string): KnowledgeItem {
 	return {
 		id: `id-${term}`,
-		kind: 'vocab',
 		term,
 		meaning: `meaning of ${term}`,
 		...(romanization ? { romanization } : {}),

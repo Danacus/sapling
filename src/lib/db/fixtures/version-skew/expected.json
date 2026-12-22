@@ -2,7 +2,6 @@
 	"getAllItems": [
 		{
 			"id": "item-known",
-			"kind": "vocab",
 			"term": "本",
 			"meaning": "book",
 			"romanization": "hon",
@@ -45,7 +44,6 @@
 		},
 		{
 			"id": "item-shared",
-			"kind": "vocab",
 			"term": "山",
 			"meaning": "mountain (b)",
 			"romanization": "yama",
@@ -91,7 +89,6 @@
 	"getItem": {
 		"item-known": {
 			"id": "item-known",
-			"kind": "vocab",
 			"term": "本",
 			"meaning": "book",
 			"romanization": "hon",
@@ -134,7 +131,6 @@
 		},
 		"item-shared": {
 			"id": "item-shared",
-			"kind": "vocab",
 			"term": "山",
 			"meaning": "mountain (b)",
 			"romanization": "yama",
@@ -285,7 +281,6 @@
 				"queue": "new",
 				"item": {
 					"id": "item-known",
-					"kind": "vocab",
 					"term": "本",
 					"meaning": "book",
 					"romanization": "hon",
@@ -349,7 +344,6 @@
 				"queue": "new",
 				"item": {
 					"id": "item-shared",
-					"kind": "vocab",
 					"term": "山",
 					"meaning": "mountain (b)",
 					"romanization": "yama",

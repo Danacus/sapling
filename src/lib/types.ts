@@ -40,7 +40,6 @@ export type {
 	Graded,
 	Home,
 	ImportedSource,
-	ItemKind,
 	KnowledgeItem,
 	Level,
 	MatchPair,

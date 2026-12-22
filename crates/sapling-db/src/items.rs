@@ -9,12 +9,11 @@ use crate::vocabulary::filled;
 use sapling_domain::events::{ItemAdded, ItemDeleted, ItemFields, ItemUpdated, Payload};
 use sapling_domain::types::{ItemKind, KnowledgeItem};
 
-const ITEM_COLUMNS: &str = "id, kind, term, meaning, romanization, notes, introducedAt";
+const ITEM_COLUMNS: &str = "id, term, meaning, romanization, notes, introducedAt";
 
 fn item_from(row: &Row, view: &WordView) -> Result<KnowledgeItem> {
     let mut item = KnowledgeItem {
         id: row.text("id")?.to_owned(),
-        kind: row.named("kind", ItemKind::from_name)?,
         term: row.text("term")?.to_owned(),
         meaning: row.text("meaning")?.to_owned(),
         romanization: filled(row.opt_text("romanization")?),
@@ -29,7 +28,7 @@ fn item_from(row: &Row, view: &WordView) -> Result<KnowledgeItem> {
 pub(crate) fn item_added(item: &KnowledgeItem) -> Payload {
     Payload::ItemAdded(ItemAdded {
         id: item.id.clone(),
-        kind: item.kind,
+        kind: ItemKind::Vocab,
         term: item.term.clone(),
         meaning: item.meaning.clone(),
         romanization: item.romanization.clone(),

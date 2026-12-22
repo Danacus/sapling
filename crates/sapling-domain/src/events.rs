@@ -105,7 +105,7 @@ events! {
 
 /* ---- Payloads ------------------------------------------------------------- */
 
-/// A word or grammar point, content only.
+/// A word, content only.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[ts(rename = "ItemAddedPayload")]
 #[serde(rename_all = "camelCase")]
@@ -993,6 +993,12 @@ mod tests {
             parse_event(&base(null_notes)).is_none(),
             "null is not undefined"
         );
+
+        let mut grammar = ok.clone();
+        grammar["kind"] = json!("grammar");
+        let grammar = base(grammar);
+        let kept = serde_json::to_value(parse_event(&grammar).expect("a legacy kind")).unwrap();
+        assert_eq!(integral(kept), grammar, "a legacy kind is never rewritten");
 
         let mut bad_kind = ok.clone();
         bad_kind["kind"] = json!("noun");

@@ -2,7 +2,6 @@
 	"getAllItems": [
 		{
 			"id": "item-r",
-			"kind": "vocab",
 			"term": "r",
 			"meaning": "are",
 			"introducedAt": 1710061200000,
@@ -49,7 +48,6 @@
 		"item-nope": null,
 		"item-r": {
 			"id": "item-r",
-			"kind": "vocab",
 			"term": "r",
 			"meaning": "are",
 			"introducedAt": 1710061200000,
@@ -217,7 +215,6 @@
 				"queue": "learning",
 				"item": {
 					"id": "item-r",
-					"kind": "vocab",
 					"term": "r",
 					"meaning": "are",
 					"introducedAt": 1710061200000,

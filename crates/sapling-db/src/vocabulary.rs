@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 
 use sapling_challenges::brief::{FocusWord, Learner, ReadingStyle, TextBrief};
-use sapling_challenges::vocabulary::{term_key, NewWord, Taken, WordKind, WordsAdded};
+use sapling_challenges::vocabulary::{term_key, NewWord, Taken, WordsAdded};
 use sapling_domain::cards::CardMemory;
 use sapling_domain::events::{ItemAdded, Payload};
 use sapling_domain::types::{ItemKind, KnowledgeItem, LearnerProfile};
@@ -59,10 +59,7 @@ impl Core {
             added.push(term.clone());
             facts.push(Payload::ItemAdded(ItemAdded {
                 id: self.new_id(),
-                kind: match word.kind {
-                    Some(WordKind::Grammar) => ItemKind::Grammar,
-                    _ => ItemKind::Vocab,
-                },
+                kind: ItemKind::Vocab,
                 term,
                 meaning,
                 romanization,
