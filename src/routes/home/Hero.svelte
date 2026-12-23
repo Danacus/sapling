@@ -54,9 +54,7 @@
 			case 'practise':
 				return {
 					title: 'Put your words to use',
-					copy: reviewedToday
-						? `${reviewed} reviewed today. Practice uses them in sentences.`
-						: 'Nothing to review right now. Practice uses the words you have learnt in sentences.',
+					copy: `${reviewed} reviewed today. Practice uses the words in sentences.`,
 					label: 'Practise',
 					href: '/learn',
 					secondary: { label: 'or explore something new', href: '/explore' }

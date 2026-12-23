@@ -38,7 +38,8 @@ Words and Writing decks. See [cards.md](cards.md).
 
 Opening the tab starts a stream at once, and it runs until the learner stops.
 
-- It serves only words already learnt in Review, those reviewed today first, at the help level nearest the learner's aim: Easier 90%, Normal 80%, Harder 70% correct. See [challenge-difficulty.md](challenge-difficulty.md).
+- It serves only words reviewed today, the latest first. A word waiting for review is not practised first: a sentence gives its meaning away, and the grade would no longer be fair. With nothing reviewed today it sends the learner to Review.
+- Each challenge comes at the help level nearest the learner's aim: Easier 90%, Normal 80%, Harder 70% correct. See [challenge-difficulty.md](challenge-difficulty.md).
 - New challenges are written in the background. The stream waits only when a batch can help, and ends by itself only when nothing is left and nothing can be written; it says why and offers to try again.
 - No challenge appears twice in one stream.
 - Skip counts as wrong. **Explain** asks the model whether the answer should have counted, and can overturn a wrong verdict. **Report** removes a challenge for good.

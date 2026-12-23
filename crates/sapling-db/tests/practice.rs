@@ -316,7 +316,20 @@ fn it_says_why_there_is_nothing() {
     rig.start();
     assert_eq!(rig.ended(ONLINE).0, PracticeEnd::NoWords);
     rig.add("pan");
-    assert_eq!(rig.ended(ONLINE).0, PracticeEnd::NothingLearnt);
+    assert_eq!(rig.ended(ONLINE).0, PracticeEnd::NothingReviewed);
+}
+
+/// A word reviewed on an earlier day waits for its next review, even with a
+/// challenge ready, and nothing is written for it.
+#[test]
+fn a_word_leaves_practice_the_day_after_its_review() {
+    let rig = Rig::learnt(&["pan"]);
+    rig.pool(recognize("c1", "pan"));
+    assert_eq!(rig.served(OFFLINE).challenge.id(), "c1");
+    rig.tick(24.0 * 60.0 * 60.0 * 1_000.0);
+    rig.start();
+    assert_eq!(rig.ended(ONLINE).0, PracticeEnd::NothingReviewed);
+    assert!(rig.core.plan_refill().unwrap().is_none());
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! What practice serves next: one list and one predicate ([`available`]),
 //! shared with refill (`topup.rs`) so the two never disagree. The list is the
-//! learnt words by urgency; among a word's available rows, the one whose rolled
+//! words reviewed today by urgency; among a word's available rows, the one whose rolled
 //! chance is nearest the aim's target is taken.
 
 use std::collections::{HashMap, HashSet};
@@ -10,7 +10,7 @@ use crate::help::HelpLevel;
 use crate::kinds::{kind_of, WireType};
 use crate::match_pairs::make_match_pairs;
 use crate::model::{length_of, target, Evidence, Observation};
-use crate::pool::{is_playable, is_rested, is_spent, known_ids, PoolRow};
+use crate::pool::{is_playable, is_spent, known_ids, PoolRow};
 use crate::ratings::{Ratings, Roll};
 use crate::rng::Rng;
 use crate::types::MatchPairsChallenge;
@@ -37,7 +37,6 @@ pub struct Next {
     pub at: usize,
     pub shown: String,
     pub chance: f64,
-    pub today: bool,
 }
 
 /// One word of the list and how many rows are available to it now.
@@ -46,23 +45,20 @@ pub struct Ahead<'w> {
     pub available: usize,
 }
 
-/// The learnt words: served least this stream first, since practice moves no
-/// card, then reviewed today, most recent first, then lowest `read`
-/// retrievability, then id.
+/// The words in practice: served least this stream first, since practice moves
+/// no card, then most recently reviewed, then id.
 pub(crate) fn by_urgency<'w>(words: &'w [Word], uses: &HashMap<&str, usize>) -> Vec<&'w Word> {
     let mut sorted: Vec<&Word> = words
         .iter()
-        .filter(|w| w.is_writable() && w.is_learnt())
+        .filter(|w| w.is_writable() && w.in_practice())
         .collect();
     let used = |w: &Word| uses.get(w.id.as_str()).copied().unwrap_or(0);
     sorted.sort_by(|a, b| {
         used(a)
             .cmp(&used(b))
-            .then_with(|| match (a.reviewed_today(), b.reviewed_today()) {
-                (Some(x), Some(y)) => y.total_cmp(&x),
-                (Some(_), None) => std::cmp::Ordering::Less,
-                (None, Some(_)) => std::cmp::Ordering::Greater,
-                (None, None) => a.retrievability().total_cmp(&b.retrievability()),
+            .then_with(|| {
+                let at = |w: &Word| w.reviewed_today().unwrap_or(0.0);
+                at(b).total_cmp(&at(a))
             })
             .then_with(|| a.id.cmp(&b.id))
     });
@@ -105,14 +101,12 @@ struct Context<'a> {
     words: ById<'a>,
 }
 
-/// The one predicate. Only a word reviewed today may take a row still resting;
-/// fit never makes a row unavailable.
-fn available(row: &PoolRow, today: bool, cx: &Context) -> bool {
+/// The one predicate. Fit never makes a row unavailable.
+fn available(row: &PoolRow, cx: &Context) -> bool {
     is_playable(row, &cx.known)
         && kind_of(&row.challenge).is_some_and(|k| k.is_active())
         && !is_spent(row)
         && !cx.served.contains(row.challenge.id())
-        && (today || is_rested(row, cx.now))
 }
 
 /// Never served (newest first) before served (longest ago first), id last:
@@ -169,14 +163,13 @@ where
 
     /// The positions of the rows available to `word` now.
     fn rows(&self, word: &Word) -> Vec<usize> {
-        let today = word.reviewed_today().is_some();
         let mut rows: Vec<usize> = self
             .about
             .get(word.id.as_str())
             .into_iter()
             .flatten()
             .copied()
-            .filter(|&at| available(&self.pool[at], today, &self.cx))
+            .filter(|&at| available(&self.pool[at], &self.cx))
             .collect();
         rows.dedup();
         rows
@@ -215,7 +208,6 @@ where
             at,
             shown: help.id(),
             chance,
-            today: word.reviewed_today().is_some(),
         })
     }
 }
@@ -255,7 +247,7 @@ pub struct Judge<'a> {
     pub ratings: &'a Ratings,
 }
 
-/// `None` only when no word is learnt. `served` are the ids already shown;
+/// `None` only when no word is in practice. `served` are the ids already shown;
 /// `pass` lets a head with nothing give way to a word further down.
 pub fn head(
     pool: &[PoolRow],
@@ -323,11 +315,12 @@ pub fn is_early(item_ids: &[String], words: &[Word]) -> bool {
     })
 }
 
-/// A free round drawn from the early words, or `None` when there are too few.
+/// A free round drawn from the early words in practice, or `None` when there are
+/// too few. It shows meanings, so a word still owed a review must not be in it.
 pub fn match_round(words: &[Word], rng: &mut Rng) -> Option<MatchPairsChallenge> {
     let early: Vec<Word> = words
         .iter()
-        .filter(|w| w.strength() < EARLY_STRENGTH)
+        .filter(|w| w.in_practice() && w.strength() < EARLY_STRENGTH)
         .cloned()
         .collect();
     let id = rng.uuid();
@@ -339,7 +332,6 @@ pub(crate) mod tests {
     use super::*;
     use crate::help::Step;
     use crate::kinds::WireType;
-    use crate::pool::RESERVE_GAP;
     use crate::topup::tests::{pooled, word, DAY, NOW};
     use crate::topup::{Scope, STOCK};
     use crate::Challenge;
@@ -393,7 +385,7 @@ pub(crate) mod tests {
     }
 
     /// The ids the stream serves, one pick at a time, as if each were
-    /// answered straight away and its words reviewed far ahead.
+    /// answered straight away and its words reviewed long before the rest.
     fn stream(pool: &[PoolRow], words: &[Word], limit: usize) -> Vec<String> {
         let mut words = words.to_vec();
         let mut shown: Vec<String> = Vec::new();
@@ -403,7 +395,11 @@ pub(crate) mod tests {
             };
             let row = &pool[next.at].challenge;
             for word in words.iter_mut().filter(|w| row.item_ids().contains(&w.id)) {
-                *word = crate::topup::tests::word(&word.id, (100 + shown.len()) as f64 * DAY, 0.0);
+                *word = crate::topup::tests::word(
+                    &word.id,
+                    (shown.len() as f64 - 100.0) * DAY / 1000.0,
+                    0.0,
+                );
             }
             shown.push(row.id().to_owned());
         }
@@ -430,20 +426,15 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn words_reviewed_today_come_first_then_the_least_remembered() {
-        let words = [
-            fresh("a", -DAY),
-            fresh("b", -10.0 * DAY),
-            fresh("later", 5.0 * DAY),
-            fresh("soon", DAY),
-        ];
+    fn only_words_reviewed_today_are_served_the_latest_first() {
+        let words = [fresh("a", -DAY), fresh("b", -10.0 * DAY), fresh("due", DAY)];
         let pool = [
-            generated(row("c-later", &["later"]), NOW),
+            generated(row("c-due", &["due"]), NOW),
             row("ca", &["a"]),
             row("cb", &["b"]),
-            row("c-soon", &["soon"]),
         ];
-        assert_eq!(stream(&pool, &words, 9), ["cb", "ca", "c-soon", "c-later"]);
+        assert_eq!(stream(&pool, &words, 9), ["cb", "ca"]);
+        assert!(upcoming(&pool, &words[2..], NOW, &[], 5).is_empty());
     }
 
     /// Practice moves no card, so a word served moves behind the words this
@@ -490,11 +481,11 @@ pub(crate) mod tests {
             ["typed"]
         );
         let next = pick(&[typed_row("t", &["due"])], &words, &[]).unwrap();
-        assert!(next.today && ["pick-4", "pick-6", "typed"].contains(&next.shown.as_str()));
+        assert!(["pick-4", "pick-6", "typed"].contains(&next.shown.as_str()));
     }
 
     #[test]
-    fn a_word_reviewed_today_may_take_a_resting_row_but_never_one_this_stream_served() {
+    fn a_row_served_before_comes_back_but_never_one_this_stream_served() {
         let words = [fresh("due", -DAY)];
         let pool = [
             served(row("yesterday", &["due"]), NOW - DAY),
@@ -504,12 +495,6 @@ pub(crate) mod tests {
         assert_eq!(pick(&pool, &words, &["two-days".into()]).unwrap().at, 0);
         let all = ["two-days".into(), "yesterday".into()];
         assert!(pick(&pool, &words, &all).is_none());
-        // A word not reviewed today waits out the gap.
-        let ahead = [fresh("ahead", DAY)];
-        let pool = [served(row("hot", &["ahead"]), NOW - DAY)];
-        assert!(stream(&pool, &ahead, 5).is_empty());
-        let pool = [served(row("rested", &["ahead"]), NOW - RESERVE_GAP)];
-        assert_eq!(stream(&pool, &ahead, 5), ["rested"]);
     }
 
     #[test]
@@ -599,9 +584,9 @@ pub(crate) mod tests {
     #[test]
     fn the_head_waits_unless_passed_and_refill_reads_the_same_list() {
         let words = [
-            fresh("first", -2.0 * DAY),
-            fresh("second", -DAY),
-            fresh("third", DAY),
+            fresh("first", -3.0 * DAY),
+            fresh("second", -2.0 * DAY),
+            fresh("third", -DAY),
         ];
         let pool = [row("c2", &["second"]), row("c3", &["third"])];
         assert!(pick(&pool, &words, &[]).is_none());
@@ -663,5 +648,7 @@ pub(crate) mod tests {
         assert_eq!(round.item_ids, again.item_ids);
         let mature: Vec<Word> = (0..8).map(|i| word(&format!("k{i}"), -DAY, 0.9)).collect();
         assert!(match_round(&mature, &mut Rng::seeded(1)).is_none());
+        let due: Vec<Word> = (0..8).map(|i| fresh(&format!("k{i}"), DAY)).collect();
+        assert!(match_round(&due, &mut Rng::seeded(1)).is_none());
     }
 }

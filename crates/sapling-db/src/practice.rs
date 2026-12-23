@@ -93,8 +93,8 @@ pub struct PracticeChallenge {
 #[serde(rename_all = "camelCase")]
 pub enum PracticeEnd {
     NoWords,
-    /// No word has been learnt in Review yet.
-    NothingLearnt,
+    /// No word has been reviewed today.
+    NothingReviewed,
     Offline,
     WriteFailed,
     /// Batches came back without anything for the words that need it.
@@ -334,7 +334,7 @@ impl Core {
             let reason = if view.items.is_empty() {
                 PracticeEnd::NoWords
             } else {
-                PracticeEnd::NothingLearnt
+                PracticeEnd::NothingReviewed
             };
             return Ok(PracticeStep::Ended {
                 reason,

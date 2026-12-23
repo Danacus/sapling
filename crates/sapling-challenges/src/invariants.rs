@@ -20,7 +20,7 @@ use sapling_domain::cards::Template;
 const DAY: f64 = 86_400_000.0;
 const START: f64 = 1_700_000_000_000.0;
 
-/// A word just learnt in Review: practice serves no other.
+/// A word just learnt in Review.
 fn word(id: usize) -> Word {
     Word::learnt(&format!("w{id}"), 0.0, 0.0, 0.0)
 }

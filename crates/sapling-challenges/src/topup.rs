@@ -144,7 +144,6 @@ pub(crate) mod tests {
     use super::*;
     use crate::fits::Serving;
     use crate::model::Aim;
-    use crate::pool::RESERVE_GAP;
     use crate::ratings::Ratings;
     use crate::word::tests::memory;
     use crate::Challenge;
@@ -247,14 +246,11 @@ pub(crate) mod tests {
         plan_top_up(pool, words, now, judge, scope, &mut Rng::seeded(seed))
     }
     fn plan(pool: &[PoolRow], words: &[Word]) -> Vec<Want> {
-        plan_at(pool, words, NOW)
-    }
-    fn plan_at(pool: &[PoolRow], words: &[Word], now: f64) -> Vec<Want> {
         let serving = Serving::default();
         plan_with(
             pool,
             words,
-            now,
+            NOW,
             &Ratings::default(),
             &serving,
             Scope::default(),
@@ -277,7 +273,7 @@ pub(crate) mod tests {
         }
         out
     }
-    fn overdue(count: usize) -> Vec<Word> {
+    fn reviewed(count: usize) -> Vec<Word> {
         (0..count)
             .map(|i| word(&format!("w{i}"), (i as f64 - count as f64) * DAY, 0.0))
             .collect()
@@ -340,7 +336,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_harder_aim_asks_for_harder_kinds() {
-        let words = overdue(12);
+        let words = reviewed(12);
         let mut r = Ratings::default();
         crate::stream::tests::settle(&mut r, WireType::RecognizeMc, 10, 200);
         crate::stream::tests::settle(&mut r, WireType::TranslateToNative, 4, 200);
@@ -358,9 +354,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_resting_row_counts_only_for_a_due_word() {
-        let ahead = word("a", 5.0 * DAY, 0.0);
-        let resting: Vec<PoolRow> = (0..STOCK)
+    fn a_row_served_before_still_counts_as_stock() {
+        let served: Vec<PoolRow> = (0..STOCK)
             .map(|i| {
                 pooled(
                     &format!("r{i}"),
@@ -370,9 +365,7 @@ pub(crate) mod tests {
                 )
             })
             .collect();
-        assert_eq!(plan(&resting, std::slice::from_ref(&ahead)).len(), STOCK);
-        assert!(plan(&resting, &[fresh("a")]).is_empty());
-        assert!(plan_at(&resting, &[ahead], NOW - DAY + RESERVE_GAP).is_empty());
+        assert!(plan(&served, &[fresh("a")]).is_empty());
     }
 
     #[test]
@@ -387,8 +380,8 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_walk_is_most_overdue_first_and_capped_from_the_least_urgent_end() {
-        let wants = plan(&[], &overdue(20));
+    fn the_walk_is_latest_reviewed_first_and_capped_from_the_least_urgent_end() {
+        let wants = plan(&[], &reviewed(20));
         assert_eq!(wants.len(), MAX_TOPUP_WANTS);
         assert_eq!(wants[0].item.id, "w0");
         assert_eq!(wants[1].item.id, "w0");
@@ -396,18 +389,18 @@ pub(crate) mod tests {
         assert_eq!(words_of(&wants).len(), MAX_TOPUP_WANTS / STOCK);
 
         let words = [
-            word("ahead", 5.0 * DAY, 0.0),
-            word("owed", -DAY, 0.0),
-            word("later", 9.0 * DAY, 0.0),
+            word("earlier", -DAY, 0.0),
+            word("latest", -2.0 * DAY, 0.0),
+            word("due", 9.0 * DAY, 0.0),
         ];
-        assert_eq!(words_of(&plan(&[], &words)), ["owed", "ahead", "later"]);
+        assert_eq!(words_of(&plan(&[], &words)), ["latest", "earlier"]);
         let shuffled = [2, 0, 1].map(|i| words[i].clone());
         assert_eq!(plan(&[], &shuffled), plan(&[], &words));
     }
 
     #[test]
     fn the_next_plan_reaches_the_words_below_the_cap() {
-        let words = overdue(20);
+        let words = reviewed(20);
         let first = words_of(&plan(&[], &words));
         assert_eq!(first, (0..12).map(|i| format!("w{i}")).collect::<Vec<_>>());
         let pool: Vec<PoolRow> = first.iter().flat_map(|id| cover(id)).collect();
@@ -424,13 +417,13 @@ pub(crate) mod tests {
             limit: Some(3),
             ..Scope::default()
         };
-        assert_eq!(words_of(&scoped(&overdue(10), scope)), ["w0", "w1", "w2"]);
+        assert_eq!(words_of(&scoped(&reviewed(10), scope)), ["w0", "w1", "w2"]);
         let asked = ["w1".to_owned()];
         let scope = Scope {
             asked: &asked,
             ..scope
         };
-        assert_eq!(words_of(&scoped(&overdue(10), scope)), ["w0", "w2"]);
+        assert_eq!(words_of(&scoped(&reviewed(10), scope)), ["w0", "w2"]);
     }
 
     #[test]

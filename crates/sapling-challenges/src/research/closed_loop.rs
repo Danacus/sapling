@@ -452,7 +452,7 @@ pub fn simulate(scenario: Scenario, seed: u64, days: usize) -> Simulation {
                 .iter()
                 .zip(&cards)
                 .map(|(id, card)| {
-                    // Every word counts as learnt in Review the day it is added.
+                    // Every word counts as reviewed today, from the day it is added.
                     Word::learnt(
                         id,
                         current_retrievability(card, now),

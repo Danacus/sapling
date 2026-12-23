@@ -1,4 +1,4 @@
-//! A pooled row, whether it is worth playing at all, and whether it has rested.
+//! A pooled row, and whether it is worth playing at all.
 
 use std::collections::HashSet;
 
@@ -6,10 +6,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::word::Word;
 use crate::Challenge;
-
-/// How long a served challenge rests before it is planned again: long enough
-/// that the sentence is re-read rather than recognized.
-pub const RESERVE_GAP: f64 = 3.0 * 24.0 * 60.0 * 60.0 * 1000.0;
 
 /// How many answers a row is served for: after that its words want a new one.
 pub const MAX_SERVES: f64 = 3.0;
@@ -42,12 +38,6 @@ pub fn is_playable(row: &PoolRow, known: &HashSet<&str>) -> bool {
     !row.reported && !ids.is_empty() && ids.iter().all(|id| known.contains(id.as_str()))
 }
 
-/// Never served, or served at least [`RESERVE_GAP`] ago.
-pub fn is_rested(row: &PoolRow, now: f64) -> bool {
-    row.last_served_at
-        .is_none_or(|served| now - served >= RESERVE_GAP)
-}
-
 /// Answered [`MAX_SERVES`] times: kept, never served again.
 pub fn is_spent(row: &PoolRow) -> bool {
     row.times_served >= MAX_SERVES
@@ -67,6 +57,6 @@ pub(crate) mod tests {
         .unwrap();
         assert_eq!(row.challenge.id(), "c");
         assert_eq!(row.topic.as_deref(), Some("t"));
-        assert!(is_rested(&row, 0.0));
+        assert_eq!(row.last_served_at, None);
     }
 }

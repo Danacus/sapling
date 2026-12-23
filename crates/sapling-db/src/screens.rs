@@ -9,7 +9,7 @@ use ts_rs::TS;
 use crate::core::Core;
 use crate::schema::READABLE_TEXTS;
 use crate::sql::Result;
-use sapling_challenges::word::{maturity_for_strength, Maturity};
+use sapling_challenges::word::{maturity_for_strength, Maturity, Word};
 use sapling_domain::cards::CardMemory;
 use sapling_domain::day::{day_name, day_number, streaks, Streaks};
 use sapling_domain::types::{DailyActivity, DeckDay, KnowledgeItem, StudySession};
@@ -48,7 +48,7 @@ pub enum Recommendation {
         cards: f64,
     },
     Practise,
-    /// Nothing to review, and no word learnt yet to practise.
+    /// Nothing to review, and no word reviewed today to practise.
     Explore,
 }
 
@@ -231,6 +231,7 @@ impl Core {
         let learnt = items
             .iter()
             .any(|item| read_card(item).is_some_and(|card| card.reviews > 0.0));
+        let practisable = items.iter().any(|item| Word::from(item).in_practice());
         let cards: f64 = self
             .review_decks()?
             .iter()
@@ -244,7 +245,7 @@ impl Core {
             }
         } else if cards > 0.0 {
             Recommendation::Review { cards }
-        } else if learnt {
+        } else if practisable {
             Recommendation::Practise
         } else {
             Recommendation::Explore

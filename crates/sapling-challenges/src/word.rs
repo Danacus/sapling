@@ -56,9 +56,15 @@ impl Word {
         self.card(Template::Read).map_or(0.0, |c| c.retrievability)
     }
 
-    /// Learnt in Review: the `read` card has a review. Practice serves no other.
+    /// Learnt in Review: the `read` card has a review.
     pub fn is_learnt(&self) -> bool {
         self.card(Template::Read).is_some_and(CardMemory::reviewed)
+    }
+
+    /// Practice serves these words only: learnt, and reviewed today. Seeing a word
+    /// in a sentence before its review would inflate the grade.
+    pub fn in_practice(&self) -> bool {
+        self.is_learnt() && self.reviewed_today().is_some()
     }
 
     /// The newest review of any of the word's cards today.
@@ -81,8 +87,9 @@ impl Word {
         self.exercised(template).map_or(0.0, |c| c.stability)
     }
 
-    /// A word learnt in Review whose `read` card stands at these numbers —
-    /// for a simulation, which has no store to read cards from.
+    /// A word in practice whose `read` card stands at these numbers — for a
+    /// simulation, which has no store to read cards from. The less remembered,
+    /// the later it counts as reviewed, so the first in line.
     pub fn learnt(id: &str, retrievability: f64, stability: f64, strength: f64) -> Word {
         Word {
             id: id.to_owned(),
@@ -91,6 +98,7 @@ impl Word {
             romanization: None,
             cards: Some(WordCards {
                 read: Some(reviewed_memory(strength, retrievability, stability)),
+                reviewed_today: Some(1.0 - retrievability),
                 ..WordCards::default()
             }),
         }

@@ -18,9 +18,9 @@ export function endingFor(reason: PracticeEnd, message?: string): Ending {
 				],
 				retry: false
 			};
-		case 'nothingLearnt':
+		case 'nothingReviewed':
 			return {
-				body: 'Practice uses the words you have learnt in Review. Learn a few there first.',
+				body: 'Practice uses the words you reviewed today. Review a few first, then put them to use here.',
 				actions: [{ href: '/review', label: 'Go to Review' }],
 				retry: false
 			};
