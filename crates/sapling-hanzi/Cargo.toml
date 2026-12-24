@@ -1,0 +1,6 @@
+[package]
+name = "sapling-hanzi"
+version = "0.1.0"
+edition = "2021"
+description = "How Han characters are built: their parts, which strokes draw each, and why. Data from Make Me a Hanzi (data/COPYING)."
+publish = false

@@ -7,6 +7,7 @@
 	import Chips from '$lib/ui/Chips.svelte';
 	import InlineStatus from '$lib/ui/InlineStatus.svelte';
 	import SectionCard from '$lib/ui/SectionCard.svelte';
+	import SwitchRow from '$lib/ui/SwitchRow.svelte';
 
 	import {
 		formOf,
@@ -83,6 +84,18 @@
 						bind:value={form.writingNewPerDay}
 					/>
 				</div>
+				<SwitchRow
+					label="Writing: strokes too"
+					hint="Also write characters stroke by stroke, on another day than building them."
+					checked={form.strokes}
+					onchange={(on) => (form.strokes = on)}
+				/>
+				<p class="hint">
+					Character parts come from
+					<a href="https://github.com/skishore/makemeahanzi" target="_blank" rel="noreferrer"
+						>Make Me a Hanzi</a
+					>, under the LGPL.
+				</p>
 			{/if}
 		</SectionCard>
 

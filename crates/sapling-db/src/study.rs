@@ -228,7 +228,7 @@ impl Core {
             ),
             (
                 StudyMode::Writing,
-                "SELECT at, 0 AS ms FROM cardReviews WHERE template = 'write'",
+                "SELECT at, 0 AS ms FROM cardReviews WHERE template IN ('build', 'write')",
             ),
             (
                 StudyMode::Review,

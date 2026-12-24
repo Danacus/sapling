@@ -41,7 +41,7 @@ export const STUDY_MODES: Record<StudySession['mode'], string> = {
 	practice: 'Practice',
 	textbook: 'Textbook',
 	words: 'Words added',
-	writing: 'Characters written',
+	writing: 'Characters',
 	review: 'Review'
 };
 

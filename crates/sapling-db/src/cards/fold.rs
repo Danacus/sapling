@@ -8,7 +8,7 @@ use super::{settings, tombstoned, MAX_DURATION_MS, WORD_TEMPLATES};
 use crate::learned;
 use crate::schema::review_key;
 use crate::sql::{Error, Param, Result, Row, Sql};
-use sapling_domain::cards::write::{grade_of, next_level, Written};
+use sapling_domain::cards::write::{grade_of, Written};
 use sapling_domain::cards::{CardId, Template};
 use sapling_domain::events::{
     CardReviewUndone, CardReviewed, CharacterPracticed, ItemReviewed, ReviewAmended,
@@ -21,7 +21,7 @@ struct Review {
     grade: f64,
     duration_ms: f64,
     legacy: bool,
-    /// A `write` review's, as stored.
+    /// A character review's, as stored.
     facts: Option<Value>,
 }
 
@@ -126,7 +126,7 @@ pub fn on_undone(sql: &dyn Sql, p: &CardReviewUndone) -> Result<()> {
     let Some(card) = CardId::parse(row.text("card")?) else {
         return Ok(());
     };
-    if card.template != Template::Write {
+    if card.template.is_of_word() {
         learned::on_review(sql, row.f64("at")?)?;
     }
     delete_review(sql, &p.review_id)?;
@@ -177,7 +177,7 @@ fn insert(sql: &dyn Sql, card: &CardId, r: &Review) -> Result<()> {
     }
     // Study time outlives the word: a total a leaderboard was handed must not
     // shrink. A legacy review was a practice answer, already in `results`.
-    if card.template != Template::Write && !r.legacy {
+    if card.template.is_of_word() && !r.legacy {
         sql.exec(
             "INSERT OR IGNORE INTO reviewTime (id, at, durationMs) VALUES (?, ?, ?)",
             &[
@@ -191,7 +191,7 @@ fn insert(sql: &dyn Sql, card: &CardId, r: &Review) -> Result<()> {
         return Ok(());
     }
     write_review(sql, "INSERT OR IGNORE", card, r)?;
-    if card.template != Template::Write {
+    if card.template.is_of_word() {
         learned::on_review(sql, r.at)?;
     }
     let held = sql.row(
@@ -228,11 +228,11 @@ fn write_card(
     first_at: f64,
     last: &Review,
 ) -> Result<()> {
-    // Only a `write` card has a ladder level.
-    let level = match card.template {
-        Template::Write => last.written().map(next_level),
-        _ => None,
-    };
+    // Only a character card has a ladder level.
+    let level = last
+        .written()
+        .and_then(|w| card.template.graded(w))
+        .map(|(_, level)| level);
     sql.exec(
         "INSERT OR REPLACE INTO cards
            (id, template, subject, fsrsCard, reviews, firstReviewAt, lastReviewAt, lastReviewId, level)

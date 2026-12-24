@@ -2,7 +2,7 @@
 
 A language-learning app that keeps everything on your device. You collect words from what you read, watch and say, learn them as spaced-repetition cards, and practise them in exercises a language model writes about exactly those words.
 
-- **Review**: Anki-style cards for reading, recalling and hearing a word, plus character writing for Chinese, scheduled with FSRS.
+- **Review**: Anki-style cards for reading, recalling and hearing a word, plus building Chinese characters from their parts, scheduled with FSRS.
 - **Practice**: a continuous stream of exercises about words you have learnt, pitched at a success rate you choose and graded on the device.
 - **Media**: read texts, subtitles, videos and textbook PDFs with your own words marked. Tap a word to look it up or add it.
 - **Converse and chat**: role-play with corrections, and an assistant that can manage your word list.

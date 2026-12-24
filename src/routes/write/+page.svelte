@@ -17,15 +17,11 @@
 </script>
 
 <svelte:head>
-	<title>Sapling · Write characters</title>
+	<title>Sapling · Writing</title>
 </svelte:head>
 
 <main class="shell shell-wide shell-page">
-	<PageHeader
-		title="Write characters"
-		eyebrow="Review"
-		back={{ href: '/review', label: 'Back to Review' }}
-	>
+	<PageHeader title="Writing" eyebrow="Review" back={{ href: '/review', label: 'Back to Review' }}>
 		{#if progress}<p aria-live="polite">{progress}</p>{/if}
 	</PageHeader>
 

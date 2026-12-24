@@ -16,7 +16,7 @@ export type Grade = (typeof Grade)[keyof typeof Grade];
 
 function cardOf(
 	item: KnowledgeItem,
-	template: Exclude<Template, 'write'> = 'read'
+	template: Exclude<Template, 'build' | 'write'> = 'read'
 ): CardMemory | undefined {
 	return item.cards?.[template];
 }

@@ -2,6 +2,7 @@
 members = [
 	"crates/sapling-srs",
 	"crates/sapling-domain",
+	"crates/sapling-hanzi",
 	"crates/sapling-import",
 	"crates/sapling-challenges",
 	"crates/sapling-sync",
@@ -24,6 +25,7 @@ members = [
 default-members = [
 	"crates/sapling-srs",
 	"crates/sapling-domain",
+	"crates/sapling-hanzi",
 	"crates/sapling-import",
 	"crates/sapling-challenges",
 	"crates/sapling-sync",

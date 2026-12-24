@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { getItem, recordWriting, reviewCard, writingSession } from '$lib/db';
+import { getItem, recordWriting, reviewCard, setReviewSettings, writingSession } from '$lib/db';
 import { setBackendForTesting } from './backend';
 import { makeTestBackend, type TestBackend, upsertItems } from './backend.testing';
 
@@ -22,21 +22,27 @@ beforeEach(async () => {
 	]);
 	// One Easy review puts a new `read` card past a week's stability.
 	await reviewCard('read:w1', 4, 3000);
+	// 生 is one shape, so only stroke writing asks it.
+	await setReviewSettings({
+		templates: {},
+		decks: { writing: { newPerDay: 5, strokes: true } }
+	});
 	now = T0 + 86_400_000;
 });
 
 describe('writing', () => {
-	it('offers the characters of a stable word, inside it', async () => {
+	it('offers the characters of a stable word inside it, built where they have parts', async () => {
 		const session = await writingSession();
-		expect(session.map((card) => [card.character, card.isNew, card.prompt.word])).toEqual([
-			['学', true, '学生'],
-			['生', true, '学生']
+		expect(session.map((card) => [card.character, card.build?.layout, card.prompt.word])).toEqual([
+			['学', '⿱⿱⺍冖子', '学生'],
+			['生', undefined, '学生']
 		]);
 	});
 
 	it('files a practice as the character’s own card, never the word’s', async () => {
 		const word = await getItem('w1');
 		const { reviewId } = await recordWriting({
+			template: 'build',
 			character: '学',
 			level: 0,
 			mistakes: 0,
@@ -47,7 +53,7 @@ describe('writing', () => {
 		});
 		expect(reviewId).toBeTruthy();
 		const folded = await store.query(
-			"SELECT subject, level, reviews FROM cards WHERE template = 'write'"
+			"SELECT subject, level, reviews FROM cards WHERE template = 'build'"
 		);
 		expect(folded).toEqual([{ subject: '学', level: 1, reviews: 1 }]);
 		expect(await getItem('w1')).toEqual(word);
@@ -57,6 +63,7 @@ describe('writing', () => {
 	it('refuses anything but one Han character', async () => {
 		await expect(
 			recordWriting({
+				template: 'build',
 				character: '学生',
 				level: 0,
 				mistakes: 0,

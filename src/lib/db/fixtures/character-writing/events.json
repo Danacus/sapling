@@ -3,7 +3,7 @@
   "deviceId": "fixture-device",
   "now": 1711728000000,
   "orderFree": true,
-  "note": "Character writing. Words: 学生 and 学习 reviewed Easy (past a week stable; 学习 twice, so strongest), 中文 Good (short of a week), 老师 deleted. 学 practised three times from two devices, the newest arriving first: its card folds in (at, event id) order and the newest, a clean pass at level 1, leaves it at 2. 生 hinted at level 0 stays at 0. 师 was practised before its only word was deleted: it keeps its fold but no session asks for it. A practice naming two characters is logged and folds nothing. The session asks the due characters first, each inside its strongest word, then 习 as the one new character (中 and 文 are not stable enough). No word's card or reviews move."
+  "note": "Character writing. Words: 学生 and 学习 reviewed Easy (past a week stable; 学习 twice, so strongest), 中文 Good (short of a week), 老师 deleted. 学 practised three times from two devices, the newest arriving first: its card folds in (at, event id) order and the newest, a clean pass at level 1, leaves it at 2. 生 hinted at level 0 stays at 0. 师 was practised before its only word was deleted: it keeps its fold but no session asks for it. A practice naming two characters is logged and folds nothing. The session asks the due characters first, each inside its strongest word, then 习 as the one new character (中 and 文 are not stable enough). That is stroke writing, off here, so the session instead builds: 学 is new as a `build` card, and 生 and 习 are one shape. No word's card or reviews move."
  },
  "events": [
   {

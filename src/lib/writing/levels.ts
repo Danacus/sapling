@@ -1,4 +1,4 @@
-/** What hanzi-writer shows at each rung. The core decides the level and grades the outcome. */
+/** Stroke writing: what hanzi-writer shows at each rung. The core decides the level and grades the outcome. */
 
 interface LevelSetup {
 	name: string;

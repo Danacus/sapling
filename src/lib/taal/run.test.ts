@@ -143,6 +143,7 @@ describe('pushTaal', () => {
 		setTaalCode(CODE);
 		for (const character of ['学', '生', '中', '文', '字']) {
 			await recordWriting({
+				template: 'write',
 				character,
 				level: 0,
 				mistakes: 0,

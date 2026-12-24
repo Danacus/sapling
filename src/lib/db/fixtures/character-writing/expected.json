@@ -415,7 +415,7 @@
 		"targetLanguage": "Chinese",
 		"recommendation": {
 			"kind": "review",
-			"cards": 11
+			"cards": 9
 		},
 		"reviewedToday": 0,
 		"streak": 0,
@@ -746,33 +746,65 @@
 	"missingObjects": [],
 	"writingSession": [
 		{
-			"character": "生",
-			"level": 0,
-			"isNew": false,
-			"prompt": {
-				"itemId": "w-xuesheng",
-				"word": "学生",
-				"meaning": "student"
-			}
-		},
-		{
 			"character": "学",
-			"level": 2,
-			"isNew": false,
-			"prompt": {
-				"itemId": "w-xuexi",
-				"word": "学习",
-				"meaning": "to study"
-			}
-		},
-		{
-			"character": "习",
 			"level": 0,
 			"isNew": true,
 			"prompt": {
 				"itemId": "w-xuexi",
 				"word": "学习",
 				"meaning": "to study"
+			},
+			"build": {
+				"layout": "⿱⿱⺍冖子",
+				"showLayout": true,
+				"parts": [
+					{
+						"part": "⺍",
+						"given": true
+					},
+					{
+						"part": "冖",
+						"reading": "mì",
+						"meaning": "cover",
+						"given": false
+					},
+					{
+						"part": "子",
+						"reading": "zi",
+						"meaning": "son",
+						"given": true
+					}
+				],
+				"strokes": [
+					0,
+					0,
+					0,
+					1,
+					1,
+					2,
+					2,
+					2
+				],
+				"tiles": [
+					{
+						"part": "冖",
+						"meaning": "cover"
+					},
+					{
+						"part": "水",
+						"meaning": "water"
+					},
+					{
+						"part": "口",
+						"meaning": "mouth"
+					},
+					{
+						"part": "氵",
+						"meaning": "water"
+					}
+				],
+				"hint": "A building 冖 where children 子 study; ⺍ provides the pronunciation",
+				"kin": []
 			}
 		}
 	],
@@ -792,6 +824,10 @@
 			},
 			"listen": {
 				"entry": 3,
+				"retention": 0.9
+			},
+			"build": {
+				"entry": 7,
 				"retention": 0.9
 			},
 			"write": {
@@ -1421,8 +1457,8 @@
 		},
 		{
 			"deck": "writing",
-			"due": 2,
-			"owed": 2,
+			"due": 0,
+			"owed": 0,
 			"new": 1
 		}
 	],

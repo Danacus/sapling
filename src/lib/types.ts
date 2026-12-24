@@ -74,6 +74,7 @@ export type {
 	Verdict,
 	WordCards,
 	WordOrderChallenge,
+	CharacterBuild,
 	WritingCard,
 	WritingPractice,
 	WritingPrompt

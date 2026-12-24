@@ -43,6 +43,7 @@ export interface ReviewForm {
 	reviewOrder: ReviewOrder;
 	templates: Record<WordTemplate, TemplateFields>;
 	writingNewPerDay: string;
+	strokes: boolean;
 }
 
 function templateFields(
@@ -71,7 +72,8 @@ export function formOf(settings: ReviewSettings): ReviewForm {
 			recall: templateFields(settings.templates.recall, DEFAULT_DAYS.recall),
 			listen: templateFields(settings.templates.listen, DEFAULT_DAYS.listen)
 		},
-		writingNewPerDay: String(settings.decks.writing?.newPerDay ?? 5)
+		writingNewPerDay: String(settings.decks.writing?.newPerDay ?? 5),
+		strokes: settings.decks.writing?.strokes ?? false
 	};
 }
 
@@ -115,7 +117,7 @@ export function settingsOf(
 	const decks = { ...base.decks, words };
 	if (writing) {
 		const newPerDay = count(form.writingNewPerDay, 'New characters per day');
-		decks.writing = { ...base.decks.writing, newPerDay };
+		decks.writing = { ...base.decks.writing, newPerDay, strokes: form.strokes };
 	}
 	const templates = { ...base.templates };
 	for (const template of WORD_TEMPLATES) {

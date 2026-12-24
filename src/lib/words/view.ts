@@ -5,7 +5,7 @@
 import { isCardDue } from '$lib/srs';
 import type { CardMemory, CardState, KnowledgeItem, Template } from '$lib/types';
 
-export type WordTemplate = Exclude<Template, 'write'>;
+export type WordTemplate = Exclude<Template, 'build' | 'write'>;
 
 const WORD_TEMPLATES: readonly WordTemplate[] = ['read', 'script', 'recall', 'listen'];
 

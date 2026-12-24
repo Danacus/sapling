@@ -11,6 +11,7 @@ const FILLED: ReviewSettings = {
 		script: { entry: 7, retention: 0.9 },
 		recall: { entry: 7, retention: 0.9 },
 		listen: { entry: 3, retention: 0.9 },
+		build: { entry: 7, retention: 0.9 },
 		write: { entry: 7, retention: 0.9 }
 	},
 	decks: {
@@ -96,7 +97,7 @@ describe('the review options form', () => {
 		const form = formOf(FILLED);
 		form.writingNewPerDay = '8';
 		expect(parsed(form).decks.writing).toEqual({ newPerDay: 5 });
-		expect(parsed(form, true).decks.writing).toEqual({ newPerDay: 8 });
+		expect(parsed(form, true).decks.writing).toEqual({ newPerDay: 8, strokes: false });
 		expect(parsed(form, true).templates.write).toEqual(FILLED.templates.write);
 	});
 });

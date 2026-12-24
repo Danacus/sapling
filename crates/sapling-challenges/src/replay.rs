@@ -264,7 +264,7 @@ pub fn input_from_events(events: &[SyncEvent], profile: &str) -> ReplayInput {
                 let Some(CardId { template, subject }) = p.card_id() else {
                     continue;
                 };
-                if template != Template::Write {
+                if template.is_of_word() {
                     reviews.entry(event.id.clone()).or_insert(ReplayReview {
                         item_id: subject,
                         template,

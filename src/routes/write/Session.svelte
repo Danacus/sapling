@@ -5,8 +5,11 @@
 	import { Action } from '$lib/ui/action.svelte';
 	import InlineStatus from '$lib/ui/InlineStatus.svelte';
 	import { romanizerOf } from '$lib/ui/romanizer.svelte';
+	import BuildStory from '$lib/writing/BuildStory.svelte';
+	import CharacterBuilder from '$lib/writing/CharacterBuilder.svelte';
 	import CharacterWriter from '$lib/writing/CharacterWriter.svelte';
 	import { blankedWord, readingInWord } from '$lib/writing/prompt';
+	import { strokesOf } from '$lib/writing/strokes';
 
 	let {
 		cards,
@@ -32,6 +35,8 @@
 	$effect(() => {
 		onprogress(card ? `${index + 1} / ${cards.length}` : '');
 		shownAt = Date.now();
+		const upcoming = cards[index + 1];
+		if (upcoming?.build) void strokesOf(upcoming.character);
 		if (!card && dirty) void syncRemotes();
 	});
 	$effect(() => () => {
@@ -41,6 +46,7 @@
 	async function file(card: WritingCard, outcome: { mistakes: number; hinted: boolean }) {
 		await saving.run(async () => {
 			await recordWriting({
+				template: card.build ? 'build' : 'write',
 				character: card.character,
 				level: card.level,
 				mistakes: outcome.mistakes,
@@ -62,13 +68,22 @@
 	}
 </script>
 
+{#snippet onward()}
+	<div class="actions-row">
+		<button type="button" class="btn btn-primary" onclick={next}>
+			{phase === 'unavailable' ? 'Skip' : last ? 'Finish' : 'Next'}
+		</button>
+		<InlineStatus status={saving.status} message={saving.message} />
+	</div>
+{/snippet}
+
 {#if !card}
 	<section class="card done ll-rise">
 		{#if written > 0}
-			<h2>{written} character{written === 1 ? '' : 's'} written</h2>
-			<p>They come back when it is time to write them again.</p>
+			<h2>{written} character{written === 1 ? '' : 's'} done</h2>
+			<p>They come back when it is time to see them again.</p>
 		{:else}
-			<h2>Nothing to write right now</h2>
+			<h2>No characters right now</h2>
 			<p>
 				Characters come from words you have known for at least a week. Keep reviewing your words and
 				they will turn up here.
@@ -94,7 +109,20 @@
 			<p class="meaning">{meaning}</p>
 		</section>
 
-		{#if phase === 'write'}
+		{#if card.build}
+			{@const build = card.build}
+			{#key index}
+				<CharacterBuilder
+					character={card.character}
+					{build}
+					{tag}
+					onresult={(outcome) => void file(card, outcome)}
+				>
+					<BuildStory {build} character={card.character} {reading} {tag} />
+					{@render onward()}
+				</CharacterBuilder>
+			{/key}
+		{:else if phase === 'write'}
 			{#key index}
 				<CharacterWriter
 					character={card.character}
@@ -108,12 +136,7 @@
 				{#if phase === 'unavailable'}
 					<p>The strokes for this character could not be loaded. You may be offline.</p>
 				{/if}
-				<div class="actions-row">
-					<button type="button" class="btn btn-primary" onclick={next}>
-						{phase === 'unavailable' ? 'Skip' : last ? 'Finish' : 'Next'}
-					</button>
-					<InlineStatus status={saving.status} message={saving.message} />
-				</div>
+				{@render onward()}
 			</section>
 		{/if}
 	</div>

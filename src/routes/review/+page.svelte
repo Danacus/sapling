@@ -18,7 +18,7 @@
 		},
 		writing: {
 			title: 'Writing',
-			copy: 'Write the characters of words you know, stroke by stroke.',
+			copy: 'Build the characters of words you know from their parts.',
 			href: '/write'
 		}
 	};

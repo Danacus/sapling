@@ -52,6 +52,7 @@ SvelteKit 2, Svelte 5 with runes forced, `adapter-static`, `ssr=false`. There is
 | Area | What it is | Rule |
 |---|---|---|
 | `crates/sapling-{domain,db,srs,challenges,import}` | Events, store, merge rules, FSRS, challenges, text import | `core.md`, `data.md` |
+| `crates/sapling-hanzi` | How characters are built from parts; generated data | `cards.md` |
 | `crates/sapling-{protocol,wasm}` | The method tables, their generated TypeScript, the wasm build | `core.md` |
 | `src/lib/db/` | The client of the core; the only store access | `data.md` |
 | `crates/sapling-domain/src/cards/`, `/review`, `/write` | Memory. Only Review and the writing screen grade cards | `cards.md` |

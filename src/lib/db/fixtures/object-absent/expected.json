@@ -215,6 +215,10 @@
 				"entry": 3,
 				"retention": 0.9
 			},
+			"build": {
+				"entry": 7,
+				"retention": 0.9
+			},
 			"write": {
 				"entry": 7,
 				"retention": 0.9

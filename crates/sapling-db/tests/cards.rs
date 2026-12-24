@@ -326,6 +326,7 @@ fn set_words_deck(core: &Core, cap: Option<f64>, order: Option<ReviewOrder>) {
         new_per_day: 20.0,
         reviews_per_day: cap,
         review_order: order,
+        strokes: None,
     });
     core.set_review_settings(&settings).unwrap();
 }

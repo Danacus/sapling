@@ -1,11 +1,13 @@
-//! The Writing deck: candidates from stable words, `write` cards folded in any
-//! arrival order, and no write reaching a word's cards.
+//! The Writing deck: candidates from stable words, what a `build` card asks,
+//! stroke writing only when asked for, character cards folded in any arrival
+//! order, and none of them reaching a word's cards.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
 use sapling_db::writing::WritingPractice;
 use sapling_db::Core;
+use sapling_domain::cards::Template;
 use sapling_domain::Utc;
 use sapling_store::rusqlite_sql::RusqliteSql;
 use serde_json::{json, Value};
@@ -55,6 +57,7 @@ fn word(seq: u32, id: &str, term: &str, grade: u8) -> Vec<Value> {
 
 fn practice(character: &str, level: u8, mistakes: u32, hinted: bool) -> WritingPractice {
     WritingPractice {
+        template: Template::Write,
         character: character.into(),
         level,
         mistakes,
@@ -63,6 +66,16 @@ fn practice(character: &str, level: u8, mistakes: u32, hinted: bool) -> WritingP
         word: "学生".into(),
         duration_ms: 3000.0,
     }
+}
+
+/// Stroke writing on, building off: the deck as it was before `build`.
+fn strokes_only(core: &Core) {
+    let settings = serde_json::from_value(json!({
+        "templates": { "build": { "entry": "off", "retention": 0.9 } },
+        "decks": { "writing": { "newPerDay": 5, "strokes": true } }
+    }))
+    .unwrap();
+    core.set_review_settings(&settings).unwrap();
 }
 
 fn session(core: &Core) -> Vec<(String, bool, String)> {
@@ -76,6 +89,7 @@ fn session(core: &Core) -> Vec<(String, bool, String)> {
 #[test]
 fn new_characters_come_from_stable_words_strongest_first() {
     let core = open(Rc::new(Cell::new(T0 + DAY)));
+    strokes_only(&core);
     let mut log = Vec::new();
     log.extend(word(1, "w1", "学生", 4));
     log.extend(word(3, "w2", "中文", 3));
@@ -103,6 +117,7 @@ fn new_characters_come_from_stable_words_strongest_first() {
 #[test]
 fn a_shared_character_is_offered_once_from_its_strongest_word() {
     let core = open(Rc::new(Cell::new(T0 + DAY)));
+    strokes_only(&core);
     let mut log = word(1, "w1", "学生", 4);
     log.extend(word(3, "w2", "学习", 4));
     // A second Easy makes 学习 the stronger word.
@@ -143,6 +158,7 @@ fn written(core: &Core) -> Vec<(String, f64, f64)> {
 fn practice_never_touches_a_word() {
     let clock = Rc::new(Cell::new(T0 + DAY));
     let core = open(clock.clone());
+    strokes_only(&core);
     core.apply_remote(&word(1, "w1", "学生", 4)).unwrap();
     let before = core.get_item("w1").unwrap();
     let reviews = |core: &Core| {
@@ -244,4 +260,99 @@ fn a_new_card_review_and_a_legacy_practice_fold_into_one_write_card() {
         .map(|r| r.f64("legacy").unwrap())
         .collect();
     assert_eq!(legacy, [0.0, 0.0]);
+}
+
+fn build(character: &str, level: u8, mistakes: u32) -> WritingPractice {
+    WritingPractice {
+        template: Template::Build,
+        ..practice(character, level, mistakes, false)
+    }
+}
+
+#[test]
+fn the_deck_builds_characters_and_passes_over_simple_shapes() {
+    let core = open(Rc::new(Cell::new(T0 + DAY)));
+    let mut log = word(1, "w1", "请", 4);
+    log.extend(word(3, "w2", "人", 4));
+    log.extend(word(5, "w3", "清", 4));
+    core.apply_remote(&log).unwrap();
+    let cards = core.writing_session(None).unwrap();
+    assert_eq!(
+        cards.iter().map(|c| &*c.character).collect::<Vec<_>>(),
+        ["请", "清"],
+        "人 has no parts"
+    );
+
+    let qing = cards[0].build.as_ref().unwrap();
+    assert_eq!(qing.layout, "⿰讠青");
+    let given: Vec<bool> = qing.parts.iter().map(|p| p.given).collect();
+    assert_eq!(given, [false, true], "the meaning part is asked first");
+    assert_eq!(qing.tiles.len(), 4);
+    assert!(qing.tiles.iter().any(|t| t.part == "讠"));
+    assert!(qing.tiles.iter().all(|t| t.part != "青"));
+    assert_eq!(qing.strokes.len(), 10);
+    assert_eq!(
+        (&*qing.kin[0].character, &*qing.kin[0].part),
+        ("清", "青"),
+        "the sound part's kin"
+    );
+}
+
+#[test]
+fn building_climbs_to_every_part_and_no_layout() {
+    let clock = Rc::new(Cell::new(T0 + DAY));
+    let core = open(clock.clone());
+    core.apply_remote(&word(1, "w1", "请", 4)).unwrap();
+    for (level, tiles) in [(0, 4), (1, 6), (2, 8), (3, 8)] {
+        let cards = core.writing_session(None).unwrap();
+        let asked = cards[0].build.as_ref().unwrap();
+        assert_eq!((cards[0].level, asked.tiles.len()), (level, tiles));
+        assert_eq!(asked.parts.iter().any(|p| p.given), level == 0);
+        assert_eq!(asked.show_layout, level < 3);
+        assert_eq!(asked.tiles[0].meaning.is_some(), level < 2);
+        core.record_writing(&build("请", level, 0)).unwrap();
+        clock.set(clock.get() + 200.0 * DAY);
+    }
+}
+
+#[test]
+fn strokes_and_building_are_separate_histories_and_never_the_same_day() {
+    let clock = Rc::new(Cell::new(T0 + DAY));
+    let core = open(clock.clone());
+    core.apply_remote(&word(1, "w1", "请", 4)).unwrap();
+    core.record_writing(&WritingPractice {
+        template: Template::Write,
+        ..practice("请", 3, 0, false)
+    })
+    .unwrap();
+    clock.set(T0 + 60.0 * DAY);
+    let kinds = |core: &Core| -> Vec<(bool, bool)> {
+        core.writing_session(None)
+            .unwrap()
+            .iter()
+            .map(|c| (c.build.is_some(), c.is_new))
+            .collect()
+    };
+    assert_eq!(kinds(&core), [(true, true)], "the old card is not served");
+
+    let on = serde_json::from_value(json!({
+        "decks": { "writing": { "newPerDay": 5, "strokes": true } }
+    }))
+    .unwrap();
+    core.set_review_settings(&on).unwrap();
+    assert_eq!(kinds(&core), [(false, false)], "one card per character");
+    core.record_writing(&practice("请", 3, 0, false)).unwrap();
+    assert_eq!(kinds(&core), [], "building waits for tomorrow");
+    clock.set(T0 + 61.0 * DAY);
+    assert_eq!(kinds(&core), [(true, true)]);
+}
+
+#[test]
+fn a_word_card_cannot_be_filed_as_writing() {
+    let core = open(Rc::new(Cell::new(T0)));
+    let practice = WritingPractice {
+        template: Template::Read,
+        ..practice("学", 0, 0, false)
+    };
+    assert!(core.record_writing(&practice).is_err());
 }

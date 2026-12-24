@@ -17,7 +17,6 @@ pub use view::{card_rows, statuses, CardRow, WordView};
 use crate::core::Core;
 use crate::materialize::newer;
 use crate::sql::{Error, Param, Result, Sql};
-use crate::writing;
 use sapling_domain::cards::{CardId, CardStatus, Deck, GradedBy, ReviewSettings, Template};
 use sapling_domain::events::{CardReviewUndone, CardReviewed, CardStatusSet, Payload, SyncEvent};
 
@@ -77,7 +76,7 @@ pub fn on_settings(sql: &dyn Sql, event: &SyncEvent, p: &ReviewSettings) -> Resu
 
 /// Whether the card's word was deleted, which nothing brings back.
 fn tombstoned(sql: &dyn Sql, card: &CardId) -> Result<bool> {
-    Ok(card.template != Template::Write
+    Ok(card.template.is_of_word()
         && sql.exists(
             "SELECT 1 FROM tombstones WHERE itemId = ?",
             &[Param::text(&card.subject)],
@@ -192,12 +191,12 @@ impl Core {
             new: words.new,
         }];
         if self.get_profile()?.is_some_and(|p| p.learns_chinese()) {
-            let (cards, owed) = writing::session(self.sql(), self.day(), self.now(), None)?;
+            let (owed, new) = self.writing_counts()?;
             decks.push(DeckSummary {
                 deck: Deck::Writing,
                 due: owed as f64,
                 owed: owed as f64,
-                new: (cards.len() - owed) as f64,
+                new: new as f64,
             });
         }
         Ok(decks)

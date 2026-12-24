@@ -1,0 +1,14 @@
+parts.tsv is cut down from dictionary.txt of Make Me a Hanzi
+(https://github.com/skishore/makemeahanzi, commit
+bddc96d41bef78427ed0e034e9f7e31d71fd1b92) by ../generate.mjs, which keeps the
+decompositions, the stroke to part matches, the etymology, and the first
+reading and gloss of each part.
+
+dictionary.txt is derived from:
+    Unihan - http://unicode.org/charts/unihan.html
+    CJKlib - https://github.com/cburgmer/cjklib
+
+You can redistribute and/or modify parts.tsv under the terms of the GNU Lesser
+General Public License as published by the Free Software Foundation, either
+version 3 of the license, or (at your option) any later version. The file LGPL
+beside this one is the copy distributed with dictionary.txt.

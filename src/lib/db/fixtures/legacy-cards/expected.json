@@ -426,31 +426,63 @@
 		{
 			"character": "学",
 			"level": 0,
-			"isNew": false,
-			"prompt": {
-				"itemId": "w-student",
-				"word": "学生",
-				"meaning": "student"
-			}
-		},
-		{
-			"character": "书",
-			"level": 0,
-			"isNew": true,
-			"prompt": {
-				"itemId": "w-book",
-				"word": "书",
-				"meaning": "book"
-			}
-		},
-		{
-			"character": "生",
-			"level": 0,
 			"isNew": true,
 			"prompt": {
 				"itemId": "w-student",
 				"word": "学生",
 				"meaning": "student"
+			},
+			"build": {
+				"layout": "⿱⿱⺍冖子",
+				"showLayout": true,
+				"parts": [
+					{
+						"part": "⺍",
+						"given": true
+					},
+					{
+						"part": "冖",
+						"reading": "mì",
+						"meaning": "cover",
+						"given": false
+					},
+					{
+						"part": "子",
+						"reading": "zi",
+						"meaning": "son",
+						"given": true
+					}
+				],
+				"strokes": [
+					0,
+					0,
+					0,
+					1,
+					1,
+					2,
+					2,
+					2
+				],
+				"tiles": [
+					{
+						"part": "冖",
+						"meaning": "cover"
+					},
+					{
+						"part": "水",
+						"meaning": "water"
+					},
+					{
+						"part": "口",
+						"meaning": "mouth"
+					},
+					{
+						"part": "氵",
+						"meaning": "water"
+					}
+				],
+				"hint": "A building 冖 where children 子 study; ⺍ provides the pronunciation",
+				"kin": []
 			}
 		}
 	],
@@ -470,6 +502,10 @@
 			},
 			"listen": {
 				"entry": 3,
+				"retention": 0.9
+			},
+			"build": {
+				"entry": 7,
 				"retention": 0.9
 			},
 			"write": {

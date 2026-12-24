@@ -2,17 +2,21 @@
 //! memory. The card id, the settings and the memory view; each template is a
 //! module.
 
+use sapling_srs::Grade;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::types::absent_or;
 use crate::writing::single_han;
 
+mod build;
 mod listen;
 mod read;
 mod recall;
 mod script;
 pub mod write;
+
+use write::Written;
 
 /// Every template, one per module.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
@@ -22,6 +26,7 @@ pub enum Template {
     Script,
     Recall,
     Listen,
+    Build,
     Write,
 }
 
@@ -90,7 +95,7 @@ pub struct TemplateSpec {
     pub back: &'static [Face],
 }
 
-names!(Template { Read => "read", Script => "script", Recall => "recall", Listen => "listen", Write => "write" });
+names!(Template { Read => "read", Script => "script", Recall => "recall", Listen => "listen", Build => "build", Write => "write" });
 
 impl Template {
     /// The word templates, in the order a word's cards are shown.
@@ -107,12 +112,27 @@ impl Template {
             Template::Script => &script::SPEC,
             Template::Recall => &recall::SPEC,
             Template::Listen => &listen::SPEC,
+            Template::Build => &build::SPEC,
             Template::Write => &write::SPEC,
         }
     }
 
     pub fn deck(self) -> Deck {
         self.spec().deck
+    }
+
+    pub fn is_of_word(self) -> bool {
+        self.spec().subject == Subject::Word
+    }
+
+    /// The grade and the next ladder level that a character card's facts come
+    /// to, `None` for a word card.
+    pub fn graded(self, w: Written) -> Option<(Grade, u8)> {
+        match self {
+            Template::Build => Some((build::grade_of(w), build::next_level(w))),
+            Template::Write => Some((write::grade_of(w), write::next_level(w))),
+            _ => None,
+        }
     }
 }
 
@@ -127,7 +147,7 @@ impl Deck {
     }
 }
 
-/// A card's id, `{template}:{subject}`: `read:<itemId>`, `write:<character>`.
+/// A card's id, `{template}:{subject}`: `read:<itemId>`, `build:<character>`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CardId {
     pub template: Template,
@@ -260,7 +280,7 @@ impl WordCards {
             Template::Script => self.script.as_ref(),
             Template::Recall => self.recall.as_ref(),
             Template::Listen => self.listen.as_ref(),
-            Template::Write => None,
+            Template::Build | Template::Write => None,
         }
     }
 
@@ -270,7 +290,7 @@ impl WordCards {
             Template::Script => self.script = Some(memory),
             Template::Recall => self.recall = Some(memory),
             Template::Listen => self.listen = Some(memory),
-            Template::Write => {}
+            Template::Build | Template::Write => {}
         }
     }
 }
@@ -327,6 +347,11 @@ pub struct DeckSettings {
     #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub review_order: Option<ReviewOrder>,
+    /// Writing only: `write` cards are served beside `build`. Absent is not.
+    /// Off keeps their history.
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub strokes: Option<bool>,
 }
 
 /// Per template; a template left out is at its defaults.
@@ -345,6 +370,9 @@ pub struct TemplateSettingsMap {
     #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub listen: Option<TemplateSettings>,
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub build: Option<TemplateSettings>,
     #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub write: Option<TemplateSettings>,
@@ -395,6 +423,7 @@ impl DeckSettings {
             new_per_day: f64::from(new_per_day),
             reviews_per_day: None,
             review_order: None,
+            strokes: None,
         }
     }
 }
@@ -411,6 +440,7 @@ impl ReviewSettings {
                 script: template(Template::Script),
                 recall: template(Template::Recall),
                 listen: template(Template::Listen),
+                build: template(Template::Build),
                 write: template(Template::Write),
             },
             decks: DeckSettingsMap {
@@ -437,6 +467,7 @@ impl ReviewSettings {
             Template::Script => self.templates.script,
             Template::Recall => self.templates.recall,
             Template::Listen => self.templates.listen,
+            Template::Build => self.templates.build,
             Template::Write => self.templates.write,
         };
         held.unwrap_or_else(|| TemplateSettings::default_of(template))
@@ -468,6 +499,11 @@ impl ReviewSettings {
         self.deck(deck).reviews_per_day.map(|n| n.max(0.0) as u32)
     }
 
+    /// Whether the learner asked for stroke writing beside building.
+    pub fn strokes(&self) -> bool {
+        self.deck(Deck::Writing).strokes.unwrap_or(false)
+    }
+
     pub fn review_order(&self, deck: Deck) -> ReviewOrder {
         self.deck(deck).review_order.unwrap_or_default()
     }
@@ -480,6 +516,7 @@ impl ReviewSettings {
             &self.templates.script,
             &self.templates.recall,
             &self.templates.listen,
+            &self.templates.build,
             &self.templates.write,
         ];
         let decks = [&self.decks.words, &self.decks.writing];
@@ -516,6 +553,7 @@ mod tests {
             Some(Template::Write)
         );
         assert!(CardId::parse("write:学生").is_none());
+        assert!(CardId::parse("build:学生").is_none());
         assert!(CardId::parse("speak:abc").is_none());
         assert!(CardId::parse("read:").is_none());
         assert!(CardId::parse("read").is_none());
@@ -626,6 +664,7 @@ mod tests {
                     new_per_day: 1.0,
                     reviews_per_day: Some(f64::INFINITY),
                     review_order: None,
+                    strokes: None,
                 }),
                 writing: None,
             },

@@ -472,7 +472,7 @@ impl CardReviewed {
         CardId::parse(&self.card)
     }
 
-    /// A `write` review's facts, all of them, or `None`.
+    /// A character review's facts, all of them, or `None`.
     pub fn written(&self) -> Option<Written> {
         Some(Written {
             level: self.level?,
@@ -481,14 +481,14 @@ impl CardReviewed {
         })
     }
 
-    /// A known card, a grade 1 to 4, a finite duration, and for `write` every
-    /// fact.
+    /// A known card, a grade 1 to 4, a finite duration, and for a character
+    /// card every fact.
     pub fn is_valid(&self) -> bool {
         let Some(card) = self.card_id() else {
             return false;
         };
         let facts = match card.template {
-            Template::Write => {
+            Template::Build | Template::Write => {
                 self.item_id.is_some()
                     && self.word.is_some()
                     && self.written().is_some_and(|w| w.level < WRITING_LEVELS)

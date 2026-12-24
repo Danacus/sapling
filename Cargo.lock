@@ -3890,6 +3890,7 @@ version = "0.1.0"
 dependencies = [
  "sapling-challenges",
  "sapling-domain",
+ "sapling-hanzi",
  "sapling-srs",
  "sapling-store",
  "serde",
@@ -3926,6 +3927,10 @@ dependencies = [
  "sha2",
  "ts-rs",
 ]
+
+[[package]]
+name = "sapling-hanzi"
+version = "0.1.0"
 
 [[package]]
 name = "sapling-import"
