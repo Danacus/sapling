@@ -182,14 +182,14 @@ fn bank(answer: &str, cue: &str, word: &Word, words: &[Word], rng: &mut Rng) -> 
 mod tests {
     use super::*;
     use crate::kinds::{ChallengeKind, WantItem};
-    use crate::topup::tests::{word, DAY};
+    use crate::topup::tests::word;
 
     fn learner() -> Vec<Word> {
         let mut words: Vec<Word> = ["perro", "gato", "casa", "pan", "agua", "mesa", "sol"]
             .iter()
             .enumerate()
             .map(|(i, term)| {
-                let mut w = word(&format!("w{i}"), -DAY, 0.5);
+                let mut w = word(&format!("w{i}"), 0.5);
                 w.term = (*term).into();
                 w.meaning = format!("meaning of {term}");
                 w

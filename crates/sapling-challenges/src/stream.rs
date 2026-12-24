@@ -1,6 +1,6 @@
 //! What practice serves next: one list and one predicate ([`available`]),
 //! shared with refill (`topup.rs`) so the two never disagree. The list is the
-//! words reviewed today by urgency; among a word's available rows, the one whose rolled
+//! learnt words, shuffled for the stream; among a word's available rows, the one whose rolled
 //! chance is nearest the aim's target is taken.
 
 use std::collections::{HashMap, HashSet};
@@ -45,24 +45,23 @@ pub struct Ahead<'w> {
     pub available: usize,
 }
 
-/// The words in practice: served least this stream first, since practice moves
-/// no card, then most recently reviewed, then id.
-pub(crate) fn by_urgency<'w>(words: &'w [Word], uses: &HashMap<&str, usize>) -> Vec<&'w Word> {
-    let mut sorted: Vec<&Word> = words
-        .iter()
-        .filter(|w| w.is_writable() && w.in_practice())
-        .collect();
-    let used = |w: &Word| uses.get(w.id.as_str()).copied().unwrap_or(0);
-    sorted.sort_by(|a, b| {
-        used(a)
-            .cmp(&used(b))
-            .then_with(|| {
-                let at = |w: &Word| w.reviewed_today().unwrap_or(0.0);
-                at(b).total_cmp(&at(a))
-            })
-            .then_with(|| a.id.cmp(&b.id))
+/// Puts `words` in one stream's order: random under `seed`, and unmoved by a
+/// word that joins or leaves, so refill writes for the words served next.
+pub fn shuffle(words: &mut [Word], seed: u64) {
+    words.sort_by_cached_key(|word| {
+        let draw = |hash, byte| Rng::seeded(hash ^ u64::from(byte)).next_u64();
+        (word.id.bytes().fold(seed, draw), word.id.clone())
     });
-    sorted
+}
+
+/// The learnt words as given ([`shuffle`]), those served least this stream first.
+fn in_line<'w>(words: &'w [Word], uses: &HashMap<&str, usize>) -> Vec<&'w Word> {
+    let mut line: Vec<&Word> = words
+        .iter()
+        .filter(|w| w.is_writable() && w.is_learnt())
+        .collect();
+    line.sort_by_key(|w| uses.get(w.id.as_str()).copied().unwrap_or(0));
+    line
 }
 
 /// A challenge of `kind` about these words at this help level and length, as
@@ -122,7 +121,7 @@ fn fresher(a: &PoolRow, b: &PoolRow) -> std::cmp::Ordering {
         .then_with(|| a.challenge.id().cmp(b.challenge.id()))
 }
 
-/// The list, walked lazily: every word in urgency order, and for any of them
+/// The list, walked lazily: every word in line, and for any of them
 /// its available rows or the one it would be served now.
 struct Walk<'w, 'a> {
     cx: Context<'a>,
@@ -157,7 +156,7 @@ where
             },
             about,
             pool,
-            order: by_urgency(words, &uses),
+            order: in_line(words, &uses),
         }
     }
 
@@ -212,7 +211,7 @@ where
     }
 }
 
-/// The next `n` words in urgency order, each with how many rows are available to it.
+/// The next `n` words in line, each with how many rows are available to it.
 pub fn upcoming<'w>(
     pool: &[PoolRow],
     words: &'w [Word],
@@ -231,8 +230,8 @@ pub fn upcoming<'w>(
         .collect()
 }
 
-/// The most urgent word and the challenge to serve: its own or, when passed,
-/// that of the first word further down that has one (`instead`).
+/// The first word in line and the challenge to serve: its own or, when it has
+/// none, that of the first word further down that has one (`instead`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Head {
     pub word: String,
@@ -247,22 +246,20 @@ pub struct Judge<'a> {
     pub ratings: &'a Ratings,
 }
 
-/// `None` only when no word is in practice. `served` are the ids already shown;
-/// `pass` lets a head with nothing give way to a word further down.
+/// `None` only when no word is learnt. `served` are the ids already shown.
 pub fn head(
     pool: &[PoolRow],
     words: &[Word],
     now: f64,
     judge: Judge,
     served: &[String],
-    pass: bool,
     rng: &mut Rng,
 ) -> Option<Head> {
     let walk = Walk::new(pool, words, now, served);
     let first = *walk.order.first()?;
     let next = walk.pick(first, judge, rng);
     let word = first.id.clone();
-    if next.is_some() || !pass {
+    if next.is_some() {
         return Some(Head {
             word,
             next,
@@ -277,18 +274,6 @@ pub fn head(
         instead: further.as_ref().map(|(id, _)| id.clone()),
         next: further.map(|(_, next)| next),
     })
-}
-
-/// The head's challenge, or `None` while the head has nothing.
-pub fn next_pick(
-    pool: &[PoolRow],
-    words: &[Word],
-    now: f64,
-    judge: Judge,
-    served: &[String],
-    rng: &mut Rng,
-) -> Option<Next> {
-    head(pool, words, now, judge, served, false, rng)?.next
 }
 
 /// How many words ahead refill keeps written for: enough to keep answering
@@ -315,12 +300,11 @@ pub fn is_early(item_ids: &[String], words: &[Word]) -> bool {
     })
 }
 
-/// A free round drawn from the early words in practice, or `None` when there are
-/// too few. It shows meanings, so a word still owed a review must not be in it.
+/// A free round drawn from the early words, or `None` when there are too few.
 pub fn match_round(words: &[Word], rng: &mut Rng) -> Option<MatchPairsChallenge> {
     let early: Vec<Word> = words
         .iter()
-        .filter(|w| w.in_practice() && w.strength() < EARLY_STRENGTH)
+        .filter(|w| w.is_learnt() && w.strength() < EARLY_STRENGTH)
         .cloned()
         .collect();
     let id = rng.uuid();
@@ -337,8 +321,8 @@ pub(crate) mod tests {
     use crate::Challenge;
     use serde_json::json;
 
-    fn fresh(id: &str, offset: f64) -> Word {
-        word(id, offset, 0.0)
+    fn fresh(id: &str) -> Word {
+        word(id, 0.0)
     }
     fn row(id: &str, item_ids: &[&str]) -> PoolRow {
         pooled(id, WireType::RecognizeMc, item_ids, None)
@@ -378,30 +362,21 @@ pub(crate) mod tests {
             serving: &serving,
             ratings,
         };
-        next_pick(pool, words, NOW, judge, served, &mut Rng::seeded(seed))
+        head(pool, words, NOW, judge, served, &mut Rng::seeded(seed))?.next
     }
     fn pick(pool: &[PoolRow], words: &[Word], served: &[String]) -> Option<Next> {
         pick_with(pool, words, &Ratings::default(), served, 1)
     }
 
     /// The ids the stream serves, one pick at a time, as if each were
-    /// answered straight away and its words reviewed long before the rest.
+    /// answered straight away.
     fn stream(pool: &[PoolRow], words: &[Word], limit: usize) -> Vec<String> {
-        let mut words = words.to_vec();
         let mut shown: Vec<String> = Vec::new();
         while shown.len() < limit {
-            let Some(next) = pick(pool, &words, &shown) else {
+            let Some(next) = pick(pool, words, &shown) else {
                 break;
             };
-            let row = &pool[next.at].challenge;
-            for word in words.iter_mut().filter(|w| row.item_ids().contains(&w.id)) {
-                *word = crate::topup::tests::word(
-                    &word.id,
-                    (shown.len() as f64 - 100.0) * DAY / 1000.0,
-                    0.0,
-                );
-            }
-            shown.push(row.id().to_owned());
+            shown.push(pool[next.at].challenge.id().to_owned());
         }
         shown
     }
@@ -425,23 +400,34 @@ pub(crate) mod tests {
         }
     }
 
+    /// The order is the seed's alone, and a word added or deleted moves no other.
     #[test]
-    fn only_words_reviewed_today_are_served_the_latest_first() {
-        let words = [fresh("a", -DAY), fresh("b", -10.0 * DAY), fresh("due", DAY)];
-        let pool = [
-            generated(row("c-due", &["due"]), NOW),
-            row("ca", &["a"]),
-            row("cb", &["b"]),
-        ];
+    fn a_stream_is_shuffled_by_its_seed() {
+        let order = |ids: std::ops::Range<usize>, seed| -> Vec<String> {
+            let mut words: Vec<Word> = ids.map(|i| fresh(&format!("w{i}"))).collect();
+            shuffle(&mut words, seed);
+            words.into_iter().map(|w| w.id).collect()
+        };
+        assert_eq!(order(0..20, 1), order(0..20, 1));
+        let firsts: HashSet<String> = (0..50).map(|s| order(0..20, s).remove(0)).collect();
+        assert!(firsts.len() > 10, "{firsts:?}");
+        let mut fewer = order(0..20, 1);
+        fewer.retain(|id| id != "w19");
+        assert_eq!(order(0..19, 1), fewer);
+    }
+
+    #[test]
+    fn every_learnt_word_is_served_in_the_order_given() {
+        let words = [fresh("b"), fresh("a")];
+        let pool = [row("ca", &["a"]), row("cb", &["b"])];
         assert_eq!(stream(&pool, &words, 9), ["cb", "ca"]);
-        assert!(upcoming(&pool, &words[2..], NOW, &[], 5).is_empty());
     }
 
     /// Practice moves no card, so a word served moves behind the words this
     /// stream has not served yet.
     #[test]
     fn a_word_served_this_stream_moves_behind_the_rest() {
-        let words = [fresh("a", -2.0 * DAY), fresh("b", -DAY)];
+        let words = [fresh("a"), fresh("b")];
         let pool = [row("ca", &["a"]), row("ca2", &["a"]), row("cb", &["b"])];
         assert_eq!(
             pool[pick(&pool, &words, &[]).unwrap().at].challenge.id(),
@@ -454,7 +440,7 @@ pub(crate) mod tests {
     /// Practice serves only words learnt in Review.
     #[test]
     fn a_word_never_reviewed_is_never_served() {
-        let mut unlearnt = fresh("new", -DAY);
+        let mut unlearnt = fresh("new");
         unlearnt.cards = None;
         let pool = [row("c", &["new"])];
         assert!(pick(&pool, &[unlearnt.clone()], &[]).is_none());
@@ -463,7 +449,7 @@ pub(crate) mod tests {
 
     #[test]
     fn rows_the_roll_puts_level_are_served_freshest_first() {
-        let words = [fresh("due", -DAY)];
+        let words = [fresh("due")];
         let pool = [
             generated(row("older", &["due"]), NOW - 5.0 * DAY),
             generated(row("newer", &["due"]), NOW),
@@ -475,7 +461,7 @@ pub(crate) mod tests {
     /// served it rather than kept waiting.
     #[test]
     fn fit_never_makes_a_row_unavailable() {
-        let words = [fresh("due", -DAY)];
+        let words = [fresh("due")];
         assert_eq!(
             stream(&[typed_row("typed", &["due"])], &words, 5),
             ["typed"]
@@ -486,7 +472,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_row_served_before_comes_back_but_never_one_this_stream_served() {
-        let words = [fresh("due", -DAY)];
+        let words = [fresh("due")];
         let pool = [
             served(row("yesterday", &["due"]), NOW - DAY),
             served(row("two-days", &["due"]), NOW - 2.0 * DAY),
@@ -499,7 +485,7 @@ pub(crate) mod tests {
 
     #[test]
     fn reported_orphaned_and_retired_rows_never_play() {
-        let words = [fresh("kept", -DAY)];
+        let words = [fresh("kept")];
         let mut flagged = row("flagged", &["kept"]);
         flagged.reported = true;
         let mut spent = served(row("spent", &["kept"]), NOW - 10.0 * DAY);
@@ -518,7 +504,7 @@ pub(crate) mod tests {
     /// so peeking the head and then serving it agree.
     #[test]
     fn a_seed_replays_the_pick_and_a_peek_is_what_is_served() {
-        let words = [fresh("w", -DAY)];
+        let words = [fresh("w")];
         let pool = [
             pooled("mc", WireType::RecognizeMc, &["w"], None),
             pooled("cloze", WireType::Cloze, &["w"], None),
@@ -531,15 +517,7 @@ pub(crate) mod tests {
             ratings: &r,
         };
         for seed in 0..20 {
-            let peek = head(
-                &pool,
-                &words,
-                NOW,
-                judge,
-                &[],
-                false,
-                &mut Rng::seeded(seed),
-            );
+            let peek = head(&pool, &words, NOW, judge, &[], &mut Rng::seeded(seed));
             let served = pick_with(&pool, &words, &r, &[], seed);
             assert_eq!(peek.unwrap().next, served);
         }
@@ -552,7 +530,7 @@ pub(crate) mod tests {
 
     /// How often the second of two rows about one word is served.
     fn second(r: &Ratings, seeds: u64) -> usize {
-        let words = [word("w", -DAY, 0.5)];
+        let words = [word("w", 0.5)];
         let pool = [
             pooled("easy", WireType::RecognizeMc, &["w"], None),
             pooled("other", WireType::TranslateToNative, &["w"], None),
@@ -580,23 +558,17 @@ pub(crate) mod tests {
         );
     }
 
-    /// The head is the most urgent word whatever is ready behind it.
     #[test]
-    fn the_head_waits_unless_passed_and_refill_reads_the_same_list() {
-        let words = [
-            fresh("first", -3.0 * DAY),
-            fresh("second", -2.0 * DAY),
-            fresh("third", -DAY),
-        ];
+    fn a_head_with_nothing_gives_way_and_refill_still_writes_for_it() {
+        let words = [fresh("first"), fresh("second"), fresh("third")];
         let pool = [row("c2", &["second"]), row("c3", &["third"])];
-        assert!(pick(&pool, &words, &[]).is_none());
         let serving = Serving::default();
         let r = Ratings::default();
         let judge = Judge {
             serving: &serving,
             ratings: &r,
         };
-        let passed = head(&pool, &words, NOW, judge, &[], true, &mut Rng::seeded(1)).unwrap();
+        let passed = head(&pool, &words, NOW, judge, &[], &mut Rng::seeded(1)).unwrap();
         assert_eq!(passed.word, "first");
         assert_eq!(passed.instead.as_deref(), Some("second"));
         assert_eq!(passed.next.map(|n| n.at), Some(0));
@@ -637,18 +609,16 @@ pub(crate) mod tests {
 
     #[test]
     fn early_words_pace_the_match_rounds() {
-        let words = [fresh("new", -DAY), word("owned", -DAY, 0.9)];
+        let words = [fresh("new"), word("owned", 0.9)];
         assert!(is_early(&["new".into()], &words));
         assert!(!is_early(&["owned".into()], &words));
         assert!(!is_early(&["gone".into()], &words));
-        let early: Vec<Word> = (0..8).map(|i| fresh(&format!("k{i}"), -DAY)).collect();
+        let early: Vec<Word> = (0..8).map(|i| fresh(&format!("k{i}"))).collect();
         let round = match_round(&early, &mut Rng::seeded(1)).unwrap();
         assert_eq!(round.pairs.len(), crate::match_pairs::ROUND_PAIRS);
         let again = match_round(&early, &mut Rng::seeded(1)).unwrap();
         assert_eq!(round.item_ids, again.item_ids);
-        let mature: Vec<Word> = (0..8).map(|i| word(&format!("k{i}"), -DAY, 0.9)).collect();
+        let mature: Vec<Word> = (0..8).map(|i| word(&format!("k{i}"), 0.9)).collect();
         assert!(match_round(&mature, &mut Rng::seeded(1)).is_none());
-        let due: Vec<Word> = (0..8).map(|i| fresh(&format!("k{i}"), DAY)).collect();
-        assert!(match_round(&due, &mut Rng::seeded(1)).is_none());
     }
 }

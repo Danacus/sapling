@@ -20,7 +20,7 @@ export function endingFor(reason: PracticeEnd, message?: string): Ending {
 			};
 		case 'nothingReviewed':
 			return {
-				body: 'Practice uses the words you reviewed today. Review a few first, then put them to use here.',
+				body: 'Practice uses the words you have started learning. Review a few first, then put them to use here.',
 				actions: [{ href: '/review', label: 'Go to Review' }],
 				retry: false
 			};

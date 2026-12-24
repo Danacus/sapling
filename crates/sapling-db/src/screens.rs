@@ -231,7 +231,7 @@ impl Core {
         let learnt = items
             .iter()
             .any(|item| read_card(item).is_some_and(|card| card.reviews > 0.0));
-        let practisable = items.iter().any(|item| Word::from(item).in_practice());
+        let practisable = items.iter().any(|item| Word::from(item).is_learnt());
         let cards: f64 = self
             .review_decks()?
             .iter()

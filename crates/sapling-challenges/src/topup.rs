@@ -1,6 +1,6 @@
 //! What the stream's list is short of: a word with fewer than [`STOCK`]
 //! available rows wants [`STOCK`] written, at the kinds one roll puts nearest
-//! the aim's target. Capped from the least urgent end.
+//! the aim's target. Capped from the end of the line.
 
 use crate::fits::written_levels;
 use crate::kinds::{active_kinds, ChallengeKind, Want, WantItem, WireType};
@@ -83,7 +83,7 @@ fn writable(library: usize) -> impl Iterator<Item = WireType> {
     active_kinds().filter(move |kind| kind.words() <= library)
 }
 
-/// The words in `scope` short of stock, most urgent first.
+/// The words in `scope` short of stock, in line order.
 pub fn short_of_stock<'w>(
     pool: &[PoolRow],
     words: &'w [Word],
@@ -154,20 +154,9 @@ pub(crate) mod tests {
     pub const NOW: f64 = 1_700_000_000_000.0;
     pub const DAY: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
 
-    /// A learnt word at `strength`: with `offset` at or before now it was
-    /// reviewed today, the more negative the more recently; after now it was
-    /// not.
-    pub fn word(id: &str, offset: f64, strength: f64) -> Word {
-        let today = offset <= 0.0;
-        let retrievability = if today {
-            if strength > 0.0 {
-                1.0
-            } else {
-                0.0
-            }
-        } else {
-            0.5 + offset / (1000.0 * DAY)
-        };
+    /// A learnt word at `strength`; at 0 it is as good as forgotten.
+    pub fn word(id: &str, strength: f64) -> Word {
+        let retrievability = if strength > 0.0 { 1.0 } else { 0.0 };
         Word {
             id: id.into(),
             term: format!("term-{id}"),
@@ -175,14 +164,13 @@ pub(crate) mod tests {
             romanization: None,
             cards: Some(WordCards {
                 read: Some(memory(strength, retrievability, 0.0)),
-                reviewed_today: today.then_some(NOW - 1000.0 * DAY - offset),
                 ..WordCards::default()
             }),
         }
     }
 
     fn fresh(id: &str) -> Word {
-        word(id, -DAY, 0.0)
+        word(id, 0.0)
     }
 
     /// A pooled row of `kind` about `item_ids`, never served unless `served`.
@@ -273,10 +261,8 @@ pub(crate) mod tests {
         }
         out
     }
-    fn reviewed(count: usize) -> Vec<Word> {
-        (0..count)
-            .map(|i| word(&format!("w{i}"), (i as f64 - count as f64) * DAY, 0.0))
-            .collect()
+    fn learnt(count: usize) -> Vec<Word> {
+        (0..count).map(|i| fresh(&format!("w{i}"))).collect()
     }
     /// A stock of rows for `id`, rested and never served.
     fn cover(id: &str) -> Vec<PoolRow> {
@@ -336,7 +322,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_harder_aim_asks_for_harder_kinds() {
-        let words = reviewed(12);
+        let words = learnt(12);
         let mut r = Ratings::default();
         crate::stream::tests::settle(&mut r, WireType::RecognizeMc, 10, 200);
         crate::stream::tests::settle(&mut r, WireType::TranslateToNative, 4, 200);
@@ -380,27 +366,18 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_walk_is_latest_reviewed_first_and_capped_from_the_least_urgent_end() {
-        let wants = plan(&[], &reviewed(20));
+    fn the_walk_is_in_line_order_and_capped_from_its_end() {
+        let wants = plan(&[], &learnt(20));
         assert_eq!(wants.len(), MAX_TOPUP_WANTS);
         assert_eq!(wants[0].item.id, "w0");
         assert_eq!(wants[1].item.id, "w0");
         assert_eq!(wants[2].item.id, "w1");
         assert_eq!(words_of(&wants).len(), MAX_TOPUP_WANTS / STOCK);
-
-        let words = [
-            word("earlier", -DAY, 0.0),
-            word("latest", -2.0 * DAY, 0.0),
-            word("due", 9.0 * DAY, 0.0),
-        ];
-        assert_eq!(words_of(&plan(&[], &words)), ["latest", "earlier"]);
-        let shuffled = [2, 0, 1].map(|i| words[i].clone());
-        assert_eq!(plan(&[], &shuffled), plan(&[], &words));
     }
 
     #[test]
     fn the_next_plan_reaches_the_words_below_the_cap() {
-        let words = reviewed(20);
+        let words = learnt(20);
         let first = words_of(&plan(&[], &words));
         assert_eq!(first, (0..12).map(|i| format!("w{i}")).collect::<Vec<_>>());
         let pool: Vec<PoolRow> = first.iter().flat_map(|id| cover(id)).collect();
@@ -417,13 +394,13 @@ pub(crate) mod tests {
             limit: Some(3),
             ..Scope::default()
         };
-        assert_eq!(words_of(&scoped(&reviewed(10), scope)), ["w0", "w1", "w2"]);
+        assert_eq!(words_of(&scoped(&learnt(10), scope)), ["w0", "w1", "w2"]);
         let asked = ["w1".to_owned()];
         let scope = Scope {
             asked: &asked,
             ..scope
         };
-        assert_eq!(words_of(&scoped(&reviewed(10), scope)), ["w0", "w2"]);
+        assert_eq!(words_of(&scoped(&learnt(10), scope)), ["w0", "w2"]);
     }
 
     #[test]

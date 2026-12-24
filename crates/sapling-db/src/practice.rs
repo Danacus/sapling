@@ -60,7 +60,7 @@ pub struct PracticeConditions {
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum PracticeStep {
     Challenge(Box<PracticeChallenge>),
-    /// The most urgent word has nothing, and a batch can help it.
+    /// No word has anything, and a batch can help.
     Waiting {
         /// Start a top-up: none is under way.
         refill: bool,
@@ -93,7 +93,7 @@ pub struct PracticeChallenge {
 #[serde(rename_all = "camelCase")]
 pub enum PracticeEnd {
     NoWords,
-    /// No word has been reviewed today.
+    /// No word has been reviewed yet.
     NothingReviewed,
     Offline,
     WriteFailed,
@@ -144,8 +144,8 @@ struct Refill {
 
 struct Session {
     device: PracticeDevice,
-    /// The ratings are rolled at `rolls` + challenges served, so every pick and
-    /// plan at one position agree.
+    /// Seeds the words' order. The ratings are rolled at it + challenges
+    /// served, so every pick and plan at one position agree.
     rolls: u64,
     rng: Rng,
     served: Vec<String>,
@@ -264,13 +264,16 @@ impl View {
 }
 
 impl Core {
-    fn view(&self, device: PracticeDevice) -> Result<View> {
+    fn view(&self, session: &Session) -> Result<View> {
+        let device = session.device;
         let items = self.get_all_items()?;
+        let mut words: Vec<Word> = items.iter().map(Word::from).collect();
+        stream::shuffle(&mut words, session.rolls);
         let aim = self.get_profile()?.and_then(|profile| profile.aim);
         Ok(View {
             now: self.now(),
             pool: self.pool()?,
-            words: items.iter().map(Word::from).collect(),
+            words,
             items,
             ratings: Ratings::from_stored(&self.get_ratings()?),
             serving: Serving {
@@ -305,32 +308,27 @@ impl Core {
         *self.practice() = Practice::default();
     }
 
-    /// The most urgent word's challenge. A word with nothing is waited for
-    /// while a batch can help it, else passed for the next word with something;
-    /// practice ends only when no word has anything.
+    /// The first word in line that has something. With nothing for any word it
+    /// waits while a batch can help, and otherwise practice ends.
     pub fn next_challenge(&self, conditions: PracticeConditions) -> Result<PracticeStep> {
         let mut practice = self.practice();
         let batch_ms = practice.batch_ms;
         let session = practice.session()?;
         session.current = None;
-        let view = self.view(session.device)?;
+        let view = self.view(session)?;
         let PracticeConditions {
             can_write,
             refilling,
         } = conditions;
 
-        let head = |session: &Session, pass| {
-            stream::head(
-                &view.pool,
-                &view.words,
-                view.now,
-                view.judge(),
-                &session.served,
-                pass,
-                &mut session.roll(),
-            )
-        };
-        let Some(mut found) = head(session, false) else {
+        let Some(found) = stream::head(
+            &view.pool,
+            &view.words,
+            view.now,
+            view.judge(),
+            &session.served,
+            &mut session.roll(),
+        ) else {
             let reason = if view.items.is_empty() {
                 PracticeEnd::NoWords
             } else {
@@ -341,15 +339,12 @@ impl Core {
                 message: None,
             });
         };
-        if found.next.is_none() {
+        let Some(next) = found.next else {
             let asked = session.asked.contains(&found.word);
             let helps = can_write && !asked && session.failed.is_none();
             if refilling || helps {
                 return Ok(PracticeStep::Waiting { refill: !refilling });
             }
-            found = head(session, true).unwrap_or(found);
-        }
-        let Some(next) = found.next else {
             // Trying again asks afresh.
             session.asked.clear();
             let message = session.failed.take();
@@ -607,7 +602,7 @@ impl Core {
             return Ok(None);
         };
         session.failed = None;
-        let view = self.view(session.device)?;
+        let view = self.view(session)?;
         let scope = session.scope(batch_ms);
         let short: Vec<String> = short_of_stock(&view.pool, &view.words, view.now, scope)
             .into_iter()
@@ -629,7 +624,7 @@ impl Core {
         self.add_to_pool(&local.challenges)?;
 
         let mut wanted: BTreeSet<String> = wants.into_iter().map(|want| want.item.id).collect();
-        // The most urgent word counts as asked for even when no kind suits it,
+        // The first word in line counts as asked for even when no kind suits it,
         // or practice would wait for it for ever.
         wanted.extend(short.into_iter().next());
         let asked: Vec<String> = wanted.into_iter().collect();

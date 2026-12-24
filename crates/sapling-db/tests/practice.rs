@@ -38,8 +38,8 @@ struct Rig {
 }
 
 impl Rig {
-    /// A learner with these words, each learnt in Review once, the last first
-    /// in line, and a session started.
+    /// A learner with these words, each learnt in Review once, and a
+    /// session started.
     fn learnt(words: &[&str]) -> Rig {
         Rig::reviewed(words, 3.0)
     }
@@ -176,7 +176,7 @@ fn choose(index: usize) -> ChallengeAnswer {
 }
 
 #[test]
-fn it_serves_the_word_reviewed_last_first_and_never_the_same_row_twice() {
+fn it_serves_every_word_before_one_again_and_never_the_same_row_twice() {
     let rig = Rig::learnt(&["pan", "gato"]);
     for (id, word) in [("c1", "pan"), ("c2", "gato"), ("c3", "gato")] {
         rig.pool(recognize(id, word));
@@ -189,7 +189,7 @@ fn it_serves_the_word_reviewed_last_first_and_never_the_same_row_twice() {
         seen.push(step.challenge.id().to_owned());
         rig.core.answer_challenge(&choose(0)).unwrap();
     }
-    assert_eq!(seen[1], "c1", "a word served moves behind the other");
+    assert_ne!(seen[2], "c1", "a word served moves behind the other");
     seen.sort();
     assert_eq!(seen, ["c1", "c2", "c3"]);
     assert_eq!(rig.ended(OFFLINE), (PracticeEnd::Offline, None));
@@ -319,21 +319,34 @@ fn it_says_why_there_is_nothing() {
     assert_eq!(rig.ended(ONLINE).0, PracticeEnd::NothingReviewed);
 }
 
-/// A word reviewed on an earlier day waits for its next review, even with a
-/// challenge ready, and nothing is written for it.
+/// Not only today's words, or the answer is the one just reviewed.
 #[test]
-fn a_word_leaves_practice_the_day_after_its_review() {
+fn a_word_stays_in_practice_after_the_day_of_its_review() {
     let rig = Rig::learnt(&["pan"]);
     rig.pool(recognize("c1", "pan"));
-    assert_eq!(rig.served(OFFLINE).challenge.id(), "c1");
-    rig.tick(24.0 * 60.0 * 60.0 * 1_000.0);
+    rig.tick(30.0 * 24.0 * 60.0 * 60.0 * 1_000.0);
     rig.start();
-    assert_eq!(rig.ended(ONLINE).0, PracticeEnd::NothingReviewed);
-    assert!(rig.core.plan_refill().unwrap().is_none());
+    assert_eq!(rig.served(OFFLINE).challenge.id(), "c1");
 }
 
 #[test]
-fn a_head_with_nothing_waits_for_its_batch_and_is_served_from_it() {
+fn each_stream_draws_its_own_order() {
+    let words = ["pan", "gato", "casa", "agua", "mesa"];
+    let rig = Rig::learnt(&words);
+    for word in words {
+        rig.pool(recognize(word, word));
+    }
+    let first = |seed| {
+        rig.core
+            .start_practice(PracticeDevice::default(), Some(seed));
+        rig.served(OFFLINE).challenge.id().to_owned()
+    };
+    let firsts: std::collections::HashSet<String> = (0..60).map(first).collect();
+    assert_eq!(firsts.len(), words.len(), "{firsts:?}");
+}
+
+#[test]
+fn a_stream_with_nothing_waits_for_its_batch_and_is_served_from_it() {
     let rig = Rig::learnt(&["pan"]);
     assert!(rig.waits(ONLINE), "asks for a top-up");
     assert!(!rig.waits(REFILLING), "one is under way");
@@ -364,10 +377,10 @@ fn a_word_a_batch_dropped_is_asked_for_once_until_the_learner_tries_again() {
 }
 
 #[test]
-fn a_failed_batch_passes_the_head_and_its_words_can_be_asked_for_again() {
+fn a_word_with_nothing_gives_way_while_its_batch_is_written_and_a_failed_batchs_words_can_be_asked_for_again(
+) {
     let rig = Rig::learnt(&["pan", "gato"]);
     rig.pool(recognize("c1", "pan"));
-    assert!(rig.waits(ONLINE), "gato is first and has nothing");
     let plan = rig.plan();
     rig.core.abandon_refill(&plan.id, "No connection.");
     let step = rig.served(ONLINE);

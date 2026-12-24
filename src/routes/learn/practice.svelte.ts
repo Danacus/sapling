@@ -31,7 +31,7 @@ import type {
 import { endingFor, type Ending } from './ending';
 
 export class Practice {
-	/** `waiting`: the most urgent word has nothing until a batch lands. */
+	/** `waiting`: no word has anything until a batch lands. */
 	phase = $state<'loading' | 'playing' | 'waiting' | 'over'>('loading');
 	step = $state.raw<PracticeChallenge>();
 	graded = $state.raw<Graded>();

@@ -11,7 +11,7 @@ use crate::ratings::Ratings;
 use crate::research::sim::{synthetic, with_readings};
 use crate::rng::Rng;
 use crate::serve::RomanizationMode;
-use crate::stream::{head, low_water_mark, next_pick, upcoming, Judge};
+use crate::stream::{head, low_water_mark, upcoming, Judge};
 use crate::topup::{plan_top_up, Scope};
 use crate::word::Word;
 use crate::Challenge;
@@ -197,20 +197,11 @@ fn no_word_waits_for_more_than_one_refill_under(name: &str, serving: &Serving, d
             if answer % 7 == 0 {
                 refill(&mut pool, &mut asked);
             }
-            let pick = |pool: &[PoolRow], pass: bool| {
-                head(
-                    pool,
-                    &words,
-                    now,
-                    judge,
-                    &served,
-                    pass,
-                    &mut Rng::seeded(seed),
-                )
-                .unwrap()
+            let pick = |pool: &[PoolRow]| {
+                head(pool, &words, now, judge, &served, &mut Rng::seeded(seed)).unwrap()
             };
-            let first = pick(&pool, false);
-            let next = match first.next {
+            let first = pick(&pool);
+            let next = match first.next.filter(|_| first.instead.is_none()) {
                 Some(next) => next,
                 None => {
                     blocked += 1;
@@ -219,20 +210,18 @@ fn no_word_waits_for_more_than_one_refill_under(name: &str, serving: &Serving, d
                         "{name}, day {day}: blocked and already asked"
                     );
                     refill(&mut pool, &mut asked);
-                    next_pick(&pool, &words, now, judge, &served, &mut Rng::seeded(seed))
-                        .unwrap_or_else(|| {
-                            panic!("{name}, day {day}: still blocked after a refill")
-                        })
+                    let again = pick(&pool);
+                    assert_eq!(
+                        again.instead, None,
+                        "{name}, day {day}: still blocked after a refill"
+                    );
+                    again.next.expect("the head's own challenge")
                 }
             };
             let list = upcoming(&pool, &words, now, &served, mark);
             assert!(list[0].available > 0);
-            // A head with something is never passed, and the same seed picks the same.
-            let passing = pick(&pool, true);
-            assert_eq!(
-                (passing.next.as_ref(), passing.instead),
-                (Some(&next), None)
-            );
+            // The same seed picks the same.
+            assert_eq!(pick(&pool).next.as_ref(), Some(&next));
 
             // The answer: a draw from the truth, folded in as the app folds it.
             let row = &mut pool[next.at];
@@ -293,10 +282,10 @@ fn no_word_waits_for_more_than_one_refill() {
     }
 }
 
-/// When no batch can help the head, the stream passes it for the first word
-/// further down the same list that has something — and only then.
+/// A head with nothing gives way to the first word further down that has
+/// something.
 #[test]
-fn a_head_no_batch_can_help_is_passed_for_the_next_word_with_something() {
+fn a_head_with_nothing_gives_way_to_the_next_word_with_something() {
     let words: Vec<Word> = (0..3).map(word).collect();
     let serving = Serving::default();
     let ratings = Ratings::default();
@@ -314,18 +303,12 @@ fn a_head_no_batch_can_help_is_passed_for_the_next_word_with_something() {
         &mut Rng::seeded(0),
     );
     fulfil(&mut pool, &wants, &serving, START, 0, &mut |_| "w1".into());
-    let at = |pass| head(&pool, &words, START, judge, &[], pass, &mut Rng::seeded(2)).unwrap();
-    let waiting = at(false);
-    assert_eq!(
-        (waiting.word.as_str(), waiting.next.is_none()),
-        ("w0", true)
-    );
-    let passed = at(true);
+    let passed = head(&pool, &words, START, judge, &[], &mut Rng::seeded(2)).unwrap();
     assert_eq!(passed.word, "w0");
     let instead = passed.instead.clone().unwrap();
     let row = &pool[passed.next.unwrap().at];
     assert!(row.challenge.item_ids().contains(&instead));
     // Nothing anywhere: nothing to pass to.
-    let empty = head(&[], &words, START, judge, &[], true, &mut Rng::seeded(2)).unwrap();
+    let empty = head(&[], &words, START, judge, &[], &mut Rng::seeded(2)).unwrap();
     assert_eq!((empty.next, empty.instead), (None, None));
 }

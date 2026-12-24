@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { endingFor } from './ending';
 
 describe('endingFor', () => {
-	it('sends a learner with no words, or none reviewed today, somewhere that helps, with no retry', () => {
+	it('sends a learner with no words, or none reviewed yet, somewhere that helps, with no retry', () => {
 		const noWords = endingFor('noWords');
 		expect(noWords.actions.map((a) => a.href)).toEqual(['/converse', '/chat']);
 		expect(noWords.retry).toBe(false);

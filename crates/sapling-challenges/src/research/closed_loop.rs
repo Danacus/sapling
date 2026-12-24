@@ -26,7 +26,7 @@ use crate::model::{length_of, part_key, sigmoid, tuning, Evidence, Observation};
 use crate::pool::PoolRow;
 use crate::ratings::{centre, Key, Rating, Ratings};
 use crate::rng::Rng;
-use crate::stream::{head, Judge};
+use crate::stream::{head, shuffle, Judge};
 use crate::topup::{plan_top_up, Scope};
 use crate::word::Word;
 use crate::Challenge;
@@ -140,7 +140,7 @@ fn next_pick(ratings: &Ratings, cx: &Ask, rng: &mut Rng) -> Option<Pick> {
         serving: cx.serving,
         ratings,
     };
-    let h = head(cx.pool, cx.words, cx.now, judge, cx.served, true, rng)?;
+    let h = head(cx.pool, cx.words, cx.now, judge, cx.served, rng)?;
     let next = h.next?;
     Some(Pick {
         at: next.at,
@@ -448,11 +448,11 @@ pub fn simulate(scenario: Scenario, seed: u64, days: usize) -> Simulation {
         let mut now = morning + 9.0 * 3_600_000.0;
         for _ in 0..PER_DAY {
             now += 20_000.0;
-            let words: Vec<Word> = ids
+            let mut words: Vec<Word> = ids
                 .iter()
                 .zip(&cards)
                 .map(|(id, card)| {
-                    // Every word counts as reviewed today, from the day it is added.
+                    // Every word counts as learnt from the day it is added.
                     Word::learnt(
                         id,
                         current_retrievability(card, now),
@@ -461,6 +461,8 @@ pub fn simulate(scenario: Scenario, seed: u64, days: usize) -> Simulation {
                     )
                 })
                 .collect();
+            // One stream a day.
+            shuffle(&mut words, seed.wrapping_add(day as u64));
             let cx = Ask {
                 pool: &pool,
                 words: &words,
