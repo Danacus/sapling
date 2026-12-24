@@ -28,11 +28,12 @@
 			</dd>
 		</div>
 		<div>
-			<dt>Read · Recall · Listen</dt>
+			<dt>Read · Characters · Recall · Listen</dt>
 			<dd>
-				A word's cards, each with its own memory: reading it, producing it from its meaning, and
-				hearing it. Read comes in when the word is added; recall and listen once read has held for a
-				while. Add a card now, or suspend one you never want to see.
+				A word's cards, each with its own memory: understanding it with its reading shown, reading
+				it without, producing it from its meaning, and hearing it. Read comes in when the word is
+				added; the others once read has held for a while. Only a word with a reading has a
+				Characters card. Add a card now, or suspend one you never want to see.
 			</dd>
 		</div>
 		<div>

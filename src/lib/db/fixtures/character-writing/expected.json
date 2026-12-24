@@ -29,6 +29,17 @@
 					"leech": false,
 					"lastReview": 1710000001000
 				},
+				"script": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				},
 				"recall": {
 					"state": "new",
 					"retrievability": 0,
@@ -72,6 +83,17 @@
 					"leech": false,
 					"lastReview": 1711036800000
 				},
+				"script": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				},
 				"recall": {
 					"state": "new",
 					"retrievability": 0,
@@ -114,6 +136,17 @@
 					"entered": true,
 					"leech": false,
 					"lastReview": 1710000001001
+				},
+				"script": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
 				},
 				"recall": {
 					"state": "new",
@@ -161,6 +194,17 @@
 					"leech": false,
 					"lastReview": 1710000001000
 				},
+				"script": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				},
 				"recall": {
 					"state": "new",
 					"retrievability": 0,
@@ -204,6 +248,17 @@
 					"leech": false,
 					"lastReview": 1711036800000
 				},
+				"script": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				},
 				"recall": {
 					"state": "new",
 					"retrievability": 0,
@@ -246,6 +301,17 @@
 					"entered": true,
 					"leech": false,
 					"lastReview": 1710000001001
+				},
+				"script": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
 				},
 				"recall": {
 					"state": "new",
@@ -349,7 +415,7 @@
 		"targetLanguage": "Chinese",
 		"recommendation": {
 			"kind": "review",
-			"cards": 9
+			"cards": 11
 		},
 		"reviewedToday": 0,
 		"streak": 0,
@@ -716,6 +782,10 @@
 				"entry": 0,
 				"retention": 0.9
 			},
+			"script": {
+				"entry": 7,
+				"retention": 0.9
+			},
 			"recall": {
 				"entry": 7,
 				"retention": 0.9
@@ -742,7 +812,7 @@
 	"reviewQueue": {
 		"due": 2,
 		"owed": 2,
-		"new": 4,
+		"new": 6,
 		"cards": [
 			{
 				"card": "read:w-zhongwen",
@@ -766,6 +836,17 @@
 							"entered": true,
 							"leech": false,
 							"lastReview": 1710000001001
+						},
+						"script": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
 						},
 						"recall": {
 							"state": "new",
@@ -793,10 +874,10 @@
 				},
 				"front": [
 					"term",
+					"reading",
 					"context"
 				],
 				"back": [
-					"reading",
 					"meaning",
 					"notes",
 					"audio"
@@ -831,6 +912,92 @@
 							"leech": false,
 							"lastReview": 1710000001000
 						},
+						"script": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						},
+						"recall": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						},
+						"listen": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						}
+					}
+				},
+				"front": [
+					"term",
+					"reading",
+					"context"
+				],
+				"back": [
+					"meaning",
+					"notes",
+					"audio"
+				],
+				"intervals": [
+					1711728600000,
+					1715270400000,
+					1717171200000,
+					1721404800000
+				]
+			},
+			{
+				"card": "script:w-xuexi",
+				"template": "script",
+				"queue": "new",
+				"item": {
+					"id": "w-xuexi",
+					"term": "学习",
+					"meaning": "to study",
+					"introducedAt": 1710000000002,
+					"cards": {
+						"read": {
+							"state": "review",
+							"due": 1718294400000,
+							"retrievability": 0.9863344430923462,
+							"stability": 84.02766418457031,
+							"strength": 0.9863344430923462,
+							"reviews": 2,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false,
+							"lastReview": 1711036800000
+						},
+						"script": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						},
 						"recall": {
 							"state": "new",
 							"retrievability": 0,
@@ -866,10 +1033,10 @@
 					"audio"
 				],
 				"intervals": [
+					1711728060000,
+					1711728360000,
 					1711728600000,
-					1715270400000,
-					1717171200000,
-					1721404800000
+					1712419200000
 				]
 			},
 			{
@@ -894,6 +1061,17 @@
 							"entered": true,
 							"leech": false,
 							"lastReview": 1711036800000
+						},
+						"script": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
 						},
 						"recall": {
 							"state": "new",
@@ -958,6 +1136,17 @@
 							"leech": false,
 							"lastReview": 1711036800000
 						},
+						"script": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						},
 						"recall": {
 							"state": "new",
 							"retrievability": 0,
@@ -999,6 +1188,81 @@
 				]
 			},
 			{
+				"card": "script:w-xuesheng",
+				"template": "script",
+				"queue": "new",
+				"item": {
+					"id": "w-xuesheng",
+					"term": "学生",
+					"meaning": "student",
+					"introducedAt": 1710000000000,
+					"cards": {
+						"read": {
+							"state": "review",
+							"due": 1710691201000,
+							"retrievability": 0.8339947462081909,
+							"stability": 8.295599937438965,
+							"strength": 0.541477153476238,
+							"reviews": 1,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false,
+							"lastReview": 1710000001000
+						},
+						"script": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						},
+						"recall": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						},
+						"listen": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						}
+					}
+				},
+				"front": [
+					"term",
+					"context"
+				],
+				"back": [
+					"reading",
+					"meaning",
+					"notes",
+					"audio"
+				],
+				"intervals": [
+					1711728060000,
+					1711728360000,
+					1711728600000,
+					1712419200000
+				]
+			},
+			{
 				"card": "recall:w-xuesheng",
 				"template": "recall",
 				"queue": "new",
@@ -1020,6 +1284,17 @@
 							"entered": true,
 							"leech": false,
 							"lastReview": 1710000001000
+						},
+						"script": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
 						},
 						"recall": {
 							"state": "new",
@@ -1084,6 +1359,17 @@
 							"leech": false,
 							"lastReview": 1710000001000
 						},
+						"script": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						},
 						"recall": {
 							"state": "new",
 							"retrievability": 0,
@@ -1131,7 +1417,7 @@
 			"deck": "words",
 			"due": 2,
 			"owed": 2,
-			"new": 4
+			"new": 6
 		},
 		{
 			"deck": "writing",

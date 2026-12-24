@@ -1,6 +1,6 @@
 <!--
   One card. The core says which faces are on its front and its back; a clip's
-  line stands alone on a front, and on a back brings its reading and recording.
+  line stands without its recording on a front, and brings it on a back.
 -->
 <script lang="ts">
 	import HeardClip from '$lib/challenges/blocks/HeardClip.svelte';
@@ -58,7 +58,7 @@
 	});
 
 	function lineOf(clip: Clip) {
-		const tokens = romanizer?.tokenize(clip.text, [item.term]);
+		const tokens = has('reading') ? romanizer?.tokenize(clip.text, [item.term]) : undefined;
 		return markTerm(tokens ?? tokenizeByTerms(clip.text, [item.term]), item.term);
 	}
 </script>
@@ -67,7 +67,7 @@
 	<section class="card" class:revealed aria-live="polite" bind:this={face}>
 		{#if has('term')}
 			<p class="term" {lang}>
-				{#if revealed && has('reading') && readings}
+				{#if has('reading') && readings}
 					<RubyText tokens={readings} />
 				{:else}
 					{item.term}
@@ -82,8 +82,9 @@
 		{#if clip && has('context')}
 			{#if !revealed || broken === clip}
 				<p class="cue" {lang}>
-					{#each lineOf(clip) as { text, marked }, index (index)}{#if marked}<mark>{text}</mark
-							>{:else}{text}{/if}{/each}
+					{#each lineOf(clip) as { token, marked }, index (index)}{#if marked}<mark
+								><RubyText tokens={[token]} /></mark
+							>{:else}<RubyText tokens={[token]} />{/if}{/each}
 				</p>
 			{:else}
 				<div class="heard">

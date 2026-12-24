@@ -30,6 +30,14 @@ export function strengthOf(item: KnowledgeItem): number {
 	return cardOf(item)?.strength ?? 0;
 }
 
+/**
+ * How well the word is read without its reading, 0..1. The `read` card shows the reading, so only
+ * the `script` card can say; a word without one has no reading to hide.
+ */
+export function scriptStrengthOf(item: KnowledgeItem): number {
+	return (cardOf(item, 'script') ?? cardOf(item))?.strength ?? 0;
+}
+
 export function reviewsOf(item: KnowledgeItem): number {
 	return cardOf(item)?.reviews ?? 0;
 }

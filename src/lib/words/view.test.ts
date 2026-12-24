@@ -9,6 +9,7 @@ import {
 	toWordRow,
 	WORD_FILTERS,
 	type WordQuery,
+	templatesOf,
 	type WordTemplate
 } from './view';
 
@@ -254,5 +255,14 @@ describe('formatDays', () => {
 	it('shows years with one decimal at 365 days and beyond', () => {
 		expect(formatDays(365)).toBe('1.0 yr');
 		expect(formatDays(548)).toBe('1.5 yr');
+	});
+});
+
+describe('templatesOf', () => {
+	it('offers the characters card only where a word has one', () => {
+		const plain = item({ cards: { read: card() } });
+		const written = item({ cards: { read: card(), script: card() } });
+		expect(templatesOf([plain])).toEqual(['read', 'recall', 'listen']);
+		expect(templatesOf([plain, written])).toContain('script');
 	});
 });

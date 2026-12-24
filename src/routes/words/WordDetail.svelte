@@ -9,7 +9,7 @@
 	import { balanceColumns } from '$lib/ui/balance';
 	import Icon from '$lib/ui/Icon.svelte';
 	import InlineStatus from '$lib/ui/InlineStatus.svelte';
-	import { formatDate, formatRelative, WORD_TEMPLATES, type WordTemplate } from '$lib/words/view';
+	import { formatDate, formatRelative, templatesOf, type WordTemplate } from '$lib/words/view';
 
 	import CardFacts from './CardFacts.svelte';
 
@@ -50,7 +50,7 @@
 {#if named}<h3>{item.term}</h3>{/if}
 
 <div class="spread-flow" use:balanceColumns>
-	{#each WORD_TEMPLATES as template (template)}
+	{#each templatesOf([item]) as template (template)}
 		<CardFacts
 			{template}
 			card={item.cards?.[template]}

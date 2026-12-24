@@ -11,6 +11,7 @@ use crate::writing::single_han;
 mod listen;
 mod read;
 mod recall;
+mod script;
 pub mod write;
 
 /// Every template, one per module.
@@ -18,6 +19,7 @@ pub mod write;
 #[serde(rename_all = "camelCase")]
 pub enum Template {
     Read,
+    Script,
     Recall,
     Listen,
     Write,
@@ -49,8 +51,8 @@ pub enum Face {
     Notes,
     Audio,
     /// A subtitle cue holding the word, with its recording. On a front it is
-    /// the line alone, the word marked. Only `read` has it there: elsewhere the
-    /// line would hold the answer.
+    /// the line alone, the word marked. Only `read` and `script` have it there:
+    /// elsewhere the line would hold the answer.
     Context,
 }
 
@@ -88,15 +90,21 @@ pub struct TemplateSpec {
     pub back: &'static [Face],
 }
 
-names!(Template { Read => "read", Recall => "recall", Listen => "listen", Write => "write" });
+names!(Template { Read => "read", Script => "script", Recall => "recall", Listen => "listen", Write => "write" });
 
 impl Template {
     /// The word templates, in the order a word's cards are shown.
-    pub const WORD: [Template; 3] = [Template::Read, Template::Recall, Template::Listen];
+    pub const WORD: [Template; 4] = [
+        Template::Read,
+        Template::Script,
+        Template::Recall,
+        Template::Listen,
+    ];
 
     pub fn spec(self) -> &'static TemplateSpec {
         match self {
             Template::Read => &read::SPEC,
+            Template::Script => &script::SPEC,
             Template::Recall => &recall::SPEC,
             Template::Listen => &listen::SPEC,
             Template::Write => &write::SPEC,
@@ -228,6 +236,10 @@ pub struct WordCards {
     #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub read: Option<CardMemory>,
+    /// Absent for a word with no reading to hide.
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub script: Option<CardMemory>,
     #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub recall: Option<CardMemory>,
@@ -245,6 +257,7 @@ impl WordCards {
     pub fn get(&self, template: Template) -> Option<&CardMemory> {
         match template {
             Template::Read => self.read.as_ref(),
+            Template::Script => self.script.as_ref(),
             Template::Recall => self.recall.as_ref(),
             Template::Listen => self.listen.as_ref(),
             Template::Write => None,
@@ -254,6 +267,7 @@ impl WordCards {
     pub fn set(&mut self, template: Template, memory: CardMemory) {
         match template {
             Template::Read => self.read = Some(memory),
+            Template::Script => self.script = Some(memory),
             Template::Recall => self.recall = Some(memory),
             Template::Listen => self.listen = Some(memory),
             Template::Write => {}
@@ -324,6 +338,9 @@ pub struct TemplateSettingsMap {
     pub read: Option<TemplateSettings>,
     #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
+    pub script: Option<TemplateSettings>,
+    #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub recall: Option<TemplateSettings>,
     #[serde(default, deserialize_with = "absent_or", skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -391,6 +408,7 @@ impl ReviewSettings {
         ReviewSettings {
             templates: TemplateSettingsMap {
                 read: template(Template::Read),
+                script: template(Template::Script),
                 recall: template(Template::Recall),
                 listen: template(Template::Listen),
                 write: template(Template::Write),
@@ -416,6 +434,7 @@ impl ReviewSettings {
     pub fn template(&self, template: Template) -> TemplateSettings {
         let held = match template {
             Template::Read => self.templates.read,
+            Template::Script => self.templates.script,
             Template::Recall => self.templates.recall,
             Template::Listen => self.templates.listen,
             Template::Write => self.templates.write,
@@ -458,6 +477,7 @@ impl ReviewSettings {
     pub fn is_valid(&self) -> bool {
         let templates = [
             &self.templates.read,
+            &self.templates.script,
             &self.templates.recall,
             &self.templates.listen,
             &self.templates.write,

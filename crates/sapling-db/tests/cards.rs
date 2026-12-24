@@ -7,7 +7,8 @@ use std::rc::Rc;
 use sapling_db::cards::QueueKind;
 use sapling_db::{Core, Param};
 use sapling_domain::cards::{
-    CardStatus, DeckSettings, EntrySetting, ReviewOrder, ReviewSettings, Template, TemplateSettings,
+    CardStatus, DeckSettings, EntrySetting, Face, ReviewOrder, ReviewSettings, Template,
+    TemplateSettings,
 };
 use sapling_domain::types::KnowledgeItem;
 use sapling_domain::Utc;
@@ -675,4 +676,59 @@ fn the_deck_history_counts_cards_from_their_first_review_and_mature_ones_while_s
     assert_eq!(on(lapse_at - DAY), (2.0, 1.0));
     assert_eq!(on(now), (2.0, 0.0));
     assert_eq!(history.last().unwrap().day, day(now));
+}
+
+#[test]
+fn characters_are_a_skill_of_their_own_where_a_word_has_a_reading() {
+    let clock = Rc::new(Cell::new(T0 + DAY));
+    let core = open(clock);
+    let mut student = added(1, "w", "学生");
+    student["payload"]["romanization"] = json!("xuésheng");
+    core.apply_remote(&[
+        student,
+        added(2, "plain", "gato"),
+        added(3, "unread", "书"),
+        // Practice answers from before Review: read, never script.
+        row(
+            4,
+            "e4",
+            "itemReviewed",
+            T0,
+            "devA",
+            json!({ "device": "devA", "at": T0, "itemId": "w", "grade": 4 }),
+        ),
+    ])
+    .unwrap();
+    let cards = item(&core, "w").cards.unwrap();
+    assert_eq!(cards.read.unwrap().reviews, 1.0);
+    let script = cards.script.unwrap();
+    assert_eq!(script.reviews, 0.0);
+    assert!(script.entered, "read is a week stable");
+    assert!(item(&core, "plain").cards.unwrap().script.is_none());
+    let unread = |core: &Core| item(core, "unread").cards.unwrap().script;
+    assert!(unread(&core).is_none(), "no reading to hide");
+
+    let queue = core.review_queue().unwrap();
+    let faces = |id: &str| {
+        let card = queue.cards.iter().find(|c| c.card == id).unwrap();
+        (card.front.clone(), card.back.clone())
+    };
+    let (front, back) = faces("script:w");
+    assert!(!front.contains(&Face::Reading) && back.contains(&Face::Reading));
+    assert!(faces("read:plain").0.contains(&Face::Reading));
+
+    // Failing the characters costs the word nothing on read.
+    let before = read_of(&core, "w");
+    core.review_card("script:w", 1.0, 0.0).unwrap();
+    assert_eq!(read_of(&core, "w"), before);
+
+    // A Chinese learner's device romanizes a word that stores no reading.
+    let profile = serde_json::from_value(json!({
+        "nativeLanguage": "English", "targetLanguage": "Mandarin Chinese",
+        "targetLanguageTag": "zh-CN", "level": "beginner", "interests": [],
+        "model": "m", "createdAt": T0
+    }))
+    .unwrap();
+    core.save_profile(&profile).unwrap();
+    assert!(unread(&core).is_some());
 }

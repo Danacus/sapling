@@ -4,7 +4,6 @@
 	import {
 		SORTS,
 		TEMPLATE_LABELS,
-		WORD_TEMPLATES,
 		type SortKey,
 		type WordQuery,
 		type WordTemplate
@@ -13,10 +12,13 @@
 	let {
 		query = $bindable(),
 		template = $bindable(),
+		templates,
 		sorting
 	}: {
 		query: WordQuery;
 		template: WordTemplate;
+		/** The cards these words have. */
+		templates: readonly WordTemplate[];
 		/** Which card to read and in what order: only the list has either. */
 		sorting: boolean;
 	} = $props();
@@ -47,7 +49,7 @@
 		<label class="choice">
 			<span class="caps">Card</span>
 			<select class="input" bind:value={template}>
-				{#each WORD_TEMPLATES as option (option)}
+				{#each templates as option (option)}
 					<option value={option}>{TEMPLATE_LABELS[option]}</option>
 				{/each}
 			</select>

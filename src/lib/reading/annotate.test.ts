@@ -177,6 +177,22 @@ describe('annotateSentence', () => {
 			expect(shared.rolls.get('mesa')).toBe(false);
 		});
 
+		it('keeps the reading of a word known only with its reading shown', () => {
+			const mesa = item('mesa', 1);
+			const words = (script: number) =>
+				annotateSentence(
+					'mesa',
+					withReadings,
+					ctx({
+						mode: 'adaptive',
+						items: [{ ...mesa, cards: { ...mesa.cards, script: card({ strength: script }) } }],
+						rng: () => 0.5
+					})
+				);
+			expect(words(0)[0].reading).toBe('«mesa»');
+			expect(words(1)[0].reading).toBeNull();
+		});
+
 		it("keeps a weak tracked word's reading whatever the roll says", () => {
 			const words = annotateSentence(
 				'mesa',

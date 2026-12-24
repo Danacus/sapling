@@ -22,7 +22,7 @@ use sapling_domain::cards::{CardId, CardStatus, Deck, GradedBy, ReviewSettings, 
 use sapling_domain::events::{CardReviewUndone, CardReviewed, CardStatusSet, Payload, SyncEvent};
 
 /// The word templates as an SQL list.
-pub const WORD_TEMPLATES: &str = "('read', 'recall', 'listen')";
+pub const WORD_TEMPLATES: &str = "('read', 'script', 'recall', 'listen')";
 
 /// How far back "today" can start: a local day is never longer than this.
 const DAY_WINDOW_MS: f64 = 36.0 * 3_600_000.0;
@@ -118,6 +118,12 @@ fn parsed(card: &str) -> Result<CardId> {
 }
 
 impl Core {
+    /// Every word's cards, or one word's.
+    pub(crate) fn word_view(&self, subject: Option<&str>) -> Result<WordView<'_>> {
+        let chinese = self.get_profile()?.is_some_and(|p| p.learns_chinese());
+        WordView::load(self.sql(), self.day(), self.now(), chinese, subject)
+    }
+
     /// Files one learner-graded review of a word card.
     pub fn review_card(&self, card: &str, grade: f64, duration_ms: f64) -> Result<ReviewFiled> {
         let id = parsed(card)?;
@@ -173,7 +179,7 @@ impl Core {
 
     pub fn review_queue(&self) -> Result<ReviewQueue> {
         let items = self.get_all_items()?;
-        let view = WordView::load(self.sql(), self.day(), self.now(), None)?;
+        let view = self.word_view(None)?;
         queue::words_queue(self.sql(), &view, &items)
     }
 

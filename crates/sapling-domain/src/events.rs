@@ -806,6 +806,7 @@ mod tests {
                 json!({
                     "templates": {
                         "read": { "entry": 0, "retention": 0.9 },
+                        "script": { "entry": 5, "retention": 0.9 },
                         "recall": { "entry": "off", "retention": 0.85 },
                         "listen": { "entry": 3, "retention": 0.9 },
                         "write": { "entry": 7, "retention": 0.9 }

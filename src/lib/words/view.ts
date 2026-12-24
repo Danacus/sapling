@@ -7,10 +7,16 @@ import type { CardMemory, CardState, KnowledgeItem, Template } from '$lib/types'
 
 export type WordTemplate = Exclude<Template, 'write'>;
 
-export const WORD_TEMPLATES: readonly WordTemplate[] = ['read', 'recall', 'listen'];
+const WORD_TEMPLATES: readonly WordTemplate[] = ['read', 'script', 'recall', 'listen'];
+
+/** The cards to offer for these words: `script` only where a word has a reading to hide. */
+export function templatesOf(items: readonly KnowledgeItem[]): readonly WordTemplate[] {
+	return WORD_TEMPLATES.filter((t) => t !== 'script' || items.some((item) => item.cards?.script));
+}
 
 export const TEMPLATE_LABELS: Record<WordTemplate, string> = {
 	read: 'Read',
+	script: 'Characters',
 	recall: 'Recall',
 	listen: 'Listen'
 };

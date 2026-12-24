@@ -3,7 +3,7 @@
 		"deviceId": "fixture-device",
 		"now": 1710244800000,
 		"orderFree": true,
-		"note": "Cards from two devices, in either arrival order: a word's `read` reviews folding into one card; a `recall` review and the undo that takes it out (either may arrive first) and an undo naming a review never filed (inert); a `write` card from a review with the writer's facts; `cardStatusSet` last-writer-wins by `(at, device, event id)` — a tie in one millisecond the later device wins, an older suspension losing to a newer `auto`; `reviewSettingsSet` last-writer-wins whole, the older one (listen off) losing and the newer recall retention refolding nothing it has not got; a deleted word taking its card and a review arriving after the delete; a review of a word the log never adds (folded, never shown); and a review today, so the deck buries that word's siblings."
+		"note": "Cards from two devices, in either arrival order: a word's `read` reviews folding into one card; a `recall` review and the undo that takes it out (either may arrive first) and an undo naming a review never filed (inert); a `script` review leaving the word's `read` card alone; a `write` card from a review with the writer's facts; `cardStatusSet` last-writer-wins by `(at, device, event id)` — a tie in one millisecond the later device wins, an older suspension losing to a newer `auto`; `reviewSettingsSet` last-writer-wins whole, the older one (listen off) losing and the newer recall retention refolding nothing it has not got; a deleted word taking its card and a review arriving after the delete; a review of a word the log never adds (folded, never shown); and a review today, so the deck buries that word's siblings."
 	},
 	"events": [
 		{
@@ -282,6 +282,18 @@
 				"card": "read:w-book",
 				"grade": 3,
 				"durationMs": 70000
+			}
+		},
+		{
+			"seq": 23,
+			"id": "r-book-script",
+			"type": "cardReviewed",
+			"at": 1710147600000,
+			"device": "dev-b",
+			"payload": {
+				"card": "script:w-book",
+				"grade": 1,
+				"durationMs": 4000
 			}
 		}
 	]

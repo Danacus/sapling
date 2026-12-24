@@ -165,10 +165,11 @@ fn the_writing_deck_counts_only_for_chinese() {
     };
     let named = |decks: &[DeckSummary]| decks.iter().map(|d| (d.deck, d.new)).collect::<Vec<_>>();
     assert_eq!(named(&decks("Japanese")), [(Deck::Words, 2.0)]);
+    // A Chinese word also has its characters to read.
     for chinese in ["Mandarin Chinese", "zh-TW", "中文"] {
         assert_eq!(
             named(&decks(chinese)),
-            [(Deck::Words, 2.0), (Deck::Writing, 2.0)]
+            [(Deck::Words, 3.0), (Deck::Writing, 2.0)]
         );
     }
 }

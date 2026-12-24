@@ -20,10 +20,13 @@
 
 	let {
 		settings,
-		writing
+		writing,
+		script
 	}: {
 		settings: ReviewSettings;
 		writing: boolean;
+		/** The language has readings a card can hide. */
+		script: boolean;
 	} = $props();
 
 	let form = $state(untrack(() => formOf(settings)));
@@ -88,7 +91,7 @@
 				Retention is how sure you want to be of remembering a card when it comes back, from
 				{RETENTION_MIN}% to {RETENTION_MAX}%: higher means more reviews.
 			</p>
-			{#each WORD_TEMPLATES as template (template)}
+			{#each WORD_TEMPLATES.filter((t) => script || t !== 'script') as template (template)}
 				<TemplateFields {template} bind:fields={form.templates[template]} />
 			{/each}
 		</SectionCard>

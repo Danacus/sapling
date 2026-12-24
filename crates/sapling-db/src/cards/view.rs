@@ -10,6 +10,7 @@ use sapling_domain::cards::{
 };
 use sapling_domain::day::LocalDay;
 use sapling_domain::types::KnowledgeItem;
+use sapling_domain::writing::is_han;
 use sapling_srs::{current_retrievability, word_strength, FsrsCardState};
 
 /// One `cards` row, parsed.
@@ -116,6 +117,8 @@ pub struct WordView<'a> {
     pub settings: ReviewSettings,
     pub now: f64,
     pub day: &'a dyn LocalDay,
+    /// The device can romanize a term that stores no reading.
+    chinese: bool,
     rows: HashMap<String, CardRow>,
     statuses: HashMap<String, CardStatus>,
     today: String,
@@ -127,6 +130,7 @@ impl<'a> WordView<'a> {
         sql: &dyn Sql,
         day: &'a dyn LocalDay,
         now: f64,
+        chinese: bool,
         subject: Option<&str>,
     ) -> Result<WordView<'a>> {
         Ok(WordView {
@@ -135,6 +139,7 @@ impl<'a> WordView<'a> {
             statuses: statuses(sql, WORD_TEMPLATES, subject)?,
             now,
             day,
+            chinese,
             today: day.local_day(now),
         })
     }
@@ -154,6 +159,15 @@ impl<'a> WordView<'a> {
         self.now - at < DAY_WINDOW_MS && self.day.local_day(at) == self.today
     }
 
+    /// Whether a face can show the word's reading, so that hiding it is a
+    /// skill of its own.
+    fn has_reading(&self, item: &KnowledgeItem) -> bool {
+        item.romanization
+            .as_deref()
+            .is_some_and(|reading| !reading.trim().is_empty())
+            || (self.chinese && item.term.chars().any(is_han))
+    }
+
     /// A word's cards: none without a term and a meaning.
     pub fn cards(&self, item: &KnowledgeItem) -> WordCards {
         let mut out = WordCards::default();
@@ -170,6 +184,9 @@ impl<'a> WordView<'a> {
                 }
             };
             let row = self.row(template, &item.id);
+            if template == Template::Script && row.is_none() && !self.has_reading(item) {
+                continue;
+            }
             let status = self.status(template, &item.id);
             out.set(template, memory(row, status, rule, self.now));
             if let Some(at) = row.map(|r| r.last_at).filter(|&at| self.is_today(at)) {

@@ -14,6 +14,7 @@
 		toWordRow,
 		WORD_FILTERS,
 		type WordQuery,
+		templatesOf,
 		type WordTemplate
 	} from '$lib/words/view';
 
@@ -59,7 +60,7 @@
 </script>
 
 <div class="tools">
-	<LedgerControls bind:query bind:template sorting={!planted} />
+	<LedgerControls bind:query bind:template templates={templatesOf(items)} sorting={!planted} />
 	<Chips
 		label="How to show your words"
 		options={[

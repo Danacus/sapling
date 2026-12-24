@@ -4,12 +4,15 @@ A subject is what is learned (a word or a Han character). A template is a skill 
 
 | Template | Front | Back | Enters when |
 |---|---|---|---|
-| `read` | the term, in a line from the learner's videos if there is one | reading, meaning, notes, audio | the word is added |
+| `read` | the term under its reading, in a line from the learner's videos if there is one | meaning, notes, audio | the word is added |
+| `script` | the same, without the reading | reading, meaning, notes, audio | `read` is stable for 7 days |
 | `recall` | the meaning | term, reading, audio | `read` is stable for 7 days |
 | `listen` | audio only | term, reading, meaning | `read` is stable for 3 days |
 | `write` | a word with one character blanked | the word | a word holding the character has `read` stable for 7 days |
 
 - A word without a term or a meaning has no cards.
+- Only a word with a reading to hide has a `script` card: it stores one, or it is Chinese and the device romanizes it. For any other word `read` shows the term alone.
+- `read` says how well a word is known with its reading shown, so adaptive readings in the reader fade by `script`.
 - Thresholds are settings, and a template can be off. A card with a review stays in the deck whatever the settings say.
 - Status per card: `auto`, `active` (in now) or `suspended` (never shown).
 - 8 lapses make a leech. That is a flag and suspends nothing.
@@ -39,7 +42,7 @@ Once one card of a word is reviewed, its siblings wait until tomorrow. A day is 
 | `cardStatusSet` | `card`, `status` | last writer wins |
 | `reviewSettingsSet` | the settings, whole | last writer wins |
 
-Old logs hold `itemReviewed` and `reviewAmended`, which fold as `read`, and `characterPracticed`, which folds as `write`. No device writes them. Deleting a word drops its cards and any later review of it, but its study time stays: a total already sent to a leaderboard must not shrink.
+Old logs hold `itemReviewed` and `reviewAmended`, which fold as `read`, and `characterPracticed`, which folds as `write`. No device writes them. Those answers were given with readings on screen, which is why none counts as `script`. Deleting a word drops its cards and any later review of it, but its study time stays: a total already sent to a leaderboard must not shrink.
 
 ## Writing
 

@@ -4,7 +4,7 @@ import type { Maturity } from '$lib/challenges/serve';
 import type { GlossEntry } from '$lib/llm';
 import type { RomanizationMode } from '$lib/prefs';
 import type { RomanizedToken } from '$lib/romanize';
-import { strengthOf } from '$lib/srs';
+import { scriptStrengthOf } from '$lib/srs';
 import { cardKey, isPunctuationOnly, readingKey } from '$lib/text';
 import type { KnowledgeItem } from '$lib/types';
 import { wordKey } from './tokenize';
@@ -75,7 +75,7 @@ function showsReading(item: KnowledgeItem, ctx: AnnotateContext): boolean {
 	const cached = ctx.rolls.get(key);
 	if (cached !== undefined) return cached;
 
-	const show = (ctx.rng ?? Math.random)() >= hideReadingProbability(strengthOf(item));
+	const show = (ctx.rng ?? Math.random)() >= hideReadingProbability(scriptStrengthOf(item));
 	ctx.rolls.set(key, show);
 	return show;
 }

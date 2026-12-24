@@ -29,6 +29,17 @@
 					"entered": true,
 					"leech": false
 				},
+				"script": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				},
 				"recall": {
 					"state": "new",
 					"retrievability": 0,
@@ -72,6 +83,17 @@
 					"entered": true,
 					"leech": false,
 					"lastReview": 1710061890000
+				},
+				"script": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
 				},
 				"recall": {
 					"state": "new",
@@ -118,6 +140,17 @@
 					"leech": false,
 					"lastReview": 1710061920000
 				},
+				"script": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				},
 				"recall": {
 					"state": "new",
 					"retrievability": 0,
@@ -160,6 +193,17 @@
 					"lapses": 0,
 					"status": "auto",
 					"entered": true,
+					"leech": false
+				},
+				"script": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
 					"leech": false
 				},
 				"recall": {
@@ -206,6 +250,17 @@
 					"leech": false,
 					"lastReview": 1710061890000
 				},
+				"script": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				},
 				"recall": {
 					"state": "new",
 					"retrievability": 0,
@@ -250,6 +305,17 @@
 					"entered": true,
 					"leech": false,
 					"lastReview": 1710061920000
+				},
+				"script": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
 				},
 				"recall": {
 					"state": "new",
@@ -978,6 +1044,10 @@
 				"entry": 0,
 				"retention": 0.9
 			},
+			"script": {
+				"entry": 7,
+				"retention": 0.9
+			},
 			"recall": {
 				"entry": 7,
 				"retention": 0.9
@@ -1030,6 +1100,17 @@
 							"leech": false,
 							"lastReview": 1710061890000
 						},
+						"script": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						},
 						"recall": {
 							"state": "new",
 							"retrievability": 0,
@@ -1056,10 +1137,10 @@
 				},
 				"front": [
 					"term",
+					"reading",
 					"context"
 				],
 				"back": [
-					"reading",
 					"meaning",
 					"notes",
 					"audio"
@@ -1096,6 +1177,17 @@
 							"leech": false,
 							"lastReview": 1710061920000
 						},
+						"script": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						},
 						"recall": {
 							"state": "new",
 							"retrievability": 0,
@@ -1122,10 +1214,10 @@
 				},
 				"front": [
 					"term",
+					"reading",
 					"context"
 				],
 				"back": [
-					"reading",
 					"meaning",
 					"notes",
 					"audio"
@@ -1158,6 +1250,17 @@
 							"entered": true,
 							"leech": false
 						},
+						"script": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						},
 						"recall": {
 							"state": "new",
 							"retrievability": 0,
@@ -1184,10 +1287,10 @@
 				},
 				"front": [
 					"term",
+					"reading",
 					"context"
 				],
 				"back": [
-					"reading",
 					"meaning",
 					"notes",
 					"audio"

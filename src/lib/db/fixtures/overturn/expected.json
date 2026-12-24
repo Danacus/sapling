@@ -436,6 +436,10 @@
 				"entry": 0,
 				"retention": 0.9
 			},
+			"script": {
+				"entry": 7,
+				"retention": 0.9
+			},
 			"recall": {
 				"entry": 7,
 				"retention": 0.9
@@ -513,10 +517,10 @@
 				},
 				"front": [
 					"term",
+					"reading",
 					"context"
 				],
 				"back": [
-					"reading",
 					"meaning",
 					"notes",
 					"audio"
@@ -577,10 +581,10 @@
 				},
 				"front": [
 					"term",
+					"reading",
 					"context"
 				],
 				"back": [
-					"reading",
 					"meaning",
 					"notes",
 					"audio"

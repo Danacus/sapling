@@ -20,6 +20,19 @@
 					"leech": false,
 					"lastReview": 1710241200000
 				},
+				"script": {
+					"state": "learning",
+					"due": 1710147660000,
+					"retrievability": 0.7661956548690796,
+					"stability": 0.21199999749660492,
+					"strength": 0.0428999511395109,
+					"reviews": 1,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false,
+					"lastReview": 1710147600000
+				},
 				"recall": {
 					"state": "new",
 					"retrievability": 0,
@@ -64,6 +77,17 @@
 					"entered": true,
 					"leech": false,
 					"lastReview": 1710147600000
+				},
+				"script": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
 				},
 				"recall": {
 					"state": "new",
@@ -111,6 +135,19 @@
 					"leech": false,
 					"lastReview": 1710241200000
 				},
+				"script": {
+					"state": "learning",
+					"due": 1710147660000,
+					"retrievability": 0.7661956548690796,
+					"stability": 0.21199999749660492,
+					"strength": 0.0428999511395109,
+					"reviews": 1,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false,
+					"lastReview": 1710147600000
+				},
 				"recall": {
 					"state": "new",
 					"retrievability": 0,
@@ -156,6 +193,17 @@
 					"entered": true,
 					"leech": false,
 					"lastReview": 1710147600000
+				},
+				"script": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
 				},
 				"recall": {
 					"state": "new",
@@ -269,22 +317,22 @@
 				"correct": 0,
 				"almost": 0,
 				"wrong": 0,
-				"reviewed": 2,
+				"reviewed": 3,
 				"lookups": 0,
 				"added": 0,
-				"total": 2,
-				"shade": 2,
-				"minutes": 0.1,
+				"total": 3,
+				"shade": 3,
+				"minutes": 0.2,
 				"sessions": [
 					{
 						"id": "review-1710147600000",
 						"at": 1710147600000,
 						"mode": "review",
-						"minutes": 0.1,
+						"minutes": 0.2,
 						"answers": 0,
 						"words": 0,
 						"characters": 0,
-						"reviews": 2
+						"reviews": 3
 					}
 				]
 			},
@@ -330,7 +378,7 @@
 				"activeDays": 3,
 				"answers": 0,
 				"accepted": 0,
-				"reviewed": 6,
+				"reviewed": 7,
 				"lookups": 0,
 				"added": 2
 			}
@@ -339,13 +387,13 @@
 			"from": "2024-03-10",
 			"due": [
 				1,
-				0,
-				1
+				1,
+				2
 			],
 			"cards": [
 				2,
-				2,
-				3
+				3,
+				4
 			],
 			"mature": [
 				0,
@@ -389,11 +437,11 @@
 			"id": "review-1710147600000",
 			"at": 1710147600000,
 			"mode": "review",
-			"minutes": 0.1,
+			"minutes": 0.2,
 			"answers": 0,
 			"words": 0,
 			"characters": 0,
-			"reviews": 2
+			"reviews": 3
 		},
 		{
 			"id": "writing-1710234000000",
@@ -457,6 +505,10 @@
 				"entry": 0,
 				"retention": 0.9
 			},
+			"script": {
+				"entry": 7,
+				"retention": 0.9
+			},
 			"recall": {
 				"entry": 7,
 				"retention": 0.85
@@ -483,8 +535,84 @@
 	"reviewQueue": {
 		"due": 0,
 		"owed": 0,
-		"new": 2,
+		"new": 3,
 		"cards": [
+			{
+				"card": "script:w-student",
+				"template": "script",
+				"queue": "new",
+				"item": {
+					"id": "w-student",
+					"term": "学生",
+					"meaning": "student",
+					"romanization": "xuésheng",
+					"introducedAt": 1710061200000,
+					"cards": {
+						"read": {
+							"state": "review",
+							"due": 1711702800000,
+							"retrievability": 0.9918622970581055,
+							"stability": 18.01491355895996,
+							"strength": 0.8506893202449415,
+							"reviews": 2,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false,
+							"lastReview": 1710147600000
+						},
+						"script": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						},
+						"recall": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						},
+						"listen": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						}
+					}
+				},
+				"front": [
+					"term",
+					"context"
+				],
+				"back": [
+					"reading",
+					"meaning",
+					"notes",
+					"audio"
+				],
+				"intervals": [
+					1710244860000,
+					1710245160000,
+					1710245400000,
+					1710936000000
+				]
+			},
 			{
 				"card": "recall:w-student",
 				"template": "recall",
@@ -508,6 +636,17 @@
 							"entered": true,
 							"leech": false,
 							"lastReview": 1710147600000
+						},
+						"script": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
 						},
 						"recall": {
 							"state": "new",
@@ -573,6 +712,17 @@
 							"leech": false,
 							"lastReview": 1710147600000
 						},
+						"script": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						},
 						"recall": {
 							"state": "new",
 							"retrievability": 0,
@@ -620,7 +770,7 @@
 			"deck": "words",
 			"due": 0,
 			"owed": 0,
-			"new": 2
+			"new": 3
 		}
 	],
 	"clipsFor": {
@@ -889,6 +1039,17 @@
 					"card": "read:w-book",
 					"grade": 3,
 					"durationMs": 70000
+				}
+			},
+			{
+				"id": "r-book-script",
+				"type": "cardReviewed",
+				"at": 1710147600000,
+				"device": "dev-b",
+				"payload": {
+					"card": "script:w-book",
+					"grade": 1,
+					"durationMs": 4000
 				}
 			}
 		],

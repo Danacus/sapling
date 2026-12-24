@@ -71,7 +71,7 @@ export function clipPicker(
 export function markTerm(
 	tokens: readonly RomanizedToken[],
 	term: string
-): { text: string; marked: boolean }[] {
+): { token: RomanizedToken; marked: boolean }[] {
 	const key = termKey(term);
-	return tokens.map((token) => ({ text: token.text, marked: termKey(token.text) === key }));
+	return tokens.map((token) => ({ token, marked: termKey(token.text) === key }));
 }

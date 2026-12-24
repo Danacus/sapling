@@ -39,7 +39,7 @@ pub(crate) fn item_added(item: &KnowledgeItem) -> Payload {
 
 impl Core {
     pub fn get_all_items(&self) -> Result<Vec<KnowledgeItem>> {
-        let view = WordView::load(self.sql(), self.day(), self.now(), None)?;
+        let view = self.word_view(None)?;
         self.query(&format!("SELECT {ITEM_COLUMNS} FROM items"), &[])?
             .iter()
             .map(|row| item_from(row, &view))
@@ -51,7 +51,7 @@ impl Core {
         let Some(row) = self.sql().row(&query, &[Param::text(id)])? else {
             return Ok(None);
         };
-        let view = WordView::load(self.sql(), self.day(), self.now(), Some(id))?;
+        let view = self.word_view(Some(id))?;
         item_from(&row, &view).map(Some)
     }
 

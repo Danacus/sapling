@@ -66,7 +66,7 @@ Tapped answers are graded exactly, typed ones leniently: a near miss is "almost"
 - Subtitles come from YouTube's tracks, an uploaded file or, on desktop, transcription of a local recording. Formats: SRT, WebVTT, `json3` and YouTube's copied transcript, recognised by content. An article is never mistaken for subtitles.
 - One segment per cue or paragraph; cues are never re-cut. Rolling auto-captions are de-duplicated.
 - Only a reference to a recording is kept: a YouTube link, a file name, or both. A text itself is not editable.
-- **The reader** marks the learner's words by how well they know them. Tapping a word looks it up in its context and can add it. Readings show according to the setting; *adaptive* fades them as a word sticks. Translations are made on request and never stored.
+- **The reader** marks the learner's words by how well they know them. Tapping a word looks it up in its context and can add it. Readings show according to the setting; *adaptive* fades them as its characters stick. Translations are made on request and never stored.
 - With a recording the text follows playback, and tapping a line plays from it.
 - **The page viewer** opens a PDF the same way, recognising scanned pages on the device. It stores nothing of the file.
 

@@ -160,7 +160,7 @@ pub fn review_key(item_id: &str, at: f64, device: &str) -> String {
 /// The shape of the read tables and of the folds behind them. Bump it when
 /// either changes, or when this build materialises an event kind the last one
 /// only logged: every device then rebuilds from its log.
-pub const DERIVED_SCHEMA_VERSION: u32 = 23;
+pub const DERIVED_SCHEMA_VERSION: u32 = 24;
 
 /// Every read table the materializer owns; `events`, `meta` and `objects` survive
 /// a rebuild. Tables of older builds may linger; nothing reads them.

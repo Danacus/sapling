@@ -19,6 +19,17 @@
 					"entered": true,
 					"leech": false
 				},
+				"script": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
+					"leech": false
+				},
 				"recall": {
 					"state": "new",
 					"retrievability": 0,
@@ -62,6 +73,17 @@
 					"lapses": 0,
 					"status": "auto",
 					"entered": true,
+					"leech": false
+				},
+				"script": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": false,
 					"leech": false
 				},
 				"recall": {
@@ -162,6 +184,10 @@
 				"entry": 0,
 				"retention": 0.9
 			},
+			"script": {
+				"entry": 7,
+				"retention": 0.9
+			},
 			"recall": {
 				"entry": 7,
 				"retention": 0.9
@@ -213,6 +239,17 @@
 							"entered": true,
 							"leech": false
 						},
+						"script": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": false,
+							"leech": false
+						},
 						"recall": {
 							"state": "new",
 							"retrievability": 0,
@@ -239,10 +276,10 @@
 				},
 				"front": [
 					"term",
+					"reading",
 					"context"
 				],
 				"back": [
-					"reading",
 					"meaning",
 					"notes",
 					"audio"

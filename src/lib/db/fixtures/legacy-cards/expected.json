@@ -20,6 +20,17 @@
 					"leech": false,
 					"lastReview": 1710234000000
 				},
+				"script": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				},
 				"recall": {
 					"state": "new",
 					"retrievability": 0,
@@ -64,6 +75,17 @@
 					"entered": true,
 					"leech": false,
 					"lastReview": 1710064800000
+				},
+				"script": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
 				},
 				"recall": {
 					"state": "new",
@@ -111,6 +133,17 @@
 					"leech": false,
 					"lastReview": 1710234000000
 				},
+				"script": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
+				},
 				"recall": {
 					"state": "new",
 					"retrievability": 0,
@@ -155,6 +188,17 @@
 					"entered": true,
 					"leech": false,
 					"lastReview": 1710064800000
+				},
+				"script": {
+					"state": "new",
+					"retrievability": 0,
+					"stability": 0,
+					"strength": 0,
+					"reviews": 0,
+					"lapses": 0,
+					"status": "auto",
+					"entered": true,
+					"leech": false
 				},
 				"recall": {
 					"state": "new",
@@ -416,6 +460,10 @@
 				"entry": 0,
 				"retention": 0.9
 			},
+			"script": {
+				"entry": 7,
+				"retention": 0.9
+			},
 			"recall": {
 				"entry": 7,
 				"retention": 0.9
@@ -442,8 +490,84 @@
 	"reviewQueue": {
 		"due": 0,
 		"owed": 0,
-		"new": 2,
+		"new": 3,
 		"cards": [
+			{
+				"card": "script:w-student",
+				"template": "script",
+				"queue": "new",
+				"item": {
+					"id": "w-student",
+					"term": "学生",
+					"meaning": "student",
+					"romanization": "xuésheng",
+					"introducedAt": 1710061200000,
+					"cards": {
+						"read": {
+							"state": "review",
+							"due": 1710756000000,
+							"retrievability": 0.9678133726119995,
+							"stability": 8.295599937438965,
+							"strength": 0.6283598697483453,
+							"reviews": 1,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false,
+							"lastReview": 1710064800000
+						},
+						"script": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						},
+						"recall": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						},
+						"listen": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						}
+					}
+				},
+				"front": [
+					"term",
+					"context"
+				],
+				"back": [
+					"reading",
+					"meaning",
+					"notes",
+					"audio"
+				],
+				"intervals": [
+					1710244860000,
+					1710245160000,
+					1710245400000,
+					1710936000000
+				]
+			},
 			{
 				"card": "recall:w-student",
 				"template": "recall",
@@ -467,6 +591,17 @@
 							"entered": true,
 							"leech": false,
 							"lastReview": 1710064800000
+						},
+						"script": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
 						},
 						"recall": {
 							"state": "new",
@@ -532,6 +667,17 @@
 							"leech": false,
 							"lastReview": 1710064800000
 						},
+						"script": {
+							"state": "new",
+							"retrievability": 0,
+							"stability": 0,
+							"strength": 0,
+							"reviews": 0,
+							"lapses": 0,
+							"status": "auto",
+							"entered": true,
+							"leech": false
+						},
 						"recall": {
 							"state": "new",
 							"retrievability": 0,
@@ -579,7 +725,7 @@
 			"deck": "words",
 			"due": 0,
 			"owed": 0,
-			"new": 2
+			"new": 3
 		}
 	],
 	"clipsFor": {

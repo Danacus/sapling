@@ -4,11 +4,15 @@
  */
 import type { DeckSettings, ReviewOrder, ReviewSettings, TemplateSettings } from '$lib/types';
 
-export const WORD_TEMPLATES = ['read', 'recall', 'listen'] as const;
+export const WORD_TEMPLATES = ['read', 'script', 'recall', 'listen'] as const;
 export type WordTemplate = (typeof WORD_TEMPLATES)[number];
 
 export const TEMPLATE_LABELS: Record<WordTemplate, { name: string; what: string }> = {
-	read: { name: 'Read', what: 'See the word, recall its reading and meaning.' },
+	read: { name: 'Read', what: 'See the word, with its reading if it has one, recall its meaning.' },
+	script: {
+		name: 'Characters',
+		what: 'See the word without its reading, recall its reading and meaning.'
+	},
 	recall: { name: 'Recall', what: 'See the meaning, recall the word.' },
 	listen: { name: 'Listen', what: 'Hear the word, recall what it is.' }
 };
@@ -53,7 +57,7 @@ function templateFields(
 	};
 }
 
-const DEFAULT_DAYS: Record<WordTemplate, number> = { read: 0, recall: 7, listen: 3 };
+const DEFAULT_DAYS: Record<WordTemplate, number> = { read: 0, script: 7, recall: 7, listen: 3 };
 
 export function formOf(settings: ReviewSettings): ReviewForm {
 	const words = settings.decks.words;
@@ -63,6 +67,7 @@ export function formOf(settings: ReviewSettings): ReviewForm {
 		reviewOrder: words?.reviewOrder ?? 'weakest',
 		templates: {
 			read: templateFields(settings.templates.read, DEFAULT_DAYS.read),
+			script: templateFields(settings.templates.script, DEFAULT_DAYS.script),
 			recall: templateFields(settings.templates.recall, DEFAULT_DAYS.recall),
 			listen: templateFields(settings.templates.listen, DEFAULT_DAYS.listen)
 		},
